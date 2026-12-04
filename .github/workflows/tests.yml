@@ -1,0 +1,51 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -e ".[dev]"
+      - name: Run tests
+        # test_nautilus.py skips itself via importorskip when the
+        # optional nautilus_trader extra is not installed.
+        run: pytest -q
+
+  native-nautilus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned event engine
+        run: pip install -e ".[dev,nautilus]"
+      - name: Run actual native and adversarial clock tests
+        run: |
+          pytest -q tests/test_nautilus.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py
+
+  native-backtest-comparison:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned NautilusTrader and VectorBT
+        run: pip install -e ".[dev,backtest_engines]"
+      - name: Lint isolated backtest contracts
+        run: ruff check reflexive/research/backtest.py reflexive/research/vectorbt_engine.py reflexive/research/engine_comparison.py
+      - name: Execute pinned comparative engine and adversarial tests
+        run: |
+          pytest -q tests/test_engine_comparison_contract.py tests/test_backtest_engine_contract.py tests/test_tri_engine_atomic.py
