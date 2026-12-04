@@ -1,0 +1,598 @@
+{
+  "schema": "rfa/1",
+  "asof": "2026-11-05T11:00:00Z",
+  "context": {
+    "case_id": "USER-Q1-the-coming-anthropic-ai-and-openai-offerings-ipo-how-will-they-i",
+    "asof": "2026-11-05T11:00:00Z"
+  },
+  "question": {
+    "schema": "rfa/question/1",
+    "case_id": "USER-Q1-the-coming-anthropic-ai-and-openai-offerings-ipo-how-will-they-i",
+    "text": "The coming Anthropic AI and OpenAI offerings (IPO), how will they impact GLD and BTC?",
+    "kind": "ipo_market_impact",
+    "entities": [
+      {
+        "mention": "anthropic",
+        "canonical": "ANT",
+        "aliases": [
+          "ANT",
+          "ANTHROPIC",
+          "AI"
+        ]
+      },
+      {
+        "mention": "openai",
+        "canonical": "OPENAI",
+        "aliases": [
+          "OPENAI",
+          "AI"
+        ]
+      },
+      {
+        "mention": "gld",
+        "canonical": "GLD",
+        "aliases": [
+          "GLD",
+          "IAU"
+        ]
+      },
+      {
+        "mention": "btc",
+        "canonical": "BTC-USD",
+        "aliases": [
+          "BTC-USD",
+          "BTC"
+        ]
+      },
+      {
+        "mention": "ipo",
+        "canonical": "IPO",
+        "aliases": [
+          "IPO",
+          "ANT",
+          "OPENAI"
+        ]
+      },
+      {
+        "mention": "ai",
+        "canonical": "AI",
+        "aliases": [
+          "AI",
+          "NVDA",
+          "MSFT",
+          "GOOGL",
+          "QQQ",
+          "SMH"
+        ]
+      }
+    ],
+    "horizon": "future/unspecified",
+    "assumptions": [
+      "No live order is implied",
+      "SPX is represented by SPY where a tradable proxy is needed"
+    ],
+    "evidence_requests": [
+      {
+        "id": "market_price",
+        "family": "price",
+        "status": "required",
+        "query": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction"
+      },
+      {
+        "id": "macro_rates",
+        "family": "macro",
+        "status": "required",
+        "query": "real yields, inflation expectations, dollar, liquidity, and credit spreads"
+      },
+      {
+        "id": "news_context",
+        "family": "news",
+        "status": "available_if_local_db_matches",
+        "query": "dated, source-reliable news events for extracted entities"
+      },
+      {
+        "id": "ipo_terms",
+        "family": "offering",
+        "status": "required",
+        "query": "confirmed filing status, offering size, primary versus secondary shares, pricing, lockups, use of proceeds, and dilution"
+      },
+      {
+        "id": "ai_financing",
+        "family": "financing",
+        "status": "required",
+        "query": "AI capex, infrastructure obligations, losses, funding needs, and comparable-company repricing"
+      },
+      {
+        "id": "crypto_gold_channels",
+        "family": "cross_asset",
+        "status": "required",
+        "query": "real yields, dollar, liquidity, ETF flows, crypto leverage, and gold safe-haven flows"
+      }
+    ]
+  },
+  "hypotheses": {
+    "schema": "rfa/hypothesis-proposal/1",
+    "case_id": "USER-Q1-the-coming-anthropic-ai-and-openai-offerings-ipo-how-will-they-i",
+    "proposer": {
+      "name": "rfa-question-deterministic",
+      "model": "rules-v1"
+    },
+    "hypotheses": [
+      {
+        "id": "H1",
+        "label": "AI IPOs increase risk appetite and liquidity, supporting BTC and potentially GLD through growth/inflation expectations",
+        "claim_type": "risk_on_liquidity",
+        "direction": "bullish",
+        "target_product": "GLD,BTC-USD",
+        "prior": 0.33,
+        "mechanism": [
+          "capital formation",
+          "risk appetite",
+          "liquidity",
+          "inflation expectations"
+        ],
+        "falsifiers": [
+          "IPO demand crowds out crypto",
+          "real yields and dollar rise",
+          "offering is a weak debut"
+        ],
+        "rationale": "A successful high-profile offering can validate AI enthusiasm and broaden risk-taking, but the direction for gold is conditional.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ipo_terms",
+            "expected": "confirmed filing status, offering size, primary versus secondary shares, pricing, lockups, use of proceeds, and dilution",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_financing",
+            "expected": "AI capex, infrastructure obligations, losses, funding needs, and comparable-company repricing",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "crypto_gold_channels",
+            "expected": "real yields, dollar, liquidity, ETF flows, crypto leverage, and gold safe-haven flows",
+            "direction": "neutral"
+          }
+        ]
+      },
+      {
+        "id": "H2",
+        "label": "AI IPOs divert capital and trigger a valuation/risk-off shock, pressuring BTC while GLD is relatively defensive",
+        "claim_type": "risk_off_capital_rotation",
+        "direction": "mixed",
+        "target_product": "GLD,BTC-USD",
+        "prior": 0.34,
+        "mechanism": [
+          "capital rotation",
+          "valuation repricing",
+          "deleveraging",
+          "safe-haven demand"
+        ],
+        "falsifiers": [
+          "strong IPO demand broadens risk appetite",
+          "BTC and equities rally with falling yields"
+        ],
+        "rationale": "A large or weak offering can expose AI spending, dilution, and profitability concerns; BTC is more liquidity-sensitive than gold.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ipo_terms",
+            "expected": "confirmed filing status, offering size, primary versus secondary shares, pricing, lockups, use of proceeds, and dilution",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_financing",
+            "expected": "AI capex, infrastructure obligations, losses, funding needs, and comparable-company repricing",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "crypto_gold_channels",
+            "expected": "real yields, dollar, liquidity, ETF flows, crypto leverage, and gold safe-haven flows",
+            "direction": "neutral"
+          }
+        ]
+      },
+      {
+        "id": "H3",
+        "label": "The direct IPO effect is small; rates, dollar, liquidity, and crypto positioning dominate GLD and BTC",
+        "claim_type": "macro_dominant",
+        "direction": "mixed",
+        "target_product": "GLD,BTC-USD",
+        "prior": 0.33,
+        "mechanism": [
+          "real yields",
+          "dollar",
+          "global liquidity",
+          "ETF flows",
+          "leverage"
+        ],
+        "falsifiers": [
+          "IPO pricing causes a broad multi-asset repricing",
+          "offering proceeds materially change liquidity conditions"
+        ],
+        "rationale": "An IPO is a one-time primary-market event; the persistent price drivers for gold and BTC are broader macro and positioning variables.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ipo_terms",
+            "expected": "confirmed filing status, offering size, primary versus secondary shares, pricing, lockups, use of proceeds, and dilution",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_financing",
+            "expected": "AI capex, infrastructure obligations, losses, funding needs, and comparable-company repricing",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "crypto_gold_channels",
+            "expected": "real yields, dollar, liquidity, ETF flows, crypto leverage, and gold safe-haven flows",
+            "direction": "neutral"
+          }
+        ]
+      }
+    ],
+    "uncertainties": [
+      "Question intent is parsed deterministically; richer semantic interpretation can be supplied as an LLM proposal."
+    ]
+  },
+  "evidence": {
+    "observations": [
+      {
+        "id": "ipo:anthropic-filed",
+        "family": "offering",
+        "observed": true,
+        "likelihood_ratio": 2.0,
+        "reliability": 0.9,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "status": "filed",
+          "expected_timing": "before Thanksgiving 2026",
+          "benchmark_effect": true
+        },
+        "source_ref": "https://www.reuters.com/legal/transactional/anthropic-opens-books-ais-explosive-growth-staggering-costs-2026-10-26/"
+      },
+      {
+        "id": "ipo:anthropic-costs",
+        "family": "financing",
+        "observed": true,
+        "likelihood_ratio": 3.0,
+        "reliability": 0.9,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "first_half_net_loss": -80700000000,
+          "compute_obligations": "more than $600 billion"
+        },
+        "source_ref": "https://www.reuters.com/business/finance/anthropics-ipo-prospectus-shows-sweeping-ai-vision-surging-costs-2026-09-28/"
+      },
+      {
+        "id": "ipo:openai-confidential-s1",
+        "family": "offering",
+        "observed": true,
+        "likelihood_ratio": 1.5,
+        "reliability": 0.98,
+        "hypothesis_results": {
+          "H1": "unknown",
+          "H2": "unknown",
+          "H3": "support"
+        },
+        "value": {
+          "status": "confidential_draft_s1",
+          "timing": "undecided"
+        },
+        "source_ref": "https://openai.com/index/openai-submits-confidential-s-1/"
+      },
+      {
+        "id": "ipo:openai-fundraising",
+        "family": "financing",
+        "observed": true,
+        "likelihood_ratio": 2.5,
+        "reliability": 0.82,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "reported_round": 30000000000,
+          "reported_valuation": 1400000000000
+        },
+        "source_ref": "https://www.reuters.com/world/openai-seeks-accelerate-fundraising-ahead-anthropic-ipo-sources-say-2026-10-19/"
+      },
+      {
+        "id": "market:GLD-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 1.4,
+        "reliability": 0.8,
+        "hypothesis_results": {
+          "H1": "unknown",
+          "H2": "unknown",
+          "H3": "support"
+        },
+        "value": {
+          "latest": 372.49,
+          "return_1m": -0.0256
+        },
+        "source_ref": "yfinance:GLD:2026-11-04"
+      },
+      {
+        "id": "market:BTC-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 1.6,
+        "reliability": 0.8,
+        "hypothesis_results": {
+          "H1": "unknown",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "latest": 80264.7,
+          "return_1m": -0.0228
+        },
+        "source_ref": "yfinance:BTC-USD:2026-11-05"
+      },
+      {
+        "id": "market:QQQ-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 1.7,
+        "reliability": 0.85,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "return_1m": -0.0891
+        },
+        "source_ref": "yfinance:QQQ:2026-11-04"
+      },
+      {
+        "id": "macro:TNX-1m",
+        "family": "macro",
+        "observed": true,
+        "likelihood_ratio": 1.8,
+        "reliability": 0.8,
+        "hypothesis_results": {
+          "H1": "unknown",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "latest": 4.894,
+          "return_1m": -0.0712
+        },
+        "source_ref": "yfinance:^TNX:2026-11-04"
+      },
+      {
+        "id": "crossasset:btc-liquidity",
+        "family": "cross_asset",
+        "observed": true,
+        "likelihood_ratio": 2.5,
+        "reliability": 0.8,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "finding": "BTC sensitive to liquidity, rates, and risk appetite; not a reliable short-term stress hedge"
+        },
+        "source_ref": "https://global.morningstar.com/en-gb/markets/whats-next-bitcoin-wisdomtrees-take-risks-regulation-investing"
+      },
+      {
+        "id": "crossasset:gold-btc-regime",
+        "family": "cross_asset",
+        "observed": true,
+        "likelihood_ratio": 2.0,
+        "reliability": 0.72,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "finding": "gold responds to yields and dollar; BTC responds more to risk appetite and liquidity"
+        },
+        "source_ref": "https://www.stonex.com/en-gb/news-and-analysis/dax-gold-and-bitcoin-forecast-dollar-falls-yields-retreat-as-risk-appetite-returns-2026-10-09/"
+      }
+    ]
+  },
+  "bayes": {
+    "schema": "rfa/bayes-evaluation/1",
+    "case_id": "USER-Q1-the-coming-anthropic-ai-and-openai-offerings-ipo-how-will-they-i",
+    "method": "family_capped_likelihood_v1",
+    "calibration_status": "heuristic_bayesian",
+    "hypotheses": {
+      "H1": {
+        "prior": 0.33,
+        "posterior": 0.0097,
+        "shift": -0.3203,
+        "status": "contested",
+        "supporting_observations": [
+          "ipo:anthropic-filed",
+          "market:QQQ-1m"
+        ],
+        "contradicting_observations": [
+          "ipo:anthropic-costs",
+          "crossasset:btc-liquidity"
+        ],
+        "evidence_families_used": [
+          "cross_asset",
+          "financing",
+          "offering",
+          "price"
+        ]
+      },
+      "H2": {
+        "prior": 0.34,
+        "posterior": 0.5025,
+        "shift": 0.1625,
+        "status": "inconclusive",
+        "supporting_observations": [
+          "ipo:anthropic-filed",
+          "ipo:anthropic-costs",
+          "market:QQQ-1m",
+          "macro:TNX-1m",
+          "crossasset:btc-liquidity"
+        ],
+        "contradicting_observations": [],
+        "evidence_families_used": [
+          "cross_asset",
+          "financing",
+          "macro",
+          "offering",
+          "price"
+        ]
+      },
+      "H3": {
+        "prior": 0.33,
+        "posterior": 0.4877,
+        "shift": 0.1577,
+        "status": "inconclusive",
+        "supporting_observations": [
+          "ipo:anthropic-filed",
+          "ipo:anthropic-costs",
+          "market:QQQ-1m",
+          "macro:TNX-1m",
+          "crossasset:btc-liquidity"
+        ],
+        "contradicting_observations": [],
+        "evidence_families_used": [
+          "cross_asset",
+          "financing",
+          "macro",
+          "offering",
+          "price"
+        ]
+      }
+    },
+    "winner": "H2",
+    "winner_margin": 0.0148,
+    "counterfactuals": [
+      {
+        "remove_family": "cross_asset",
+        "winner_without_family": "H2",
+        "winner_posterior_without_family": 0.4867,
+        "base_winner_posterior": 0.5025
+      },
+      {
+        "remove_family": "financing",
+        "winner_without_family": "H2",
+        "winner_posterior_without_family": 0.4738,
+        "base_winner_posterior": 0.5025
+      },
+      {
+        "remove_family": "macro",
+        "winner_without_family": "H2",
+        "winner_posterior_without_family": 0.4996,
+        "base_winner_posterior": 0.5025
+      },
+      {
+        "remove_family": "offering",
+        "winner_without_family": "H2",
+        "winner_posterior_without_family": 0.5025,
+        "base_winner_posterior": 0.5025
+      },
+      {
+        "remove_family": "price",
+        "winner_without_family": "H2",
+        "winner_posterior_without_family": 0.5025,
+        "base_winner_posterior": 0.5025
+      }
+    ],
+    "value_of_information": [],
+    "warnings": [
+      "LLM proposals are not proof",
+      "correlated evidence capped by family",
+      "human review required"
+    ],
+    "tradeability": {
+      "status": "paper_only",
+      "reason_codes": [
+        "heuristic_bayesian",
+        "human_review_required"
+      ],
+      "max_tilt": 0.05
+    }
+  },
+  "ipo_impact_research": {
+    "status_facts": {
+      "anthropic": "public filing path reported; expected before Thanksgiving, but final pricing and date remain uncertain",
+      "openai": "confidential draft S-1 confirmed; OpenAI explicitly said timing undecided"
+    },
+    "market_data": {
+      "GLD": {
+        "latest": 372.49,
+        "return_1m": -0.0256
+      },
+      "BTC-USD": {
+        "latest": 80264.7,
+        "return_1m": -0.0228
+      },
+      "QQQ": {
+        "return_1m": -0.0891
+      },
+      "^TNX": {
+        "latest": 4.894,
+        "return_1m": -0.0712
+      }
+    },
+    "asof": "2026-11-05T11:00:00Z"
+  }
+}
