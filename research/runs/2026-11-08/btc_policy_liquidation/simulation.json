@@ -1,0 +1,193 @@
+{
+  "schema": "rfa/btc-policy-liquidation-simulation/1",
+  "asof": "2026-11-08T00:00:00Z",
+  "reference_price": 75931.78125,
+  "reference_source": "Yahoo Finance BTC-USD adjusted close/reference series; read-only and non-executable",
+  "spot_exposure_value": 60000,
+  "spot_exposure_note": "Fictional example; unlevered spot has no liquidation threshold.",
+  "horizon_days": 14,
+  "paths": 50000,
+  "seed": 20261108,
+  "assumptions": {
+    "liquidation_formula": "P_liq = P_entry * (1 - 1/leverage) / (1 - maintenance_margin)",
+    "venue_rules": "Not modeled; actual exchanges use mark price, fees, funding, tiered maintenance, cross/isolated margin, and risk-engine rules.",
+    "policy_channel": "Policy repricing is represented as an exogenous first-day BTC shock; this does not claim election policy directly determines BTC value.",
+    "cascade": "The output estimates threshold breaches, not forced-selling volume or a self-exciting liquidation cascade."
+  },
+  "scenarios": {
+    "mild": {
+      "name": "mild",
+      "policy_repricing_shock": 0.04,
+      "follow_through_drift_daily": -0.001,
+      "follow_through_vol_daily": 0.025,
+      "terminal_price_percentiles": {
+        "p05": 61655.60412964199,
+        "p25": 67445.24033703205,
+        "p50": 71663.10705072516,
+        "p75": 76150.37627348705,
+        "p95": 83214.18961891557
+      },
+      "terminal_return_percentiles": {
+        "p05": -0.18801319928680066,
+        "p25": -0.11176533426796101,
+        "p50": -0.056217227213734566,
+        "p75": 0.0028788343943538797,
+        "p95": 0.09590725054820926
+      },
+      "bands": {
+        "2x": {
+          "entry_price": 75931.78125,
+          "leverage": 2,
+          "maintenance_margin": 0.005,
+          "liquidation_price": 38156.67399497487,
+          "distance_below_reference_pct": 49.74874371859297,
+          "probability_breached_14d": 0,
+          "median_first_breach_day": null
+        },
+        "3x": {
+          "entry_price": 75931.78125,
+          "leverage": 3,
+          "maintenance_margin": 0.0075,
+          "liquidation_price": 51003.7153652393,
+          "distance_below_reference_pct": 32.829554995801836,
+          "probability_breached_14d": 0.00006,
+          "median_first_breach_day": 11.333333333333334
+        },
+        "5x": {
+          "entry_price": 75931.78125,
+          "leverage": 5,
+          "maintenance_margin": 0.01,
+          "liquidation_price": 61359.01515151515,
+          "distance_below_reference_pct": 19.191919191919194,
+          "probability_breached_14d": 0.0628,
+          "median_first_breach_day": 11.018152866242039
+        },
+        "10x": {
+          "entry_price": 75931.78125,
+          "leverage": 10,
+          "maintenance_margin": 0.015,
+          "liquidation_price": 69379.29251269037,
+          "distance_below_reference_pct": 8.629441624365464,
+          "probability_breached_14d": 0.54774,
+          "median_first_breach_day": 6.544966589987951
+        }
+      }
+    },
+    "base": {
+      "name": "base",
+      "policy_repricing_shock": 0.08,
+      "follow_through_drift_daily": -0.003,
+      "follow_through_vol_daily": 0.035,
+      "terminal_price_percentiles": {
+        "p05": 54004.38507597369,
+        "p25": 61210.911043282074,
+        "p50": 66690.30249872443,
+        "p75": 72611.75421295888,
+        "p95": 82087.96662475556
+      },
+      "terminal_return_percentiles": {
+        "p05": -0.28877758183799107,
+        "p25": -0.19386968097390606,
+        "p50": -0.12170765125143912,
+        "p75": -0.04372381343340498,
+        "p95": 0.08107521347993606
+      },
+      "bands": {
+        "2x": {
+          "entry_price": 75931.78125,
+          "leverage": 2,
+          "maintenance_margin": 0.005,
+          "liquidation_price": 38156.67399497487,
+          "distance_below_reference_pct": 49.74874371859297,
+          "probability_breached_14d": 0,
+          "median_first_breach_day": null
+        },
+        "3x": {
+          "entry_price": 75931.78125,
+          "leverage": 3,
+          "maintenance_margin": 0.0075,
+          "liquidation_price": 51003.7153652393,
+          "distance_below_reference_pct": 32.829554995801836,
+          "probability_breached_14d": 0.02444,
+          "median_first_breach_day": 11.932896890343699
+        },
+        "5x": {
+          "entry_price": 75931.78125,
+          "leverage": 5,
+          "maintenance_margin": 0.01,
+          "liquidation_price": 61359.01515151515,
+          "distance_below_reference_pct": 19.191919191919194,
+          "probability_breached_14d": 0.35536,
+          "median_first_breach_day": 8.752251238181
+        },
+        "10x": {
+          "entry_price": 75931.78125,
+          "leverage": 10,
+          "maintenance_margin": 0.015,
+          "liquidation_price": 69379.29251269037,
+          "distance_below_reference_pct": 8.629441624365464,
+          "probability_breached_14d": 0.89484,
+          "median_first_breach_day": 2.957422555987663
+        }
+      }
+    },
+    "severe": {
+      "name": "severe",
+      "policy_repricing_shock": 0.12,
+      "follow_through_drift_daily": -0.006,
+      "follow_through_vol_daily": 0.05,
+      "terminal_price_percentiles": {
+        "p05": 44986.6213085842,
+        "p25": 53749.894256849424,
+        "p50": 60837.34526999066,
+        "p75": 68687.90753209045,
+        "p95": 81821.1871340559
+      },
+      "terminal_return_percentiles": {
+        "p05": -0.4075389702703148,
+        "p25": -0.2921291536691111,
+        "p50": -0.19878943614284483,
+        "p75": -0.09539976013547752,
+        "p95": 0.07756180333325055
+      },
+      "bands": {
+        "2x": {
+          "entry_price": 75931.78125,
+          "leverage": 2,
+          "maintenance_margin": 0.005,
+          "liquidation_price": 38156.67399497487,
+          "distance_below_reference_pct": 49.74874371859297,
+          "probability_breached_14d": 0.00706,
+          "median_first_breach_day": 12.586402266288951
+        },
+        "3x": {
+          "entry_price": 75931.78125,
+          "leverage": 3,
+          "maintenance_margin": 0.0075,
+          "liquidation_price": 51003.7153652393,
+          "distance_below_reference_pct": 32.829554995801836,
+          "probability_breached_14d": 0.22274,
+          "median_first_breach_day": 10.111699739606717
+        },
+        "5x": {
+          "entry_price": 75931.78125,
+          "leverage": 5,
+          "maintenance_margin": 0.01,
+          "liquidation_price": 61359.01515151515,
+          "distance_below_reference_pct": 19.191919191919194,
+          "probability_breached_14d": 0.69726,
+          "median_first_breach_day": 6.154920689556263
+        },
+        "10x": {
+          "entry_price": 75931.78125,
+          "leverage": 10,
+          "maintenance_margin": 0.015,
+          "liquidation_price": 69379.29251269037,
+          "distance_below_reference_pct": 8.629441624365464,
+          "probability_breached_14d": 0.99976,
+          "median_first_breach_day": 1.0065015603744898
+        }
+      }
+    }
+  }
+}
