@@ -1,0 +1,66 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Enforce supported runtime
+        run: python -c "import sys; assert sys.version_info[:2] == (3, 12)"
+      - name: Install dependencies
+        run: |
+          python -m pip install -e ".[dev]"
+      - name: Run tests
+        # Optional engine tests run separately with the pinned engines.
+        run: python -m pytest -q
+      - name: Lint evidence, risk, replay and paper-execution boundaries
+        run: |
+          ruff check reflexive/research/forecast_ledger.py rfa/calibration.py \
+            reflexive/research/backtest.py reflexive/research/risk.py \
+            reflexive/research/paper_fills.py reflexive/research/paper_ledger.py \
+            rfa/backtest.py rfa/portfolio_contract.py rfa/allocate.py \
+            rfa/constrain.py rfa/gate.py rfa/execution_gate.py \
+            data_loader/news.py reflexive/research/hidden/events.py \
+            reflexive/research/hidden/synthetic.py \
+            data_loader/receipts.py data_loader/vintages.py \
+            reflexive/research/replay.py reflexive/research/provenance.py \
+            reflexive/research/paper_event_ledger.py \
+            reflexive/research/paper_fill_replay.py \
+            reflexive/research/execution/ladder.py rfa/orders.py \
+            reflexive/research/vectorbt_engine.py reflexive/research/nautilus.py \
+            reflexive/research/engine_comparison.py rfa/paper_release.py
+      - name: Type-check designated immutable evidence boundary
+        run: mypy --follow-imports=skip --ignore-missing-imports --check-untyped-defs reflexive/research/forecast_ledger.py
+      - name: Verify CLI safety wiring
+        run: python scripts/audit_wiring.py --check --summary
+
+  optional_backtest_engines:
+    name: Python 3.12 pinned VectorBT/NautilusTrader integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check sole supported runtime
+        run: python -c "import sys; assert sys.version_info[:2] == (3, 12)"
+      - name: Install pinned optional engines
+        run: python -m pip install -e ".[dev,backtest_engines]"
+      - name: Confirm pinned engine versions
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version
+          assert version("vectorbt") == "1.2.1"
+          assert version("nautilus_trader") == "1.231.0"
+          PY
+      - name: Execute optional engine and integration tests
+        run: python -m pytest -q tests/test_vectorbt_engine.py tests/test_nautilus.py tests/test_nautilus_event_integrity.py tests/test_nautilus_cli_engine.py tests/test_backtest_engine_contract.py tests/test_backtest_compare_engine.py
