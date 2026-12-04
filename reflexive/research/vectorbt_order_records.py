@@ -1,0 +1,53 @@
+"""Pinned vectorbt 1.2.1 native-order receipt validation, independently testable."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+_MAX_VECTORBT_ORDER_ROWS = 1_000_000
+_VECTORBT_ORDER_COLUMNS = ('id', 'col', 'idx', 'size', 'price', 'fees', 'side')
+
+
+def validated_vectorbt_order_records(
+    records: pd.DataFrame, *, n_sessions: int, n_assets: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Reject forged native record schemas before EOD cost attribution.
+
+    vectorbt v1.2.1 order_dt has int64 id/col/idx/side and float64
+    size/price/fees. Never reinterpret an object, float index or boolean
+    as a native execution record. This remains modeled research evidence.
+    """
+    if (type(n_sessions) is not int or type(n_assets) is not int
+            or not 0 < n_sessions <= 10_000_000
+            or not 0 < n_assets <= 10_000):
+        raise ValueError('invalid vectorbt modeled session/asset dimensions')
+    if (type(records) is not pd.DataFrame
+            or len(records) > _MAX_VECTORBT_ORDER_ROWS
+            or not records.columns.is_unique
+            or tuple(records.columns) != _VECTORBT_ORDER_COLUMNS):
+        raise ValueError('vectorbt native v1.2.1 order records schema invalid')
+    for field in ('id', 'col', 'idx', 'side'):
+        if records[field].dtype != np.dtype('int64'):
+            raise ValueError(f'vectorbt native order {field} must be int64')
+    for field in ('size', 'price', 'fees'):
+        if records[field].dtype != np.dtype('float64'):
+            raise ValueError(f'vectorbt native order {field} must be float64')
+    ids = records['id'].to_numpy(copy=True)
+    cols = records['col'].to_numpy(copy=True)
+    idx = records['idx'].to_numpy(copy=True)
+    side = records['side'].to_numpy(copy=True)
+    size = records['size'].to_numpy(copy=True)
+    price = records['price'].to_numpy(copy=True)
+    fee = records['fees'].to_numpy(copy=True)
+    if (np.any(ids < 0) or len(np.unique(ids)) != len(ids)
+            or np.any(cols < 0) or np.any(cols >= n_assets)
+            or np.any(idx < 0) or np.any(idx >= n_sessions)
+            or not np.isin(side, (0, 1)).all()):
+        raise ValueError('vectorbt native order identity, asset, session or side invalid')
+    with np.errstate(over='ignore', invalid='ignore'):
+        notional = size * price
+    if (not np.isfinite(size).all() or not np.isfinite(price).all()
+            or not np.isfinite(fee).all() or not np.isfinite(notional).all()
+            or (size <= 0).any() or (price <= 0).any() or (fee < 0).any()):
+        raise ValueError('vectorbt native order economic receipt invalid')
+    return idx, size, price, fee
