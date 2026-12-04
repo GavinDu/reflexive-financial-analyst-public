@@ -1,0 +1,537 @@
+{
+  "schema": "rfa/1",
+  "asof": "2026-11-05T11:00:00Z",
+  "context": {
+    "case_id": "USER-Q1-is-the-ai-concern-still-there",
+    "asof": "2026-11-05T11:00:00Z"
+  },
+  "question": {
+    "schema": "rfa/question/1",
+    "case_id": "USER-Q1-is-the-ai-concern-still-there",
+    "text": "Is the AI concern still there?",
+    "kind": "theme_risk",
+    "entities": [
+      {
+        "mention": "ai",
+        "canonical": "AI",
+        "aliases": [
+          "AI",
+          "NVDA",
+          "MSFT",
+          "GOOGL",
+          "QQQ",
+          "SMH"
+        ]
+      }
+    ],
+    "horizon": "future/unspecified",
+    "assumptions": [
+      "No live order is implied",
+      "SPX is represented by SPY where a tradable proxy is needed"
+    ],
+    "evidence_requests": [
+      {
+        "id": "market_price",
+        "family": "price",
+        "status": "required",
+        "query": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction"
+      },
+      {
+        "id": "macro_rates",
+        "family": "macro",
+        "status": "required",
+        "query": "real yields, inflation expectations, dollar, liquidity, and credit spreads"
+      },
+      {
+        "id": "news_context",
+        "family": "news",
+        "status": "available_if_local_db_matches",
+        "query": "dated, source-reliable news events for extracted entities"
+      },
+      {
+        "id": "ai_fundamentals",
+        "family": "fundamentals",
+        "status": "required",
+        "query": "AI revenue growth, margins, capex, competition, guidance, and valuation"
+      },
+      {
+        "id": "ai_breadth",
+        "family": "market_structure",
+        "status": "required",
+        "query": "AI sector breadth, concentration, flows, and options positioning"
+      }
+    ]
+  },
+  "hypotheses": {
+    "schema": "rfa/hypothesis-proposal/1",
+    "case_id": "USER-Q1-is-the-ai-concern-still-there",
+    "proposer": {
+      "name": "rfa-question-deterministic",
+      "model": "rules-v1"
+    },
+    "hypotheses": [
+      {
+        "id": "H1",
+        "label": "AI concern remains a material valuation or concentration risk",
+        "claim_type": "mechanism",
+        "direction": "bearish",
+        "target_product": "AI/QQQ/SMH",
+        "prior": 0.34,
+        "mechanism": [
+          "valuation",
+          "competition",
+          "capex",
+          "concentration"
+        ],
+        "falsifiers": [
+          "earnings breadth improves",
+          "valuations normalize without drawdown"
+        ],
+        "rationale": "Concern may persist through valuation, competition, or spending expectations.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_fundamentals",
+            "expected": "AI revenue growth, margins, capex, competition, guidance, and valuation",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_breadth",
+            "expected": "AI sector breadth, concentration, flows, and options positioning",
+            "direction": "neutral"
+          }
+        ]
+      },
+      {
+        "id": "H2",
+        "label": "AI concern is transient and fundamentals continue to validate the theme",
+        "claim_type": "null_or_transient",
+        "direction": "neutral",
+        "target_product": "AI/QQQ/SMH",
+        "prior": 0.33,
+        "mechanism": [
+          "earnings delivery",
+          "productivity",
+          "demand"
+        ],
+        "falsifiers": [
+          "guidance cuts",
+          "margin compression",
+          "capex reversal"
+        ],
+        "rationale": "The concern may fade if operating evidence remains strong.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_fundamentals",
+            "expected": "AI revenue growth, margins, capex, competition, guidance, and valuation",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_breadth",
+            "expected": "AI sector breadth, concentration, flows, and options positioning",
+            "direction": "neutral"
+          }
+        ]
+      },
+      {
+        "id": "H3",
+        "label": "AI risk is selective rather than a broad market threat",
+        "claim_type": "alternative",
+        "direction": "mixed",
+        "target_product": "AI/QQQ/SMH",
+        "prior": 0.33,
+        "mechanism": [
+          "dispersion",
+          "stock selection",
+          "sector rotation"
+        ],
+        "falsifiers": [
+          "broad index de-rating"
+        ],
+        "rationale": "AI concerns may affect crowded names without breaking the whole market.",
+        "source_refs": [],
+        "predictions": [
+          {
+            "observation_id": "market_price",
+            "expected": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "macro_rates",
+            "expected": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "news_context",
+            "expected": "dated, source-reliable news events for extracted entities",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_fundamentals",
+            "expected": "AI revenue growth, margins, capex, competition, guidance, and valuation",
+            "direction": "neutral"
+          },
+          {
+            "observation_id": "ai_breadth",
+            "expected": "AI sector breadth, concentration, flows, and options positioning",
+            "direction": "neutral"
+          }
+        ]
+      }
+    ],
+    "uncertainties": [
+      "Question intent is parsed deterministically; richer semantic interpretation can be supplied as an LLM proposal."
+    ]
+  },
+  "evidence": {
+    "observations": [
+      {
+        "id": "market:SMH-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 4.0,
+        "reliability": 0.9,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": -0.2027,
+        "source_ref": "yfinance:SMH:2026-11-04"
+      },
+      {
+        "id": "market:QQQ-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 3.0,
+        "reliability": 0.85,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": -0.0891,
+        "source_ref": "yfinance:QQQ:2026-11-04"
+      },
+      {
+        "id": "market:VXN-1m",
+        "family": "market_structure",
+        "observed": true,
+        "likelihood_ratio": 2.5,
+        "reliability": 0.8,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": 0.1858,
+        "source_ref": "yfinance:^VXN:2026-11-04"
+      },
+      {
+        "id": "market:MSFT-1m",
+        "family": "price",
+        "observed": true,
+        "likelihood_ratio": 2.5,
+        "reliability": 0.85,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": 0.0501,
+        "source_ref": "yfinance:MSFT:2026-11-04"
+      },
+      {
+        "id": "fundamentals:NVDA-Q2FY27",
+        "family": "fundamentals",
+        "observed": true,
+        "likelihood_ratio": 3.5,
+        "reliability": 0.95,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "revenue_yoy": 1.06,
+          "data_center_yoy": 1.17,
+          "next_quarter_outlook": 108.0
+        },
+        "source_ref": "https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-second-quarter-fiscal-2027"
+      },
+      {
+        "id": "fundamentals:MSFT-FY26Q4",
+        "family": "fundamentals",
+        "observed": true,
+        "likelihood_ratio": 2.8,
+        "reliability": 0.95,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "cloud_yoy": 0.27,
+          "azure_yoy": 0.43,
+          "copilot_paid_seats": 30000000
+        },
+        "source_ref": "https://www.microsoft.com/en-us/investor/earnings/fy-2026-q4/press-release-webcast"
+      },
+      {
+        "id": "fundamentals:GOOGL-Q3FY26",
+        "family": "fundamentals",
+        "observed": true,
+        "likelihood_ratio": 3.0,
+        "reliability": 0.95,
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "revenue_yoy": 0.25,
+          "cloud_yoy": 1.03,
+          "operating_income_yoy": 0.3
+        },
+        "source_ref": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000080/googexhibit991q32026.htm"
+      },
+      {
+        "id": "financing:capex-cashflow",
+        "family": "financing",
+        "observed": true,
+        "likelihood_ratio": 3.2,
+        "reliability": 0.82,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": {
+          "capex_share_of_cashflow": 0.93,
+          "five_hyperscaler_capex": 697000000000
+        },
+        "source_ref": "https://am.jpmorgan.com/gb/en/asset-management/institutional/insights/market-insights/investment-outlook/technology-and-ai/"
+      },
+      {
+        "id": "news:AI-spending-drawdown",
+        "family": "news",
+        "observed": true,
+        "likelihood_ratio": 4.0,
+        "reliability": 0.9,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": {
+          "nasdaq100_october_drawdown": -0.058,
+          "market_value_wiped": 2000000000000
+        },
+        "source_ref": "https://www.reuters.com/business/media-telecom/nasdaq-faces-2-trillion-wipeout-october-ai-spending-fears-deepen-2026-10-30/"
+      },
+      {
+        "id": "news:AI-stock-pickers",
+        "family": "news",
+        "observed": true,
+        "likelihood_ratio": 2.2,
+        "reliability": 0.82,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support"
+        },
+        "value": {
+          "interpretation": "broader but more dispersed AI trade"
+        },
+        "source_ref": "https://www.goldmansachs.com/insights/the-markets/ai-is-becoming-a-stock-pickers-market"
+      },
+      {
+        "id": "news:tech-selloff",
+        "family": "news",
+        "observed": true,
+        "likelihood_ratio": 3.0,
+        "reliability": 0.86,
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support"
+        },
+        "value": {
+          "nasdaq_daily_move": -0.026,
+          "sp500_daily_move": -0.012
+        },
+        "source_ref": "https://www.aljazeera.com/economy/2026/10/23/us-tech-stocks-tumble-as-investors-fret-over-ai-spending"
+      }
+    ]
+  },
+  "bayes": {
+    "schema": "rfa/bayes-evaluation/1",
+    "case_id": "USER-Q1-is-the-ai-concern-still-there",
+    "method": "family_capped_likelihood_v1",
+    "calibration_status": "heuristic_bayesian",
+    "hypotheses": {
+      "H1": {
+        "prior": 0.34,
+        "posterior": 0.087,
+        "shift": -0.253,
+        "status": "contested",
+        "supporting_observations": [
+          "market:SMH-1m",
+          "market:VXN-1m",
+          "financing:capex-cashflow",
+          "news:AI-spending-drawdown"
+        ],
+        "contradicting_observations": [
+          "fundamentals:NVDA-Q2FY27"
+        ],
+        "evidence_families_used": [
+          "financing",
+          "fundamentals",
+          "market_structure",
+          "news",
+          "price"
+        ]
+      },
+      "H2": {
+        "prior": 0.33,
+        "posterior": 0.0002,
+        "shift": -0.3298,
+        "status": "contested",
+        "supporting_observations": [
+          "fundamentals:NVDA-Q2FY27"
+        ],
+        "contradicting_observations": [
+          "market:SMH-1m",
+          "market:VXN-1m",
+          "financing:capex-cashflow",
+          "news:AI-spending-drawdown"
+        ],
+        "evidence_families_used": [
+          "financing",
+          "fundamentals",
+          "market_structure",
+          "news",
+          "price"
+        ]
+      },
+      "H3": {
+        "prior": 0.33,
+        "posterior": 0.9128,
+        "shift": 0.5828,
+        "status": "supported_for_research",
+        "supporting_observations": [
+          "market:SMH-1m",
+          "market:VXN-1m",
+          "fundamentals:NVDA-Q2FY27",
+          "financing:capex-cashflow",
+          "news:AI-spending-drawdown"
+        ],
+        "contradicting_observations": [],
+        "evidence_families_used": [
+          "financing",
+          "fundamentals",
+          "market_structure",
+          "news",
+          "price"
+        ]
+      }
+    },
+    "winner": "H3",
+    "winner_margin": 0.8258,
+    "counterfactuals": [
+      {
+        "remove_family": "financing",
+        "winner_without_family": "H3",
+        "winner_posterior_without_family": 0.9117,
+        "base_winner_posterior": 0.9128
+      },
+      {
+        "remove_family": "fundamentals",
+        "winner_without_family": "H1",
+        "winner_posterior_without_family": 0.5074,
+        "base_winner_posterior": 0.087
+      },
+      {
+        "remove_family": "market_structure",
+        "winner_without_family": "H3",
+        "winner_posterior_without_family": 0.9121,
+        "base_winner_posterior": 0.9128
+      },
+      {
+        "remove_family": "news",
+        "winner_without_family": "H3",
+        "winner_posterior_without_family": 0.9106,
+        "base_winner_posterior": 0.9128
+      },
+      {
+        "remove_family": "price",
+        "winner_without_family": "H3",
+        "winner_posterior_without_family": 0.9106,
+        "base_winner_posterior": 0.9128
+      }
+    ],
+    "value_of_information": [],
+    "warnings": [
+      "LLM proposals are not proof",
+      "correlated evidence capped by family",
+      "human review required"
+    ],
+    "tradeability": {
+      "status": "paper_only",
+      "reason_codes": [
+        "heuristic_bayesian",
+        "human_review_required"
+      ],
+      "max_tilt": 0.05
+    }
+  },
+  "live_research": {
+    "asof": "2026-11-05T11:00:00Z",
+    "market_data_source": "Yahoo Finance via yfinance; last available session 2026-11-04 for ETFs/equities and 2026-11-05 for VIX",
+    "news_sources": [
+      "Reuters",
+      "Al Jazeera",
+      "Goldman Sachs",
+      "J.P. Morgan Asset Management",
+      "Microsoft Investor Relations",
+      "NVIDIA Newsroom",
+      "SEC/Alphabet"
+    ],
+    "data_quality": [
+      "Market price history is current to the last available Yahoo Finance session, not streaming intraday data.",
+      "Several source claims are company-reported or analyst estimates and are not independent proof of future returns.",
+      "Family caps prevent price observations from multiplying as independent evidence."
+    ]
+  }
+}
