@@ -1,0 +1,237 @@
+"""Final-target research decision screen; never an order authorization.
+
+Every caller, including the paper ladder, MUST re-evaluate this function
+instead of trusting a serialized `gate.act` field. There is no human release
+or independently witnessed market source in an RFA JSON document.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import UTC, datetime
+import math
+
+from pydantic import ValidationError
+
+from reflexive.research.final_target_risk import (
+    FinalTargetRiskPolicy, assess_final_target,
+)
+
+
+def _number(value: object) -> float:
+    if type(value) not in (float, int):
+        raise ValueError("expected a finite JSON number")
+    try:
+        result = float(value)
+    except (OverflowError, ValueError, TypeError) as exc:
+        raise ValueError("invalid number") from exc
+    if not math.isfinite(result):
+        raise ValueError("non-finite number")
+    return result
+
+
+def _time(value: object) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be an offset-aware string")
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        raise ValueError("timestamp must have an offset")
+    return dt.astimezone(UTC)
+
+
+def _quotes(raw: object, assets: list[str]) -> dict:
+    """Normalize *only* numeric screening quotes, not quote provenance.
+
+    The orders CLI accepts bid/ask/asof; the research API also accepts the
+    #41 price/observed_at shape. Reject nonsense instead of guessing prices.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    converted = {}
+    for asset in assets:
+        if asset == "CASH":
+            continue
+        quote = raw.get(asset)
+        if not isinstance(quote, dict):
+            continue
+        if set(quote) == {"price", "observed_at"}:
+            converted[asset] = dict(quote)
+            continue
+        try:
+            bid, ask = _number(quote["bid"]), _number(quote["ask"])
+            if not (0 < bid <= ask) or not isinstance(quote["asof"], str):
+                raise ValueError("invalid bid/ask/clock")
+            converted[asset] = {"price": (bid + ask) / 2,
+                                "observed_at": quote["asof"]}
+        except (KeyError, ValueError, TypeError, OverflowError):
+            converted[asset] = {"price": 0.0, "observed_at": ""}
+    return converted
+
+
+def _book_prior(doc: dict, assets: list[str], cutoff: datetime) -> list[float]:
+    book = doc.get("book") or {}
+    if not isinstance(book, dict) or not isinstance(book.get("positions"), list):
+        raise ValueError("missing book positions")
+    if _number(book["total_market_value"]) <= 0:
+        raise ValueError("missing/invalid book value")
+    at = _time(book["asof"])
+    age = (cutoff - at).total_seconds()
+    if age < 0 or age > 36 * 3600:
+        raise ValueError("stale or future portfolio snapshot")
+    positions = book["positions"]
+    symbols = [p.get("ticker") for p in positions if isinstance(p, dict)]
+    if len(symbols) != len(set(symbols)) or set(symbols) != set(assets):
+        raise ValueError("book and proposal asset universe mismatch")
+    by_symbol = {p["ticker"]: p for p in positions}
+    prior = [_number(by_symbol[a]["weight"]) for a in assets]
+    if any(x < 0 for x in prior) or abs(math.fsum(prior) - 1.0) > 1e-8:
+        raise ValueError("book weights incomplete/unfunded")
+    # Every book holding, including CASH, needs independently reconcilable
+    # value. Previously omitting ONE market_value bypassed *all* reconciliation
+    # while still allowing a forged weight/total to pass the advisory screen.
+    if any("market_value" not in p for p in positions):
+        raise ValueError("incomplete portfolio market values")
+    values = [_number(p["market_value"]) for p in positions]
+    if any(v < 0 for v in values):
+        raise ValueError("negative position/cash value")
+    # USD market value alone does not prove owned inventory: a risky symbol
+    # with missing/negative/nonfinite shares must not pass this book screen.
+    # CASH is a balance and does not require equity-style share quantity.
+    for position, value in zip(positions, values):
+        if position["ticker"] == "CASH":
+            continue
+        quantity = _number(position["quantity"])
+        if quantity < 0 or (value > 0 and quantity <= 0):
+            raise ValueError("invalid owned risky asset share quantity")
+    total = _number(book["total_market_value"])
+    if abs(math.fsum(values) - total) > max(0.01, total * 1e-8):
+        raise ValueError("position values do not reconcile with total")
+    if any(abs(v / total - w) > 1e-7 for v, w in zip(values, prior)):
+        raise ValueError("position weights do not match market values")
+    return prior
+
+
+def apply(doc: dict) -> dict:
+    """Fail-closed advisory screen; ALL outputs are non-authorizing."""
+    out = deepcopy(doc)
+    proposal = doc.get("proposal") or {}
+    policy = doc.get("policy") or {}
+    allocation = policy.get("allocation", policy)
+    configured = policy.get("final_target_risk")
+    reasons: list[str] = []
+    screen: dict = {"numeric_screen_passed": False,
+                    "new_risk_authorized": False, "broker_execution_allowed": False,
+                    "reason_codes": ["missing_final_target_policy"], "metrics": {}}
+    classification = "unclassified"
+    turnover: float | None = None
+    budget = allocation.get("es_budget")
+    try:
+        bounds = FinalTargetRiskPolicy.model_validate(configured)
+    except (ValidationError, ValueError, TypeError):
+        bounds = None
+        reasons.append("missing_or_invalid_final_target_policy")
+    if proposal.get("status") != "candidate":
+        reasons.append("proposal_not_candidate")
+    if budget is None:
+        reasons.append("missing_es_budget")
+    else:
+        try:
+            if _number(budget) < 0 or _number(budget) > 1:
+                raise ValueError("bad budget")
+        except ValueError:
+            reasons.append("invalid_es_budget")
+    try:
+        if bounds is not None:
+            assets = proposal["assets"]
+            weights = proposal["weights"]
+            scenarios = doc["scenarios"]
+            if (not isinstance(scenarios, dict)
+                    or scenarios.get("assets") != assets):
+                reasons.append("scenario_asset_mismatch")
+                returns = []
+            else:
+                returns = scenarios["returns"]
+            screen = assess_final_target(
+                assets=assets, weights=weights, scenarios=returns,
+                quotes=_quotes(doc.get("quotes"), assets),
+                decision_asof=doc["asof"], policy=bounds,
+                reported_cvar_loss=proposal.get("cvar"),
+            )
+            reasons.extend(code for code in screen["reason_codes"]
+                           if code != "numeric_screen_only_independent_approval_required")
+            if allocation.get("alpha") is not None:
+                if abs(_number(allocation["alpha"]) - bounds.tail_confidence) > 1e-12:
+                    reasons.append("tail_confidence_policy_mismatch")
+            empirical = screen["metrics"].get("empirical_cvar_loss")
+            if budget is not None and empirical is not None:
+                if empirical > _number(budget) + 1e-12:
+                    reasons.append("es_budget_exceeded")
+            cutoff = _time(doc["asof"])
+            prior = _book_prior(doc, assets, cutoff)
+            new_weights = [_number(w) for w in weights]
+            turnover = math.fsum(abs(w - p) for w, p in zip(new_weights, prior))
+            if proposal.get("turnover") is not None:
+                if abs(_number(proposal["turnover"]) - turnover) > 1e-8:
+                    reasons.append("reported_turnover_mismatch")
+            cap = (policy.get("gate") or {}).get(
+                "turnover_cap", allocation.get("turnover_cap"))
+            if cap is not None and turnover > _number(cap) + 1e-12:
+                reasons.append("turnover_cap_exceeded")
+            risky = [i for i, asset in enumerate(assets) if asset != "CASH"]
+            classification = ("de_risk_only" if
+                              all(new_weights[i] <= prior[i] + 1e-9 for i in risky)
+                              else "risk_increase_or_rotation")
+            band = (policy.get("gate") or {}).get("no_trade_band",
+                                                 allocation.get("no_trade_band", 0.0))
+            band = _number(band) if band is not None else 0.0
+            if band < 0 or band > 1:
+                reasons.append("invalid_no_trade_band")
+            elif all(abs(w - p) <= band for w, p in zip(new_weights, prior)):
+                reasons.append("inside_no_trade_band")
+    except (KeyError, ValueError, TypeError, OverflowError, IndexError):
+        reasons.append("missing_or_invalid_final_target_evidence")
+    controls = policy.get("gate") or {}
+    if controls.get("halt_new_risk") is not False:
+        reasons.append("new_risk_halt_not_explicitly_cleared")
+    tax_eval = (doc.get("tax_costs") or {}).get("evaluation") or {}
+    if tax_eval:
+        if tax_eval.get("blocked_sales"):
+            reasons.append("tax_lot_data_missing_for_sale")
+        else:
+            try:
+                cost = _number(tax_eval.get("estimated_all_in_cost") or 0.0)
+                benefit = proposal.get("expected_benefit",
+                                       proposal.get("net_expected_return"))
+                total = _number((doc.get("book") or {})["total_market_value"])
+                if cost < 0:
+                    raise ValueError("negative cost")
+                if (benefit is not None and cost > 0
+                        and _number(benefit) * total < 2 * cost):
+                    reasons.append("benefit_less_than_2x_all_in_cost")
+            except (KeyError, ValueError, TypeError, OverflowError):
+                reasons.append("invalid_tax_or_benefit_evidence")
+    checks_passed = (not reasons and bool(screen["numeric_screen_passed"])
+                     and proposal.get("status") == "candidate")
+    # Never forward caller-written top-level authority aliases.
+    out["broker_execution_allowed"] = False
+    out["new_risk_authorized"] = False
+    for node in ("order_plan", "execution_gate"):
+        if isinstance(out.get(node), dict):
+            out[node]["broker_execution_allowed"] = False
+            out[node]["new_risk_authorized"] = False
+            if node == "order_plan":
+                out[node]["order_submission_authorized"] = False
+    out["gate"] = {
+        "schema": "rfa/advisory-final-target-gate/1",
+        "act": False, "research_risk_screen_passed": checks_passed,
+        "new_risk_authorized": False, "broker_execution_allowed": False,
+        "candidate_classification": classification,
+        "mode": "de_risk_review_only" if classification == "de_risk_only"
+                else "block_new_risk",
+        "reason_codes": sorted(set(reasons)) or ["independent_approval_required"],
+        "es_budget": budget, "recomputed_turnover": turnover,
+        "recomputed_cvar": screen["metrics"].get("empirical_cvar_loss"),
+        "final_target_screen": screen,
+        "scenario_source_truth_attested": False,
+        "quote_source_truth_attested": False,
+    }
+    return out
