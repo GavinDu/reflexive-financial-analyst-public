@@ -1,0 +1,108 @@
+{
+  "signals": [
+    {
+      "id": "baseline-net-flow-1",
+      "observed_at": "2026-10-26T10:00:00Z",
+      "available_at": "2026-10-26T10:01:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "exchange_net_flow",
+      "value": 1.0,
+      "unit": "billion_usd",
+      "risk_score": -0.2,
+      "source": "verified-flow-feed",
+      "reliability": 0.9
+    },
+    {
+      "id": "baseline-net-flow-2",
+      "observed_at": "2026-10-27T10:00:00Z",
+      "available_at": "2026-10-27T10:01:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "exchange_net_flow",
+      "value": 1.1,
+      "unit": "billion_usd",
+      "risk_score": -0.2,
+      "source": "verified-flow-feed",
+      "reliability": 0.9
+    },
+    {
+      "id": "baseline-net-flow-3",
+      "observed_at": "2026-10-28T10:00:00Z",
+      "available_at": "2026-10-28T10:01:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "exchange_net_flow",
+      "value": 0.9,
+      "unit": "billion_usd",
+      "risk_score": -0.2,
+      "source": "verified-flow-feed",
+      "reliability": 0.9
+    },
+    {
+      "id": "binance-drain-20261029",
+      "observed_at": "2026-10-29T20:05:00Z",
+      "available_at": "2026-10-29T20:06:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "exploit_drain",
+      "value": 6.3,
+      "unit": "billion_usd",
+      "risk_score": 1.0,
+      "source": "binance-fbi-trm-chainalysis-bbc",
+      "reliability": 0.95
+    },
+    {
+      "id": "stablecoin-freezes-20261029",
+      "observed_at": "2026-10-29T21:00:00Z",
+      "available_at": "2026-10-29T21:01:00Z",
+      "network": "multi-chain",
+      "product": "BTC",
+      "signal_type": "stablecoin_freeze",
+      "value": 1.794,
+      "unit": "billion_usd",
+      "risk_score": 0.8,
+      "source": "issuer-statements",
+      "reliability": 0.9
+    },
+    {
+      "id": "withdrawal-halt-20261029",
+      "observed_at": "2026-10-29T22:15:00Z",
+      "available_at": "2026-10-29T22:16:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "withdrawal_halt",
+      "value": 1.0,
+      "unit": "binary",
+      "risk_score": 0.95,
+      "source": "binance-statement",
+      "reliability": 0.98
+    },
+    {
+      "id": "long-liquidations-20261030",
+      "observed_at": "2026-10-30T16:00:00Z",
+      "available_at": "2026-10-30T16:05:00Z",
+      "network": "multi-exchange",
+      "product": "BTC",
+      "signal_type": "liquidation",
+      "value": 1.34,
+      "unit": "billion_usd_long_liquidations",
+      "risk_score": 0.75,
+      "source": "coinglass",
+      "reliability": 0.85
+    },
+    {
+      "id": "reopening-outflow-20261101",
+      "observed_at": "2026-11-01T15:30:00Z",
+      "available_at": "2026-11-01T15:35:00Z",
+      "network": "binance",
+      "product": "BTC",
+      "signal_type": "exchange_net_flow",
+      "value": 3.64,
+      "unit": "billion_usd_net_outflow",
+      "risk_score": 0.7,
+      "source": "exchange-flow-coverage",
+      "reliability": 0.8
+    }
+  ]
+}

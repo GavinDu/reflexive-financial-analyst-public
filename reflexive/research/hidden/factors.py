@@ -1,0 +1,209 @@
+"""Latent factor extraction and factor-neutral returns.
+
+PCA via numpy SVD (no sklearn dependency). Betas are estimated on trailing
+windows only -- no look-ahead: an event at date t uses betas from data
+strictly before t.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+def extract_latent_factors(returns: pd.DataFrame, n_factors: int = 5):
+    """Numerically identified PCA factors on complete research returns only.
+
+    The requested factor rank must actually exist in the provided matrix.
+    Never turn missing returns into zero or divide by a zero latent-score
+    standard deviation. Identifiability is NOT causal effectiveness or PIT.
+    """
+    if (not isinstance(returns, pd.DataFrame)
+            or len(returns) < 3 or returns.shape[1] < 1
+            or not isinstance(returns.index, pd.DatetimeIndex)
+            or returns.index.hasnans or not returns.index.is_unique
+            or not returns.index.is_monotonic_increasing
+            or not returns.columns.is_unique
+            or any(type(c) is not str or not c.strip()
+                   for c in returns.columns)):
+        raise ValueError("latent PCA requires complete ordered dated asset returns")
+    if (type(n_factors) is not int
+            or not 1 <= n_factors <= min(len(returns) - 1, len(returns.columns))):
+        raise ValueError("latent PCA requires an explicitly supported factor count")
+    if any(getattr(dtype, "kind", "") not in "iuf"
+           for dtype in returns.dtypes):
+        raise ValueError("latent PCA requires typed numeric returns")
+    try:
+        numeric = returns.to_numpy(dtype=float)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError("latent PCA return source cannot be converted") from exc
+    if not np.isfinite(numeric).all():
+        raise ValueError("latent PCA cannot fit missing or nonfinite returns")
+    means = numeric.mean(axis=0)
+    stdevs = numeric.std(axis=0, ddof=1)
+    if (not np.isfinite(means).all()
+            or not np.isfinite(stdevs).all()
+            or (stdevs <= 0).any()):
+        raise ValueError("latent PCA cannot identify constant or unscaled assets")
+    z = (numeric - means) / stdevs
+    if not np.isfinite(z).all():
+        raise ValueError("latent PCA standardized input is nonfinite")
+    try:
+        u, s, vt = np.linalg.svd(z, full_matrices=False)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("latent PCA singular-value decomposition failed") from exc
+    # A numerical rank criterion, not evidence of a useful economic factor.
+    # Small retained singular values produce unstable betas/zero-score scales.
+    if (len(s) < n_factors or not np.isfinite(s).all()
+            or s[0] <= 0 or s[n_factors - 1] <= s[0] * 1e-8):
+        raise ValueError("latent PCA requested factors are rank deficient")
+    scores = u[:, :n_factors] * s[:n_factors]
+    scales = scores.std(axis=0)
+    if not np.isfinite(scales).all() or (scales <= 0).any():
+        raise ValueError("latent PCA has non-identifiable zero-variance factors")
+    standardized_scores = scores / scales
+    denominator = np.square(s).sum()
+    explained = np.square(s[:n_factors]) / denominator
+    if (not np.isfinite(standardized_scores).all()
+            or not np.isfinite(explained).all()):
+        raise ValueError("latent PCA output contains nonfinite scores")
+    factors = pd.DataFrame(
+        standardized_scores, index=returns.index,
+        columns=[f"LF{i+1}" for i in range(n_factors)])
+    loadings = pd.DataFrame(vt[:n_factors, :].T, index=returns.columns,
+                            columns=factors.columns)
+    return factors, loadings, pd.Series(explained, index=factors.columns)
+
+
+def _ols_beta(y: np.ndarray, X: np.ndarray):
+    """OLS betas with intercept; returns (k,) excluding the intercept."""
+    X1 = np.column_stack([np.ones(len(X)), X])
+    coef, *_ = np.linalg.lstsq(X1, y, rcond=None)
+    return coef[1:]
+
+
+def estimate_betas(returns: pd.DataFrame, factors: pd.DataFrame,
+                   window: int = 126, step: int = 21,
+                   min_periods: int = 63) -> dict[str, pd.DataFrame]:
+    """Rolling trailing-window betas per asset -> {asset: T x K DataFrame}.
+
+    Computed every `step` days and forward-filled (cheap and honest:
+    betas are slow-moving). Each beta at date t uses data in (t-window, t].
+    """
+    assets = list(returns.columns)
+    dates = returns.index
+    out = {a: pd.DataFrame(index=dates, columns=factors.columns,
+                           dtype=float) for a in assets}
+    for i in range(window, len(dates), step):
+        d = dates[i]
+        win = slice(i - window, i)
+        X = factors.iloc[win].values
+        if np.isnan(X).any():
+            continue
+        for a in assets:
+            y = returns[a].iloc[win].values
+            mask = ~np.isnan(y)
+            if mask.sum() < min_periods:
+                continue
+            try:
+                out[a].loc[d] = _ols_beta(y[mask], X[mask])
+            except np.linalg.LinAlgError:
+                continue
+    return {a: df.ffill() for a, df in out.items()}
+
+
+def beta_at(betas: dict[str, pd.DataFrame], asset: str,
+            date: pd.Timestamp) -> pd.Series | None:
+    """Beta vector for one asset as of a date (last available <= date)."""
+    df = betas.get(asset)
+    if df is None:
+        return None
+    sub = df.loc[:date]
+    if sub.empty or sub.iloc[-1].isna().all():
+        return None
+    return sub.iloc[-1]
+
+
+def factor_neutral_returns(returns: pd.DataFrame, betas: dict[str, pd.DataFrame],
+                           factors: pd.DataFrame, n_factors: int = 1
+                           ) -> pd.DataFrame:
+    """Return research residuals only where *all* selected betas are known.
+
+    No modeled factor exposure before a rolling window has been fitted is
+    evidence of zero exposure. Earlier versions used pandas sum(skipna=True),
+    silently changing an unestimated beta vector into a zero subtraction.
+    NaN here means UNIDENTIFIED, not a zero factor-neutral price return.
+    Downstream event maturity checks must separately quarantine those NaNs.
+    """
+    if (not isinstance(returns, pd.DataFrame)
+            or not isinstance(factors, pd.DataFrame)
+            or not isinstance(betas, dict)
+            or returns.empty or factors.empty
+            or not isinstance(returns.index, pd.DatetimeIndex)
+            or returns.index.hasnans or not returns.index.is_unique
+            or not returns.index.is_monotonic_increasing
+            or not factors.index.equals(returns.index)
+            or not returns.columns.is_unique or not factors.columns.is_unique
+            or any(type(a) is not str or not a.strip() for a in returns.columns)
+            or any(type(a) is not str or not a.strip() for a in factors.columns)):
+        raise ValueError("factor residuals need aligned ordered typed source frames")
+    if type(n_factors) is not int or not 1 <= n_factors <= len(factors.columns):
+        raise ValueError("factor residuals need a supported integer factor count")
+    for frame in (returns, factors):
+        if any(getattr(dtype, "kind", "") not in "iuf"
+               for dtype in frame.dtypes):
+            raise ValueError("factor residuals require numeric measurements")
+        if not np.isfinite(frame.to_numpy(dtype=float)).all():
+            raise ValueError("factor residuals require complete finite measurements")
+    if set(betas) - set(returns.columns):
+        raise ValueError("factor beta inventory contains unknown assets")
+    selected = list(factors.columns[:n_factors])
+    f = factors.loc[:, selected]
+    # Preserve the original typed observations and always output float NaNs
+    # for unidentified sessions, not an optimistic raw return.
+    resid = returns.astype(float).copy()
+    for asset in returns.columns:
+        b = betas.get(asset)
+        if b is None:
+            resid[asset] = np.nan
+            continue
+        if (not isinstance(b, pd.DataFrame)
+                or not b.index.equals(returns.index)
+                or not b.columns.is_unique
+                or any(type(a) is not str or not a.strip() for a in b.columns)
+                or not set(selected).issubset(b.columns)
+                or any(getattr(dtype, "kind", "") not in "iuf"
+                       for dtype in b.loc[:, selected].dtypes)):
+            raise ValueError("factor beta source index/columns/types mismatch")
+        selected_betas = b.loc[:, selected]
+        # NaN is allowed while an estimator is warming up. Inf is not a
+        # valid pending estimate and must not be confused with missing.
+        numeric_beta = selected_betas.to_numpy(dtype=float)
+        if np.isinf(numeric_beta).any():
+            raise ValueError("factor beta values must be finite or missing")
+        with np.errstate(invalid="ignore", over="ignore"):
+            product = selected_betas * f
+            # min_count is CRITICAL: one missing component makes the entire
+            # modeled common return unidentified, not magically zero.
+            common = product.sum(axis=1, min_count=n_factors)
+            measured = returns[asset] - common
+        # Finiteness must be checked for every row with ALL observed betas.
+        # +Inf and -Inf can cancel to NaN while Pandas skipna/min_count would
+        # otherwise make that overflow indistinguishable from warm-up NaN.
+        beta_known = selected_betas.notna().all(axis=1)
+        if not np.isfinite(measured.loc[beta_known].to_numpy(dtype=float)).all():
+            raise ValueError("factor beta multiplication overflowed")
+        resid[asset] = measured
+    return resid
+
+
+def economic_factor_returns(close: pd.DataFrame) -> pd.DataFrame:
+    """Interpretable factor return series from the universe itself."""
+    from .universe import ECONOMIC_FACTORS
+    rets = close.pct_change()
+    out = {}
+    for name, (ticker, sign) in ECONOMIC_FACTORS.items():
+        if ticker in rets:
+            out[name] = sign * rets[ticker]
+    if "HYG" in rets and "TLT" in rets:
+        out["credit"] = rets["HYG"] - rets["TLT"]  # credit excess over duration
+    return pd.DataFrame(out)
