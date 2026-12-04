@@ -1,0 +1,176 @@
+"""Offline GitHub Actions metadata integrity gate; never a release approval.
+
+Real GitHub API run/jobs JSON is an input to this checker, not a security
+signature. A successful headline without an assigned runner and completed
+checkout/setup/install/test steps is *not* executed CI evidence. Native package
+versions and the full pytest transcript require separate immutable job logs.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from rfa.source_files import read_regular_source
+
+# Require metadata for the *version verification steps*, not merely an
+# installation that could silently resolve a different Python/engine build.
+# A passing step name is still only self-reported metadata: independent
+# immutable logs are mandatory before calling interpreter/native installs
+# attested. Matches the single-runtime CPython 3.13.5 workflow in PR #200.
+JOBS = {
+    "pytest": (
+        "verify exact supported python interpreter",
+        "install dependencies",
+        "lint fail-closed exact-head ci evidence gate",
+        "run tests",
+    ),
+    "native-nautilus": (
+        "verify exact supported python interpreter",
+        "install pinned event engine",
+        "verify pinned nautilustrader is actually installed",
+        "run actual native and adversarial clock tests",
+    ),
+    "native-backtest-comparison": (
+        "verify exact supported python interpreter",
+        "install pinned nautilustrader and vectorbt",
+        "verify both pinned native engines are actually installed",
+        "execute pinned comparative engine and adversarial tests",
+        "lint isolated backtest contracts",
+    ),
+}
+_MAX_JSON_BYTES = 4 * 1024 * 1024
+
+
+def inspect_exact_head_ci(
+    run: dict[str, Any], jobs_payload: dict[str, Any], *, expected_head_sha: str,
+) -> dict[str, Any]:
+    """Check completeness of recorded execution metadata on a *single* HEAD.
+
+    Even a passing result only establishes **self-reported metadata**. Neither
+    installed package versions nor source-truth or model-risk approval follows.
+    """
+    failures: list[str] = []
+    if (type(expected_head_sha) is not str or len(expected_head_sha) != 40
+            or any(char not in "0123456789abcdef" for char in expected_head_sha)):
+        raise ValueError("expected HEAD must be a full lowercase SHA-1")
+    if not isinstance(run, dict) or not isinstance(jobs_payload, dict):
+        raise ValueError("GitHub run and jobs payloads must be mappings")
+    attempt = run.get("run_attempt")
+    run_id = run.get("id")
+    if (run.get("head_sha") != expected_head_sha or run.get("status") != "completed"
+            or run.get("conclusion") != "success"
+            or type(attempt) is not int or attempt < 1
+            or type(run_id) is not int or run_id < 1):
+        failures.append("invalid_or_unfinished_exact_head_run")
+    raw_jobs = jobs_payload.get("jobs")
+    if not isinstance(raw_jobs, list) or len(raw_jobs) > 500:
+        failures.append("invalid_actions_job_inventory")
+        raw_jobs = []
+    by_name: dict[str, list[dict]] = {name: [] for name in JOBS}
+    for job in raw_jobs:
+        if not isinstance(job, dict):
+            failures.append("invalid_actions_job_inventory")
+        else:
+            label = job.get("name")
+            if type(label) is not str:
+                failures.append("invalid_actions_job_inventory")
+            elif label in by_name:
+                by_name[label].append(job)
+    for name, required_names in JOBS.items():
+        matched = by_name[name]
+        if len(matched) != 1:
+            failures.append(f"missing_or_duplicate_job:{name}")
+            continue
+        job = matched[0]
+        if (job.get("head_sha") != expected_head_sha
+                or job.get("run_id") != run_id
+                or job.get("run_attempt") != attempt
+                or job.get("status") != "completed"
+                or job.get("conclusion") != "success"):
+            failures.append(f"job_run_head_or_result_mismatch:{name}")
+        runner = job.get("runner_name")
+        if type(runner) is not str or not runner.strip():
+            failures.append(f"runner_not_assigned:{name}")
+        # GitHub-hosted runners have a positive assigned runner_id. A
+        # decorative runner_name beside runner_id=0/null is not assignment.
+        assigned_id = job.get("runner_id")
+        if type(assigned_id) is not int or assigned_id <= 0:
+            failures.append(f"invalid_runner_id:{name}")
+        raw_steps = job.get("steps")
+        if not isinstance(raw_steps, list) or not raw_steps:
+            failures.append(f"no_executed_steps:{name}")
+            continue
+        if len(raw_steps) > 512:
+            failures.append(f"oversized_step_inventory:{name}")
+            continue
+        steps: dict[str, dict] = {}
+        for step in raw_steps:
+            if not isinstance(step, dict) or type(step.get("name")) is not str:
+                failures.append(f"malformed_step:{name}")
+                continue
+            key = step["name"].strip().casefold()
+            if key in steps:
+                failures.append(f"duplicate_step_name:{name}")
+            if step.get("conclusion") == "failure":
+                failures.append(f"recorded_failing_step:{name}")
+            steps[key] = step
+        expected_names = (
+            "run actions/checkout@v4", "run actions/setup-python@v5",
+            *required_names,
+        )
+        for required in expected_names:
+            step = steps.get(required)
+            if step is None:
+                failures.append(f"required_step_missing:{name}:{required}")
+            elif step.get("status") != "completed" or step.get("conclusion") != "success":
+                failures.append(f"required_step_not_successful:{name}:{required}")
+    return {
+        "schema": "rfa/ci-execution-metadata/1",
+        "expected_head_sha": expected_head_sha,
+        "required_job_names": sorted(JOBS),
+        "recorded_ci_execution_metadata_complete": not failures,
+        "reason_codes": sorted(set(failures)) or ["metadata_complete_log_verification_still_required"],
+        "full_pytest_log_attested": False,
+        "ruff_log_attested": False,
+        "nautilus_trader_1_231_0_installed_attested": False,
+        "vectorbt_1_2_1_installed_attested": False,
+        "source_pit_attested": False,
+        "independent_human_release_attested": False,
+        "broker_execution_allowed": False,
+        "promotion_authorized": False,
+    }
+
+
+def _bounded_json(path: str) -> dict:
+    # Consume one verified local snapshot through the existing bounded
+    # no-follow, nonblocking regular-file descriptor. This still is NOT
+    # independently authenticated original GitHub Actions evidence.
+    raw = read_regular_source(
+        path, context="local GitHub CI metadata", max_bytes=_MAX_JSON_BYTES,
+    )
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise ValueError("CI JSON evidence must be a mapping")
+    return result
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Fail closed on GitHub CI job metadata")
+    parser.add_argument("--run", required=True, help="saved GitHub Actions run JSON")
+    parser.add_argument("--jobs", required=True, help="saved GitHub Actions jobs JSON")
+    parser.add_argument("--head", required=True, help="expected 40-character commit SHA")
+    args = parser.parse_args(argv)
+    try:
+        report = inspect_exact_head_ci(
+            _bounded_json(args.run), _bounded_json(args.jobs),
+            expected_head_sha=args.head,
+        )
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        parser.exit(2, f"invalid CI evidence input: {exc}\n")
+    print(json.dumps(report, sort_keys=True))
+    return 0 if report["recorded_ci_execution_metadata_complete"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
