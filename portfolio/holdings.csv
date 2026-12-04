@@ -1,0 +1,4 @@
+ticker,quantity,cost_basis,market_value,account,notes
+IAU,,,90000,demo-brokerage,synthetic gold position
+BTC-USD,,,60000,demo-crypto,synthetic bitcoin position
+CASH,100000,1,100000,demo-savings,synthetic cash position
