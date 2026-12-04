@@ -1,0 +1,547 @@
+{
+  "asof": "2026-11-05T23:59:00Z",
+  "context": {
+    "asof": "2026-11-05T23:59:00Z",
+    "case_id": "ELECTION-AI-DATACENTER-20261105",
+    "event_window": {
+      "pre_event": "2026-10-28/2026-11-03",
+      "event": "2026-11-04",
+      "follow_through": "2026-11-05"
+    },
+    "source_note": "External election reporting was verified against Reuters, CNBC, and NBC News; prices are adjusted-close observations from Yahoo Finance via yfinance."
+  },
+  "evidence": {
+    "observations": [
+      {
+        "id": "political_result_policy_signal",
+        "family": "political_news",
+        "observed": true,
+        "description": "Reuters and CNBC report that Democrats won both congressional control and the Texas governor race; reporting highlighted campaign positions favoring tougher limits or a moratorium on data-center development and identified Texas, Georgia, Ohio, and Pennsylvania as important buildout markets.",
+        "source_refs": [
+          "https://www.reuters.com/business/aerospace-defense/ai-data-center-stocks-dip-renewables-surge-after-democrat-sweep-us-midterm-2026-11-04/",
+          "https://www.cnbc.com/2026/11/04/ai-stocks-texas-governor-data-centers.html"
+        ],
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "support",
+          "H4": "support"
+        },
+        "likelihood_ratio": 2.5,
+        "reliability": 0.85
+      },
+      {
+        "id": "nov4_sector_rotation",
+        "family": "sector_returns",
+        "observed": true,
+        "description": "On Nov. 4, data-center and power exposures sold off while several hyperscalers and broad indices rose: CRWV -9.90%, CIFR -19.95%, IREN -11.24%, VST -13.83%, GEV -9.30%; AMZN +6.12%, MSFT +6.68%, GOOGL +3.18%, SPY +1.65%, QQQ +0.97%, GLD +3.68%, BTC +3.96%.",
+        "source_refs": [
+          "yahoo_finance_adjusted_close_2026-11-04"
+        ],
+        "hypothesis_results": {
+          "H1": "contradict",
+          "H2": "contradict",
+          "H3": "support",
+          "H4": "support"
+        },
+        "likelihood_ratio": 2.0,
+        "reliability": 0.8
+      },
+      {
+        "id": "nov5_broad_ai_selloff",
+        "family": "broad_market_returns",
+        "observed": true,
+        "description": "On Nov. 5, SPY fell 4.41%, QQQ 6.49%, Nasdaq Composite 5.52%, NVDA 9.26%, CRWV 9.83%, APLD 14.69%, CIFR 14.62%, IREN 16.95%, while IAU rose 0.82% and GLD rose 0.81%.",
+        "source_refs": [
+          "https://www.nbcnews.com/business/markets/tech-stocks-plunge-ai-midterms-rcna607650",
+          "yahoo_finance_adjusted_close_2026-11-05"
+        ],
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "contradict",
+          "H3": "contradict",
+          "H4": "support"
+        },
+        "likelihood_ratio": 1.8,
+        "reliability": 0.7
+      },
+      {
+        "id": "concurrent_chip_earnings_contamination",
+        "family": "earnings_news",
+        "observed": true,
+        "description": "NBC reports that mixed Qualcomm and Arm results released Wednesday night helped trigger the Thursday chip-led selloff; Reuters also describes pre-existing concern about AI spending, debt, overcapacity, and uncertain returns.",
+        "source_refs": [
+          "https://www.nbcnews.com/business/markets/tech-stocks-plunge-ai-midterms-rcna607650",
+          "https://www.reuters.com/world/us/trumps-midterm-drubbing-demonstrates-power-data-centre-opponents-2026-11-04/"
+        ],
+        "hypothesis_results": {
+          "H1": "unknown",
+          "H2": "support",
+          "H3": "unknown",
+          "H4": "support"
+        },
+        "likelihood_ratio": 1.7,
+        "reliability": 0.8
+      },
+      {
+        "id": "policy_execution_unknown",
+        "family": "policy_implementation",
+        "observed": false,
+        "description": "Unresolved: project-level permit pauses, utility and water-cost changes, tax incentives, legal constraints, grandfathering, and relocation responses were not yet measured.",
+        "source_refs": [],
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support",
+          "H4": "support"
+        },
+        "likelihood_ratio": 2.0,
+        "reliability": 0.5
+      },
+      {
+        "id": "positioning_and_flow_data_missing",
+        "family": "positioning_flows",
+        "observed": false,
+        "description": "Unresolved: options skew, dealer gamma, ETF flows, futures open interest, liquidations, and forced-selling timing were not available in this run.",
+        "source_refs": [],
+        "hypothesis_results": {
+          "H1": "support",
+          "H2": "support",
+          "H3": "support",
+          "H4": "support"
+        },
+        "likelihood_ratio": 2.0,
+        "reliability": 0.5
+      }
+    ]
+  },
+  "exploration": {
+    "case_id": "USER-Q1-how-did-the-november-3-2026-midterm-election-result-including-th",
+    "decomposition": [
+      {
+        "id": "D1",
+        "label": "Premise, surprise, and information timing",
+        "test": "Distinguish projections, race calls, concessions, and official results. Estimate outcome surprise from timestamped pre-event expectations, assess joint-outcome dependence, and test whether prices moved before or after public information."
+      },
+      {
+        "id": "D2",
+        "label": "Political outcome versus executable policy",
+        "test": "Map proposals to federal, state, local, regulator, and utility authority; identify legislative, legal, contractual, and implementation constraints. Separate rhetoric from credible changes in policy probability."
+      },
+      {
+        "id": "D3",
+        "label": "Nominal returns versus real repricing",
+        "test": "Separate nominal asset returns from changes in expected real cash flows, discount rates, inflation compensation, and currency value. For GLD and long-duration equities, test real-yield and dollar channels explicitly. Do not treat daily CPI interpolation as an observed real return or infer long-run purchasing-power changes from two sessions."
+      },
+      {
+        "id": "D4",
+        "label": "Textbook drivers and abnormal returns",
+        "test": "Estimate pre-event market, sector, duration, dollar, volatility, and liquidity sensitivities. Report raw and cumulative abnormal returns with uncertainty intervals and sensitivity to specifications; use matched controls, placebo dates, and exposure interactions. Separate total event effects from channel decompositions because contemporaneous macro variables may themselves transmit the election shock."
+      },
+      {
+        "id": "D5",
+        "label": "Exposure and regime splits",
+        "test": "Compare Texas versus other jurisdictions, committed versus proposed projects, suppliers versus operators, high versus low valuation duration, and crowded versus uncrowded assets. Split trading into overnight, opening, intraday, and closing regimes and compare with pre-event volatility and liquidity regimes."
+      },
+      {
+        "id": "D6",
+        "label": "Index arithmetic versus broad risk",
+        "test": "Attribute SPX moves to constituent weights, compare equal-weight breadth, and test credit, volatility, funding, and cross-asset correlations. Distinguish mechanical index contribution from transmission to unrelated assets."
+      },
+      {
+        "id": "D7",
+        "label": "Hidden behavior and RFA decision processing",
+        "test": "Measure narrative adoption, authority-check delays, attention concentration, positioning, and flow timing. Audit whether RFA verified premises, separated facts from expectations, considered alternatives, and revised hypotheses after contradictory evidence. Use observable records rather than inferred intentions."
+      }
+    ],
+    "effort": "medium",
+    "evidence_requests": [
+      {
+        "family": "news",
+        "id": "event_verification",
+        "priority": "required",
+        "query": "Obtain timestamped official election records and reliable contemporaneous race calls for the claimed sweep and Texas governor change; define what sweep means. Collect pre-event polling, forecasts, and available prediction-market prices with publication times, liquidity caveats, and archived versions."
+      },
+      {
+        "family": "policy",
+        "id": "policy_authority",
+        "priority": "required",
+        "query": "Retrieve dated candidate platforms, speeches, proposed legislation, regulator statements, and legal authority concerning data-center permitting, power, water, taxes, and incentives. Map each instrument to the responsible office and implementation timeline; include evidence contradicting an anti-data-center interpretation."
+      },
+      {
+        "family": "price",
+        "id": "market_price",
+        "priority": "required",
+        "query": "Collect timestamped prices, total returns where appropriate, volumes, spreads, volatility, and drawdowns for SPX/SPY, GLD/IAU, BTC-USD, QQQ, SMH, and an exposure-defined AI infrastructure universe and matched controls. Preserve trading calendars, corporate actions, venues, and data availability at the cutoff."
+      },
+      {
+        "family": "macro",
+        "id": "macro_rates",
+        "priority": "required",
+        "query": "Collect nominal and real yields, inflation compensation, dollar measures, liquidity indicators, and credit spreads around each event. Obtain the actual contemporaneous economic-release and central-bank calendar, including announcement times and surprises; do not assume no competing event occurred."
+      },
+      {
+        "family": "news",
+        "id": "news_context",
+        "priority": "required",
+        "query": "Build a source-linked timestamped chronology of election, policy, earnings, guidance, geopolitical, gold, and crypto news through the cutoff. Separate original reporting from repeated headlines, publication from market-access time, and facts from commentary."
+      },
+      {
+        "family": "fundamentals",
+        "id": "ai_fundamentals",
+        "priority": "required",
+        "query": "Retrieve point-in-time revenue, margins, capex, backlog, valuation, guidance, and analyst-estimate changes. Search specifically for policy-linked revisions to project completion, power costs, utilization, and cash flows; record whether revisions were actually available by November 5."
+      },
+      {
+        "family": "structural_exposure",
+        "id": "exposure_map",
+        "priority": "high",
+        "query": "Map disclosed operating and proposed projects by jurisdiction, permitting stage, electricity and water dependence, interconnection status, incentives, contracts, and relocation options. Distinguish headquarters from asset exposure and quantify missing or estimated exposure data."
+      },
+      {
+        "family": "market_structure",
+        "id": "ai_breadth",
+        "priority": "required",
+        "query": "Measure AI subsector breadth, capitalization concentration, equal-weight versus cap-weight performance, constituent SPX contributions, ETF flows, and exposed-versus-substitute dispersion using a universe fixed before the event."
+      },
+      {
+        "family": "market_structure",
+        "id": "positioning_flows",
+        "priority": "high",
+        "query": "Obtain pre-event positioning and available event-time options volume, open interest, implied skew, ETF creations/redemptions, short-interest snapshots, BTC funding, basis, and liquidation data. Document reporting lags and assumptions behind dealer-gamma or systematic-flow proxies; distinguish estimates from observed trades."
+      },
+      {
+        "family": "risk",
+        "id": "cross_asset_risk",
+        "priority": "required",
+        "query": "Collect equity breadth, equal-weight returns, implied volatility and term structure, credit and funding measures, and matched-session BTC and GLD returns. Test lead-lag dependence and downside co-movement without assuming either BTC or gold has a fixed hedge role."
+      },
+      {
+        "family": "attribution",
+        "id": "residual_tests",
+        "priority": "required",
+        "query": "Estimate pre-event factor models and event abnormal returns, exposure-ranked matched comparisons, and placebo-window distributions. Report residual magnitude, model sensitivity, estimation uncertainty, pre-trends, and concentration attribution; separate candidate mediators from external confounders."
+      },
+      {
+        "family": "behavioral_evidence",
+        "id": "decision_process",
+        "priority": "high",
+        "query": "Collect timestamped public research, news-search or attention proxies, and, only if authorized, anonymized decision logs. Code when actors recognized results, inferred restrictions, checked authority, revised cash-flow assumptions, or cited risk limits. Audit RFA logs for premise verification, source provenance, alternative explanations, and falsifier updates; do not infer intent from trades alone."
+      }
+    ],
+    "follow_up_questions": [
+      "Does Democratic sweep mean control of both congressional chambers, a broader set of state races, or something else?",
+      "Which exact race calls and policy statements are alleged to have initiated the November 4-5 reaction?",
+      "Which firms and projects define AI infrastructure exposure, especially in Texas?",
+      "Is the desired attribution national election surprise, Texas-specific policy expectations, or their combined effect?",
+      "Are intraday data and permissioned decision records available, or must behavioral testing rely on public proxies?"
+    ],
+    "framing": "Build a point-in-time event study conditional on verifying the November 3, 2026 election premises and information-release times. Explain November 4-5 reactions through surprise, feasible policy changes, exposed cash flows, market structure, and cross-asset transmission rather than assuming a bearish political narrative. Respect the 2026-11-05T23:59:00Z cutoff; later observations belong only to prospective validation.",
+    "guardrails": [
+      "LLM cannot set posterior",
+      "LLM cannot authorize trades",
+      "deterministic family-capped Bayesian evaluation remains downstream"
+    ],
+    "hidden_factors": [
+      "Already-priced political expectations and selective attention to particular race outcomes.",
+      "Confusion between a governor's authority and local permitting, utility regulation, legislative control, or federal powers.",
+      "Actual project-location exposure versus headquarters location or AI-themed classification.",
+      "Contractual protection, grandfathering, relocation flexibility, and project-stage dependence.",
+      "Narrative contagion, confirmation bias, and delayed verification of policy feasibility.",
+      "Crowding, uncertain dealer hedge exposure, volatility-sensitive selling, and liquidity withdrawal.",
+      "BTC collateral liquidations and crypto-specific news unrelated to data centers.",
+      "SPX concentration, concurrent company news, and correlated macro announcements.",
+      "Reporting delays, revised datasets, asynchronous trading, and survivorship bias."
+    ],
+    "horizon_windows": [
+      "Pre-event estimation: approximately 60-120 trading sessions ending before the first relevant result release; test parameter stability and exclude contaminated windows.",
+      "Immediate pre-event: the final 5-10 trading sessions and November 3 trading, measuring anticipation, positioning, and expectation changes.",
+      "Event window: timestamped November 3-5 result releases and policy headlines, with intraday windows where data permit and separate November 4 and November 5 sessions.",
+      "Asset alignment: use equity-session boundaries plus matching UTC intervals for continuously traded BTC; distinguish spot gold availability from GLD exchange hours.",
+      "Post-event observed: only intervals after each verified information release through 2026-11-05T23:59:00Z.",
+      "Post-event prospective: 5-, 20-, and 60-trading-day follow-ups for persistence, reversal, and policy implementation; do not include them as available case evidence.",
+      "Ten-, twenty-, and thirty-year price-level tests are not primary tests for this two-day event question; a separate long-run valuation question would require inflation-deflated series and structural-break analysis."
+    ],
+    "model": "gpt-6.1-sol",
+    "schema": "rfa/exploration/1",
+    "status": "validated_untrusted_plan",
+    "uncertainty_notes": [
+      "No election outcome, price movement, policy stance, or source is established by this proposal.",
+      "Use only evidence available by the case cutoff for contemporaneous interpretation; label later verification separately.",
+      "Policy rhetoric, authority, enactment probability, implementation, and cash-flow impact are distinct quantities.",
+      "Short-window residuals are model-dependent evidence, not proof of political causation.",
+      "Behavioral mechanisms require converging records and timing evidence; unavailable data should remain an explicit gap.",
+      "If core election premises fail verification, reformulate the study as a rumor or scenario reaction rather than a realized-result study."
+    ]
+  },
+  "hypotheses": {
+    "case_id": "USER-Q1-how-did-the-november-3-2026-midterm-election-result-including-th",
+    "hypotheses": [
+      {
+        "claim_type": "mechanism",
+        "direction": "bearish",
+        "falsifiers": [
+          "The asserted outcomes or relevant policy announcements cannot be verified by the case cutoff.",
+          "The affected offices lack relevant authority and no credible implementation route is identified.",
+          "Exposure-adjusted returns do not deteriorate after the information releases.",
+          "Macro factors and unrelated company news explain the observed moves without meaningful residual spillover."
+        ],
+        "id": "H1",
+        "label": "Verified election surprises trigger data-center policy repricing and broader risk spillovers",
+        "mechanism": [
+          "Unexpected election outcomes change perceived probabilities of restrictions on data-center permitting, electricity access, water use, subsidies, or taxation.",
+          "Investors revise expected project completion, costs, utilization, and AI infrastructure cash flows.",
+          "Losses in concentrated index constituents transmit to SPX; portfolio deleveraging can transmit to BTC.",
+          "GLD may benefit from defensive demand, but real yields and dollar movements can offset that channel."
+        ],
+        "predictions": [
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Verified outcome surprises precede market moves rather than merely confirming outcomes already priced.",
+            "observation_id": "event_verification"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Contemporaneous policy statements identify feasible restrictions and relevant implementation authority, including Texas-specific channels.",
+            "observation_id": "policy_authority"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Higher policy-exposure firms show more negative abnormal returns after verified information releases; SPX and BTC exhibit spillovers beyond ordinary factor exposure.",
+            "observation_id": "market_price"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Contemporaneous estimates or commentary revise project timing, costs, earnings, or cash-flow assumptions in the predicted direction.",
+            "observation_id": "ai_fundamentals"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Broad risk deterioration extends beyond capitalization-weighted AI losses; any GLD hedge response remains distinguishable from yield and dollar effects.",
+            "observation_id": "cross_asset_risk"
+          }
+        ],
+        "prior": 0.25,
+        "rationale": "Replaces a generic valuation concern with a conditional, timestamped policy-to-cash-flow-to-market transmission hypothesis.",
+        "source_refs": [],
+        "target_product": "AI infrastructure equities, SPX, BTC-USD; GLD as a conditional hedge"
+      },
+      {
+        "claim_type": "null_or_transient",
+        "direction": "neutral",
+        "falsifiers": [
+          "A verified surprise is followed by persistent, exposure-ranked losses across several independent event timestamps.",
+          "Credible policy-linked cash-flow revisions accompany residual returns that survive macro and company-news controls.",
+          "Broad risk deterioration persists beyond the short-lived headline window."
+        ],
+        "id": "H2",
+        "label": "No incremental election-policy effect, or only a transient headline reaction",
+        "mechanism": [
+          "Election outcomes were substantially anticipated or policy expectations were not materially updated.",
+          "Concurrent rates, dollar, macroeconomic, earnings, or liquidity news explain the returns.",
+          "Brief headline-driven moves reverse without a persistent exposure gradient or fundamental revision."
+        ],
+        "predictions": [
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Pre-event expectations imply little surprise, or material price adjustment occurred before the result became public.",
+            "observation_id": "event_verification"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Rates, dollar, liquidity, and other scheduled-event changes explain most cross-asset variation.",
+            "observation_id": "macro_rates"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Abnormal returns are small, unstable across controls, or comparable with placebo windows; any initial residual decays.",
+            "observation_id": "residual_tests"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Available contemporaneous guidance and estimates show no policy-linked deterioration.",
+            "observation_id": "ai_fundamentals"
+          }
+        ],
+        "prior": 0.25,
+        "rationale": "Retains an explicit null rather than presuming that temporal proximity establishes election causality.",
+        "source_refs": [],
+        "target_product": "AI infrastructure equities, SPX, BTC-USD, GLD"
+      },
+      {
+        "claim_type": "alternative",
+        "direction": "mixed",
+        "falsifiers": [
+          "Exposure geography and operational characteristics have no explanatory power after appropriate controls.",
+          "Credit, breadth, volatility, and BTC indicate broad persistent stress rather than selective rotation.",
+          "No credible substitution or relocation mechanism is supported by contemporaneous evidence."
+        ],
+        "id": "H3",
+        "label": "Policy expectations produce geographic and sectoral rotation rather than systemic risk",
+        "mechanism": [
+          "Investors distinguish Texas-exposed projects from projects in other jurisdictions.",
+          "Expected restrictions redistribute investment toward less-exposed locations, efficiency suppliers, or alternative infrastructure.",
+          "Capitalization-weighted index weakness exaggerates the breadth of the shock; broad risk assets need not deteriorate together."
+        ],
+        "predictions": [
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Project geography, permitting stage, and electricity or water dependence explain relative performance better than a generic AI label.",
+            "observation_id": "exposure_map"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Exposed firms underperform potential substitutes, with dispersion or rotation rather than uniform selling.",
+            "observation_id": "ai_breadth"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Equal-weight equities, credit, and broader breadth remain relatively resilient despite losses in concentrated AI constituents.",
+            "observation_id": "cross_asset_risk"
+          }
+        ],
+        "prior": 0.25,
+        "rationale": "Separates an index-concentration effect from a genuinely systemic risk event.",
+        "source_refs": [],
+        "target_product": "AI infrastructure equities, SPX, BTC-USD, GLD"
+      },
+      {
+        "claim_type": "alternative",
+        "direction": "mixed",
+        "falsifiers": [
+          "Predetermined positioning and liquidity measures do not explain relative returns or event timing.",
+          "Detailed policy and cash-flow assessments precede the moves, with little evidence of subsequent reversal.",
+          "Apparent flow effects disappear under alternative data sources and reasonable measurement assumptions."
+        ],
+        "id": "H4",
+        "label": "Crowding, hedging, and narrative processing amplify a limited policy signal",
+        "mechanism": [
+          "A salient election narrative encourages investors to generalize from political outcomes to operational restrictions before checking implementation constraints.",
+          "Crowded positions, options hedging, margin pressure, or volatility-sensitive strategies amplify initial moves.",
+          "BTC trades as a liquid risk or collateral asset; GLD behavior depends partly on hedge demand versus liquidation needs.",
+          "Narrative diffusion and forced-flow timing create overshoots that need not correspond to permanent cash-flow impairment."
+        ],
+        "predictions": [
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Predetermined crowding, hedging exposure, liquidations, or concentrated flows align with the timing and magnitude of residual moves.",
+            "observation_id": "positioning_flows"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Timestamped public commentary or permissioned decision records show exposure generalization or narrative adoption preceding detailed policy checks.",
+            "observation_id": "decision_process"
+          },
+          {
+            "direction": "positive_for_hypothesis",
+            "expected": "Moves are stronger in crowded or liquidity-sensitive assets than in equally policy-exposed controls and partly reverse as flow pressure subsides.",
+            "observation_id": "residual_tests"
+          }
+        ],
+        "prior": 0.25,
+        "rationale": "Makes hidden behavior testable through observable proxies without claiming access to investors' private mental states.",
+        "source_refs": [],
+        "target_product": "AI infrastructure equities, SPX, BTC-USD, GLD"
+      }
+    ],
+    "proposer": {
+      "effort": "medium",
+      "model": "gpt-6.1-sol",
+      "name": "rfa-explore-llm"
+    },
+    "schema": "rfa/hypothesis-proposal/1",
+    "uncertainties": [
+      "The asserted Democratic sweep and Texas governor change are case premises, not verified observations.",
+      "Party control does not itself establish anti-data-center policy intent, legal authority, or implementation probability.",
+      "A two-day sample cannot establish persistent fundamental repricing or uniquely identify causality.",
+      "The joint outcome of several races may prevent clean separation of national and Texas-specific effects.",
+      "Hypotheses can coexist; equal priors are planning weights, not empirical estimates or posterior probabilities."
+    ],
+    "validation": {
+      "llm_can_not_set_posterior": true,
+      "status": "validated_untrusted_proposal"
+    }
+  },
+  "question": {
+    "assumptions": [
+      "No live order is implied",
+      "SPX is represented by SPY where a tradable proxy is needed"
+    ],
+    "case_id": "USER-Q1-how-did-the-november-3-2026-midterm-election-result-including-th",
+    "entities": [
+      {
+        "aliases": [
+          "GLD",
+          "IAU"
+        ],
+        "canonical": "GLD",
+        "mention": "gld"
+      },
+      {
+        "aliases": [
+          "SPX",
+          "SPY"
+        ],
+        "canonical": "SPX",
+        "mention": "spx"
+      },
+      {
+        "aliases": [
+          "BTC-USD",
+          "BTC"
+        ],
+        "canonical": "BTC-USD",
+        "mention": "btc"
+      },
+      {
+        "aliases": [
+          "AI",
+          "NVDA",
+          "MSFT",
+          "GOOGL",
+          "QQQ",
+          "SMH"
+        ],
+        "canonical": "AI",
+        "mention": "ai"
+      }
+    ],
+    "evidence_requests": [
+      {
+        "family": "price",
+        "id": "market_price",
+        "query": "point-in-time returns, volatility, drawdown, and benchmark-adjusted reaction",
+        "status": "required"
+      },
+      {
+        "family": "macro",
+        "id": "macro_rates",
+        "query": "real yields, inflation expectations, dollar, liquidity, and credit spreads",
+        "status": "required"
+      },
+      {
+        "family": "news",
+        "id": "news_context",
+        "query": "dated, source-reliable news events for extracted entities",
+        "status": "available_if_local_db_matches"
+      },
+      {
+        "family": "fundamentals",
+        "id": "ai_fundamentals",
+        "query": "AI revenue growth, margins, capex, competition, guidance, and valuation",
+        "status": "required"
+      },
+      {
+        "family": "market_structure",
+        "id": "ai_breadth",
+        "query": "AI sector breadth, concentration, flows, and options positioning",
+        "status": "required"
+      }
+    ],
+    "horizon": "future/unspecified",
+    "kind": "theme_risk",
+    "schema": "rfa/question/1",
+    "text": "How did the November 3 2026 midterm election result, including the Democratic sweep and Texas governor change, spill over through anti-data-center policy expectations into AI infrastructure stocks, SPX, BTC, GLD, and broad market risk on November 4-5; what hidden behaviors and decision-processing mechanisms should RFA learn?"
+  },
+  "schema": "rfa/1"
+}
