@@ -1,0 +1,177 @@
+# RFA axioms: deterministic rules that outrank every statistical estimate.
+#
+# Authority order:  axioms (this file)  >  soft rules (signals, regime odds, mu)  >  candidates.
+# Soft evidence can never override an axiom; it can only trigger a review of one.
+#
+# evidence_class decides how a rule may become binding:
+#   theorem | identity | legal | policy   -> may be active from day one (hold by construction,
+#                                            by law, or because you chose them)
+#   empirical_robust                       -> must climb shadow -> probation -> active in ledger.yaml
+#   empirical_fragile                      -> documented but decay-prone; capped at probation
+#
+# kind: constraint = checks a proposal; strategy = deterministic trading rule (needs kill_condition).
+# check: name of a registered check in rfa/axioms.py; null = declared, not yet enforced (reported).
+# Numeric limits are NOT repeated here: checks read them from policy (es_budget, w_max, ...).
+
+version: 1
+axioms:
+  - id: A-FULL-INVEST
+    title: Weights sum to one
+    kind: constraint
+    evidence_class: identity
+    status: active
+    priority: 10
+    severity: block
+    check: {name: weights_sum_to_one}
+    mechanism: A portfolio is fully described by its weights; any other sum means money created or lost.
+    source: accounting identity
+    review_by: 2027-11-10
+
+  - id: A-LONG-ONLY
+    title: No shorts, no leverage
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 10
+    severity: block
+    check: {name: long_only}
+    mechanism: Retail account, no margin; loss is capped at capital invested.
+    source: owner policy
+    review_by: 2027-11-10
+
+  - id: A-ES-BUDGET
+    title: Scenario CVaR stays inside the expected-shortfall budget
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 1
+    severity: block
+    check: {name: cvar_within_budget}
+    mechanism: Risk-first rule; CVaR is coherent and LP-optimizable (Rockafellar-Uryasev 2000).
+    source: owner policy; Rockafellar & Uryasev (2000)
+    review_by: 2027-11-10
+
+  - id: A-WEIGHT-CAP
+    title: Per-asset weight caps
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 5
+    severity: block
+    check: {name: max_weight}
+    mechanism: Bounds single-asset loss and estimation-error amplification by the optimizer.
+    source: owner policy (policy.allocation.w_max, policy.constraints.max_weights)
+    review_by: 2027-11-10
+
+  - id: A-CASH-FLOOR
+    title: Cash floor
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 5
+    severity: block
+    check: {name: cash_floor}
+    mechanism: Liquidity buffer so a drawdown never forces a sale at the worst time.
+    source: owner policy (policy.constraints.cash_floor)
+    review_by: 2027-11-10
+
+  - id: A-TURNOVER-CAP
+    title: Turnover cap
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 6
+    severity: block
+    check: {name: turnover_cap}
+    mechanism: Every trade costs spread and tax; capping turnover bounds that drag and the number of decisions made on noise.
+    source: owner policy
+    review_by: 2027-11-10
+
+  - id: A-PAPER-ONLY
+    title: No live broker orders
+    kind: constraint
+    evidence_class: policy
+    status: active
+    priority: 0
+    severity: block
+    check: {name: paper_only}
+    mechanism: Order models are not validated for fills; only paper plans are permitted until promoted.
+    source: owner policy; rfa/execution_gate.py
+    review_by: 2027-11-10
+
+  - id: A-EDGE-OVER-COST
+    title: Act only when expected benefit covers all-in cost by a margin
+    kind: constraint
+    evidence_class: identity
+    status: active
+    priority: 3
+    severity: block
+    check: {name: edge_over_cost}
+    mechanism: Net return = gross return - trading cost - tax. Estimated edge is noisy, so require a multiple of cost (gate.min_benefit_to_cost); risk-reducing trades are exempt.
+    source: net-return identity; Garleanu & Pedersen (2013) on trading-cost-aware portfolios
+    review_by: 2027-11-10
+
+  - id: A-COSTS-PRICED
+    title: Every trade is priced with tax and trading cost before it can pass
+    kind: constraint
+    evidence_class: legal
+    status: active
+    priority: 2
+    severity: block
+    check: {name: costs_priced}
+    mechanism: Taxes are due on realized gains whether or not the model modelled them; an unpriced trade has unknown net return.
+    source: IRC capital-gain rules; NJ gross income tax (see data/tax/law)
+    review_by: 2027-11-10
+
+  - id: A-TAX-LAW-CURRENT
+    title: Tax law data matches the decision year
+    kind: constraint
+    evidence_class: legal
+    status: active
+    priority: 8
+    severity: warn
+    check: {name: tax_law_current}
+    mechanism: Brackets and thresholds change yearly; stale law makes cost estimates wrong.
+    source: data/tax/law/<year>.yaml provenance
+    review_by: 2027-11-10
+
+  - id: A-NO-ARBITRAGE
+    title: A claim implying riskless excess profit is rejected before weighing
+    kind: constraint
+    evidence_class: theorem
+    status: active
+    priority: 9
+    severity: warn
+    check: null          # declared; to be enforced as a filter in the news truth-discovery stage
+    mechanism: Fundamental theorem of asset pricing - absence of arbitrage is equivalent to existence of a pricing measure; a "sure thing" is far more likely a bad claim than a free lunch.
+    source: Harrison & Kreps (1979); Ross (1976)
+    review_by: 2027-11-10
+
+  # --- candidates: NOT binding until the ledger shows promotion --------------------------
+  - id: S-TREND-FILTER
+    title: Hold a risk asset only while price is above its 10-month moving average, else cash
+    kind: strategy
+    evidence_class: empirical_robust
+    status: shadow
+    priority: 20
+    severity: warn
+    check: null
+    rule: "Month-end: if price > SMA(10 months) hold the asset, else hold cash."
+    mechanism: Trend persistence from slow-moving capital and under-reaction; also truncates deep drawdowns.
+    source: Faber (2007) "A quantitative approach to tactical asset allocation"; Moskowitz, Ooi & Pedersen (2012)
+    kill_condition: "Demote to shadow if probation drawdown exceeds the pre-registered band, or if out-of-sample risk-adjusted benefit vs buy-and-hold is not positive over the pre-registered window."
+    review_by: 2027-02-10
+
+  - id: S-LT-HOLD-TAX
+    title: Defer discretionary sales of gains until the long-term holding period is met
+    kind: strategy
+    evidence_class: legal
+    status: shadow
+    priority: 20
+    severity: warn
+    check: null
+    rule: "If a lot is within N days of long-term status and the sale is not risk-driven, defer the sale."
+    mechanism: Long-term gains are taxed at lower federal rates than short-term gains; the saving is statutory, not statistical.
+    source: IRC section 1(h), section 1222
+    kill_condition: "Retire if law changes remove the rate gap; demote if deferral repeatedly forces breach of the ES budget."
+    review_by: 2027-02-10
