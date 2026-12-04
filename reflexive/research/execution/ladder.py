@@ -1,0 +1,89 @@
+"""Price-conditioned paper limit ladders.
+
+Empirical scenarios are a *touch model*, not an execution/fill model. No
+level claims a calibrated fill probability and none is sent to a broker.
+"""
+from __future__ import annotations
+
+import math
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+
+import numpy as np
+
+WINDOW_HOURS = (4, 24, 72)
+FRACTIONS = (0.5, 0.3, 0.2)
+
+
+def _tick(price: float, tick: float, side: str) -> float:
+    q = Decimal(str(price)) / Decimal(str(tick))
+    mode = ROUND_FLOOR if side == "BUY" else ROUND_CEILING
+    return float(q.to_integral_value(rounding=mode) * Decimal(str(tick)))
+
+
+def propose_levels(*, symbol: str, side: str, quantity: float,
+                   bid: float, ask: float, tick_size: float = 0.01,
+                   lot_size: float = 1.0, historical_returns=None,
+                   bars_per_window=(12, 39, 78), seed: int = 7) -> tuple[list[dict], str]:
+    """Return a paper-only multi-window ladder and its estimation method.
+
+    Returns are completed, chronological return observations at a uniform
+    sampling frequency supplied by the caller. The model samples them iid;
+    no inferred touch probability should be mistaken for fill probability.
+    """
+    if side not in ("BUY", "SELL") or quantity <= 0 or tick_size <= 0 or lot_size <= 0:
+        raise ValueError("invalid ladder configuration")
+    if not (math.isfinite(bid) and math.isfinite(ask) and 0 < bid <= ask):
+        raise ValueError("invalid bid / ask")
+    if len(bars_per_window) != 3 or any(int(x) <= 0 or x > 500 for x in bars_per_window):
+        raise ValueError("invalid forward bar horizons")
+    anchor = ask if side == "BUY" else bid
+    history = np.asarray(historical_returns if historical_returns is not None else [], dtype=float)
+    history = history[np.isfinite(history)]
+    model_based = len(history) >= 60 and np.all(history > -1)
+    method = "empirical_touch_scenarios_uncalibrated" if model_based else "heuristic_offsets_uncalibrated"
+    offsets = (0.0025, 0.01, 0.02)
+    prices, touches = [], []
+    if model_based:
+        rng = np.random.default_rng(seed)
+        for i, steps in enumerate(bars_per_window):
+            paths = np.cumprod(1 + rng.choice(history, size=(3000, int(steps)), replace=True), axis=1)
+            extremum = np.minimum(1, paths.min(axis=1)) if side == "BUY" else np.maximum(1, paths.max(axis=1))
+            q = (0.75, 0.5, 0.25)[i] if side == "BUY" else (0.25, 0.5, 0.75)[i]
+            value = float(np.quantile(extremum, q)) * anchor
+            level = min(value, bid) if side == "BUY" else max(value, ask)
+            prices.append(level)
+            touches.append(None)  # derive after monotonic/tick adjustments
+    else:
+        prices = [anchor * (1 - p if side == "BUY" else 1 + p) for p in offsets]
+    levels = []
+    units_total = math.floor((quantity + 1e-10) / lot_size)
+    allocated = 0
+    last_price = None
+    for i, fraction in enumerate(FRACTIONS):
+        units = math.floor(units_total * fraction) if i < 2 else units_total - allocated
+        allocated += units
+        if units <= 0:
+            continue
+        proposed = prices[i]
+        if last_price is not None:
+            proposed = min(proposed, last_price - tick_size) if side == "BUY" else max(proposed, last_price + tick_size)
+        price = _tick(max(tick_size, proposed), tick_size, side)
+        if price < tick_size:
+            continue
+        last_price = price
+        touch = None
+        if model_based:
+            # Reproducible probability of a simulated price-path extremum
+            # reaching this limit; NOT probability of execution at the venue.
+            rng = np.random.default_rng(seed + 100 + i)
+            paths = np.cumprod(1 + rng.choice(history, size=(3000, int(bars_per_window[i])), replace=True), axis=1)
+            extreme = paths.min(axis=1) if side == "BUY" else paths.max(axis=1)
+            touch = float(np.mean((anchor * extreme <= price) if side == "BUY" else (anchor * extreme >= price)))
+        levels.append({"symbol": symbol, "side": side, "type": "LIMIT",
+                       "time_in_force": "DAY", "level": i + 1,
+                       "window_hours": WINDOW_HOURS[i], "quantity": round(units * lot_size, 8),
+                       "limit_price": price, "max_notional": round(price * units * lot_size, 2),
+                       "estimated_touch_probability": round(touch, 4) if touch is not None else None,
+                       "estimated_fill_probability": None,
+                       "status": "PROPOSED_PAPER_ONLY"})
+    return levels, method
