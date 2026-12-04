@@ -1,0 +1,13 @@
+# Floors in pyproject.toml; exact pins below reproduce the tested set
+# (verified 2026-10-23). nautilus_trader is an optional extra -- the
+# test suite skips it via importorskip when absent.
+numpy==2.5.4
+pandas==3.1.0
+pydantic==2.14.1
+pgmpy==1.1.2
+networkx==3.7
+scipy==1.18.1
+yfinance==1.7.0
+pyyaml
+fredapi>=0.5.0
+pytest==9.1.1
