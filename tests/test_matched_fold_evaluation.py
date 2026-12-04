@@ -1,0 +1,154 @@
+"""Synthetic adversarial benchmark method, not evidence of actual alpha."""
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+from pydantic import ValidationError
+
+from reflexive.research.matched_fold_evaluation import (
+    MatchedFoldExperiment, evaluate_matched_folds,
+)
+
+
+def spec(**edits):
+    values = dict(
+        assets=["GLD", "VOO", "TLT", "UUP", "BTC"],
+        source_panel_sha256="a" * 64, horizon_sessions=21,
+        signal_execution_lag_sessions=1, registered_trials=3,
+        commission_bps=2.0, spread_bps=3.0,
+        slippage_bps=3.0, impact_bps=2.0,
+        bootstrap_block_folds=4, bootstrap_resamples=1000,
+        bootstrap_seed=19, min_oos_folds=12,
+    )
+    values.update(edits)
+    return MatchedFoldExperiment(**values)
+
+
+def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
+    return [{
+        "fold_id": f"synthetic-{i:03d}",
+        "train_end_idx": i * 21,
+        "test_start_idx": i * 21 + 1,
+        "test_end_idx": i * 21 + 21,
+        "first_action_idx": i * 21 + 1,
+        "model_scores": {
+            "candidate": {"gross_return": candidate, "turnover": turnover},
+            **{b: {"gross_return": baseline, "turnover": turnover}
+               for b in ("B0", "B1", "B2")},
+        },
+    } for i in range(n)]
+
+
+def test_synthetic_frozen_manifest_determinism_and_zero_alpha_no_lift():
+    rows = data()
+    original = deepcopy(rows)
+    first = evaluate_matched_folds(spec(), rows)
+    assert first == evaluate_matched_folds(spec(), rows)
+    assert rows == original
+    assert first["performance_verdict"] == "INCONCLUSIVE"
+    # Flat gross returns with *zero* turnover incur exactly zero cost.
+    assert first["per_model"]["candidate"]["mean_net_fold_return"] == pytest.approx(0.0)
+    assert first["manifest_sha256"] != first["report_sha256"]
+    assert not first["economic_lift_verified_on_original_market_data"]
+    assert not first["broker_execution_allowed"]
+    assert not first["promotion_authorized"]
+
+
+def test_negative_control_cannot_magically_become_positive_lift():
+    report = evaluate_matched_folds(spec(), data(candidate=-0.02))
+    assert report["performance_verdict"] == "NO_LIFT"
+    assert report["reason_codes"] == ["candidate_below_at_least_one_baseline"]
+
+
+def test_informative_synthetic_fixture_is_descriptive_not_trade_authorization():
+    report = evaluate_matched_folds(spec(), data(candidate=0.03))
+    assert report["performance_verdict"] == "EVIDENCE_OF_LIFT"
+    assert report["broker_execution_allowed"] is False
+    assert report["economic_lift_verified_on_original_market_data"] is False
+
+
+def test_shuffle_control_with_no_mean_paired_edge_remains_inconclusive():
+    rows = data()
+    for i, fold in enumerate(rows):
+        fold["model_scores"]["candidate"]["gross_return"] = (
+            0.02 if i % 2 else -0.02
+        )
+    result = evaluate_matched_folds(spec(), rows)
+    assert result["performance_verdict"] != "EVIDENCE_OF_LIFT"
+    assert not result["promotion_authorized"]
+
+
+def test_costs_are_model_relative_and_change_the_verdict():
+    rows = data(candidate=0.001, baseline=0.0)
+    for row in rows:
+        row["model_scores"]["candidate"]["turnover"] = 5.0
+    result = evaluate_matched_folds(spec(), rows)
+    assert result["performance_verdict"] == "NO_LIFT"
+
+
+def test_underpowered_fold_count_is_reported_not_positive():
+    result = evaluate_matched_folds(spec(), data(n=5, candidate=0.10))
+    assert result["performance_verdict"] == "INCONCLUSIVE"
+    assert "too_few_matched_oos_folds" in result["reason_codes"]
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda rows: rows[1].__setitem__("fold_id", rows[0]["fold_id"]),
+    lambda rows: rows[1].__setitem__("test_start_idx", rows[0]["test_start_idx"]),
+    lambda rows: rows[1].__setitem__("first_action_idx", rows[1]["train_end_idx"]),
+    lambda rows: rows[1].__setitem__("test_end_idx", rows[1]["test_start_idx"] + 20 - 1),
+    lambda rows: rows[1]["model_scores"].pop("B2"),
+    lambda rows: rows[1]["model_scores"]["candidate"].__setitem__("gross_return", float("nan")),
+    lambda rows: rows[1]["model_scores"]["candidate"].__setitem__("turnover", -1.0),
+])
+def test_bad_fold_or_missing_benchmark_is_not_ignored(mutate):
+    rows = data()
+    mutate(rows)
+    with pytest.raises((ValueError, ValidationError)):
+        evaluate_matched_folds(spec(), rows)
+
+
+@pytest.mark.parametrize("changes", [
+    {"source_panel_sha256": "not-a-hash"},
+    {"registered_trials": 0},
+    {"registered_trials": "2"},
+    {"bootstrap_resamples": 50},
+    {"commission_bps": -1.0},
+    {"spread_bps": float("nan")},
+    {"horizon_sessions": 5},
+    {"signal_execution_lag_sessions": 0},
+    {"assets": ["GLD", "GLD"]},
+])
+def test_experiment_manifest_rejects_unverified_coercions(changes):
+    with pytest.raises(ValidationError):
+        spec(**changes)
+
+
+def test_changed_costs_trial_count_or_panel_receipt_change_manifest_hash():
+    rows = data()
+    report = evaluate_matched_folds(spec(), rows)
+    for changed in (
+        {"source_panel_sha256": "b" * 64},
+        {"impact_bps": 5.0},
+        {"registered_trials": 7},
+        {"signal_execution_lag_sessions": 2},
+    ):
+        new = spec(**changed)
+        # For a 2-session lag, adjust the first-execution index so the
+        # fixture is chronologically valid without touching return outcomes.
+        value = deepcopy(rows)
+        if new.signal_execution_lag_sessions == 2:
+            for fold in value:
+                fold["first_action_idx"] += 1
+        other = evaluate_matched_folds(new, value)
+        assert other["manifest_sha256"] != report["manifest_sha256"]
+
+
+def test_identical_zero_alpha_with_nonzero_turnover_incur_costs_but_not_lift():
+    report = evaluate_matched_folds(
+        spec(), data(candidate=0.0, baseline=0.0, turnover=1.0))
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+    assert report["per_model"]["candidate"]["mean_net_fold_return"] < 0
+    assert report["per_model"]["candidate"]["mean_net_fold_return"] == pytest.approx(-0.001)
+    assert report["broker_execution_allowed"] is False
