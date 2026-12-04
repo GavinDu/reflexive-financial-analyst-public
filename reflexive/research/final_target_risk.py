@@ -1,0 +1,183 @@
+"""Independent, conservative and NON-AUTHORIZING final-target risk arithmetic.
+
+This evaluates local supplied numeric inputs only. It neither trusts forecast
+claims nor attests scenario/quote provenance, and can never approve an order.
+"""
+from __future__ import annotations
+
+import math
+from datetime import UTC, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+
+class FinalTargetRiskPolicy(BaseModel):
+    """Hard bounds for a self-contained long-only portfolio risk screen."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
+                              allow_inf_nan=False)
+    schema_version: Literal["rfa/final-target-risk/1"] = "rfa/final-target-risk/1"
+    min_cash_weight: float = Field(ge=0.0, le=1.0)
+    max_single_risky_weight: float = Field(gt=0.0, le=1.0)
+    max_gross_leverage: float = Field(ge=1.0, le=2.0)
+    max_scenario_cvar_loss: float = Field(ge=0.0, le=1.0)
+    tail_confidence: float = Field(ge=0.80, le=0.999)
+    max_quote_age_seconds: int = Field(ge=0, le=86400)
+    min_scenarios: int = Field(ge=20, le=10000)
+
+    @model_validator(mode="after")
+    def constraints_feasible(self):
+        if self.min_cash_weight >= 1.0:
+            raise ValueError("cash-only policies do not screen new-risk portfolios")
+        return self
+
+
+def _time(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be a string with UTC offset")
+    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        raise ValueError("timestamp must include a UTC offset")
+    return timestamp.astimezone(UTC)
+
+
+def _number(value: object) -> float:
+    if type(value) not in (float, int):
+        raise ValueError("numeric evidence must be strictly typed")
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("invalid numeric evidence") from exc
+    if not math.isfinite(result):
+        raise ValueError("numeric evidence must be finite")
+    return result
+
+
+def _tail_cvar(losses: list[float], confidence: float) -> float:
+    """Equal-probability discrete CVaR with a fractional boundary scenario.
+
+    Worst losses are descending, and the worst (1-confidence) probability
+    mass receives an exact fractional share of the boundary observation.
+    The risk metric is floored at zero: uniformly profitable scenarios are
+    not treated as a negative budget that can offset other missing risks.
+    """
+    ordered = sorted(losses, reverse=True)
+    mass = len(ordered) * (1.0 - confidence)
+    whole = math.floor(mass)
+    remaining = mass - whole
+    total = math.fsum(ordered[:whole])
+    if remaining:
+        total += remaining * ordered[whole]
+    return max(0.0, total / mass)
+
+
+def assess_final_target(
+    *, assets: list[str], weights: list[float],
+    scenarios: list[list[float]], quotes: dict[str, dict[str, object]],
+    decision_asof: str, policy: FinalTargetRiskPolicy,
+    reported_cvar_loss: float | None = None,
+) -> dict:
+    """Numeric screen for final target, never a permission or a source attestation.
+
+    Asset returns are expressed as decimal price returns. CASH must be explicit,
+    and its scenario returns must be zero; interest/income belongs in a vetted
+    separately versioned scenario model, not an invented cash credit.
+    """
+    reasons: list[str] = []
+    metrics: dict[str, float | int] = {}
+    try:
+        if not isinstance(policy, FinalTargetRiskPolicy):
+            raise ValueError("validated versioned risk policy required")
+        # Pydantic model_copy(update=...) skips validation: recheck at API edge.
+        policy = FinalTargetRiskPolicy.model_validate(policy.model_dump())
+    except (ValueError, ValidationError, TypeError):
+        reasons.append("invalid_final_target_policy")
+
+    try:
+        asof = _time(decision_asof)
+        if (not isinstance(assets, list) or not assets
+                or any(not isinstance(x, str) or not x.strip() for x in assets)
+                or len(set(assets)) != len(assets)
+                or assets.count("CASH") != 1):
+            raise ValueError("invalid asset identifiers or absent CASH")
+        if (not isinstance(weights, list) or len(weights) != len(assets)):
+            raise ValueError("weight vector length mismatch")
+        ws = [_number(x) for x in weights]
+        if not isinstance(quotes, dict) or set(quotes) != (set(assets) - {"CASH"}):
+            raise ValueError("missing or unexpected quotes")
+        if (not isinstance(scenarios, list) or len(scenarios) < 20
+                or len(scenarios) > 10000):
+            raise ValueError("invalid scenario sample count")
+        cash_idx = assets.index("CASH")
+        losses: list[float] = []
+        for row in scenarios:
+            if not isinstance(row, list) or len(row) != len(assets):
+                raise ValueError("scenario row shape mismatch")
+            returns = [_number(x) for x in row]
+            if (any(x < -1.0 for x in returns)
+                    or abs(returns[cash_idx]) > 1e-14):
+                raise ValueError("unbounded return or fabricated cash return")
+            losses.append(-math.fsum(w * r for w, r in zip(ws, returns)))
+        if not math.isfinite(math.fsum(ws)):
+            raise ValueError("nonfinite weight sum")
+    except (ValueError, TypeError, OverflowError, IndexError):
+        reasons.append("invalid_final_target_inputs")
+
+    if not reasons:
+        # Recomputed values are independent of optimizer/research doc claims.
+        gross = math.fsum(abs(x) for x in ws)
+        total = math.fsum(ws)
+        cash = ws[cash_idx]
+        metrics.update(gross_leverage=gross, cash_weight=cash,
+                       max_risky_weight=max(abs(w) for i, w in enumerate(ws)
+                                            if i != cash_idx) if len(ws) > 1 else 0.0,
+                       n_scenarios=len(losses))
+        if abs(total - 1.0) > 1e-9:
+            reasons.append("weights_not_fully_funded")
+        if any(x < 0.0 for x in ws):
+            reasons.append("short_positions_not_supported")
+        if cash < policy.min_cash_weight or cash < 0:
+            reasons.append("cash_floor_breached")
+        if gross > policy.max_gross_leverage + 1e-12:
+            reasons.append("gross_leverage_limit_breached")
+        if metrics["max_risky_weight"] > policy.max_single_risky_weight + 1e-12:
+            reasons.append("concentration_limit_breached")
+        if len(losses) < policy.min_scenarios:
+            reasons.append("too_few_scenarios")
+        cvar = _tail_cvar(losses, policy.tail_confidence)
+        metrics["empirical_cvar_loss"] = cvar
+        if cvar > policy.max_scenario_cvar_loss + 1e-12:
+            reasons.append("empirical_cvar_budget_breached")
+        if reported_cvar_loss is not None:
+            try:
+                claimed = _number(reported_cvar_loss)
+                if claimed < 0 or abs(claimed - cvar) > 1e-9:
+                    reasons.append("reported_cvar_mismatch")
+            except ValueError:
+                reasons.append("reported_cvar_mismatch")
+        for name, quote in quotes.items():
+            try:
+                if not isinstance(quote, dict) or set(quote) != {"price", "observed_at"}:
+                    raise ValueError("invalid quote")
+                px = _number(quote["price"])
+                quoted = _time(quote["observed_at"])
+                if px <= 0:
+                    raise ValueError("non-positive quote")
+                age = (asof - quoted).total_seconds()
+                if age < 0 or age > policy.max_quote_age_seconds:
+                    reasons.append("stale_or_future_quote")
+            except (ValueError, TypeError, KeyError, OverflowError):
+                reasons.append("invalid_or_missing_quote")
+    return {
+        "schema": "rfa/final-target-risk-screen/1",
+        "numeric_screen_passed": not reasons,
+        "new_risk_authorized": False,
+        "broker_execution_allowed": False,
+        "reason_codes": sorted(set(reasons)) or [
+            "numeric_screen_only_independent_approval_required"
+        ],
+        "metrics": metrics,
+        "scenario_source_truth_attested": False,
+        "quote_source_truth_attested": False,
+    }

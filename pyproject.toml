@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reflexive-financial-analyst"
+version = "0.1.0"
+description = "Reflexive macro research platform: market-implied priors vs Bayesian posteriors, gated research sandbox, daily briefing."
+readme = "README.md"
+requires-python = "==3.13.5"
+dependencies = [
+    "setuptools==80.9.0",
+    "numpy>=1.26",
+    "pandas==3.1.0",
+    "pydantic>=2.0",
+    "pgmpy==1.0.0",
+    "networkx>=3.0",
+    "scipy>=1.11",
+    "yfinance>=0.2",
+    "fredapi>=0.5",
+    "pyyaml>=6.0",
+    "openai>=1.0",
+]
+
+[project.optional-dependencies]
+nautilus = ["nautilus_trader==2.0.0rc9"]
+vectorbt = ["vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc9", "vectorbt==1.2.1"]
+dev = ["pytest>=8.0", "ruff>=0.8,<1"]
+
+[project.scripts]
+rfa-book = "rfa.cli.rfa_tools:book_main"
+rfa-policy = "rfa.cli.rfa_tools:policy_main"
+rfa-regime = "rfa.cli.rfa_tools:regime_main"
+rfa-scenarios = "rfa.cli.rfa_tools:scenarios_main"
+rfa-strategic = "rfa.cli.rfa_tools:strategic_main"
+rfa-allocate = "rfa.cli.rfa_tools:allocate_main"
+rfa-tax = "rfa.cli.rfa_tools:tax_main"
+rfa-constrain = "rfa.cli.rfa_tools:constrain_main"
+rfa-gate = "rfa.cli.rfa_tools:gate_main"
+rfa-brief = "rfa.cli.rfa_tools:brief_main"
+rfa-drive-news = "data_loader.drive_news:main"
+rfa-hypotheses = "rfa.cli.rfa_tools:hypotheses_main"
+rfa-bayes = "rfa.cli.rfa_tools:bayes_main"
+rfa-crypto-network = "data_loader.crypto_network:main"
+rfa-question = "rfa.cli.rfa_tools:question_main"
+rfa-answer = "rfa.cli.rfa_tools:answer_main"
+rfa-explore = "rfa.cli.rfa_tools:explore_main"
+rfa-orders = "rfa.cli.rfa_tools:orders_main"
+rfa-execution-gate = "rfa.cli.rfa_tools:execution_gate_main"
+rfa-anomaly-scan = "reflexive.platform.jobs.anomaly_scan:main"
+rfa-calendar = "rfa.cli.rfa_tools:calendar_main"
+
+[tool.setuptools.packages.find]
+include = ["reflexive*", "data_loader*", "rfa*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
