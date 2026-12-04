@@ -1,0 +1,126 @@
+{
+  "generated_at": "2026-11-02T05:02:40.597322+00:00",
+  "data": {
+    "news_files": 3,
+    "news_events_read": 200,
+    "news_events_valid": 200,
+    "news_events_invalid": 0,
+    "news_first_date": "2026-10-22",
+    "news_last_date": "2026-10-24",
+    "price_start": "2024-10-31",
+    "price_end": "2026-10-30",
+    "price_rows": 501,
+    "price_tickers": [
+      "SPY",
+      "TLT",
+      "GLD",
+      "UUP",
+      "HYG",
+      "BTC-USD"
+    ],
+    "failed_price_tickers": [],
+    "news_db": "news/drive_news.sqlite3",
+    "macro_mode": "empty_price_only",
+    "news_attached_to_state": true,
+    "news_used_directly_by_current_strategies": false,
+    "equity_curve_csv": "research/archive/2026-11-04/backtest_drive_news_equity.csv",
+    "equity_curve_chart": "research/archive/2026-11-04/backtest_drive_news_equity.png"
+  },
+  "benchmarks": {
+    "SPY_buy_and_hold": {
+      "total_return": 0.3596650109164419,
+      "annualized": 0.1681352031377128,
+      "volatility": 0.16541203985025993,
+      "sharpe": 1.0164629085640804,
+      "max_drawdown": -0.18755234161457912,
+      "avg_turnover": 0.001996007984031936,
+      "n_days": 501
+    }
+  },
+  "strategies": {
+    "short_term_shock": {
+      "total_return": -0.016100363825449215,
+      "annualized": -0.007896621475223816,
+      "volatility": 0.02297579205972075,
+      "sharpe": -0.3436931120676147,
+      "max_drawdown": -0.03051945102183451,
+      "avg_turnover": 0.013701296726954412,
+      "n_days": 501
+    },
+    "weekly_trend": {
+      "total_return": 0.04657893593306417,
+      "annualized": 0.0264002373457014,
+      "volatility": 0.08363840973225299,
+      "sharpe": 0.31564728968681993,
+      "max_drawdown": -0.09574336927126403,
+      "avg_turnover": 0.11467313878840411,
+      "n_days": 501
+    },
+    "monthly_macro_regime": {
+      "total_return": 0.19704411645042752,
+      "annualized": 0.0954890130670592,
+      "volatility": 0.10029873407014403,
+      "sharpe": 0.9520460447714012,
+      "max_drawdown": -0.09462836583017542,
+      "avg_turnover": 0.0064543092244468865,
+      "n_days": 501
+    },
+    "quarterly_accelerator": {
+      "total_return": 0.19679409323791464,
+      "annualized": 0.09674432754769027,
+      "volatility": 0.11301563797550283,
+      "sharpe": 0.8560260268464838,
+      "max_drawdown": -0.10209810552378695,
+      "avg_turnover": 0.010978043912175649,
+      "n_days": 501
+    },
+    "yearly_risk_budget": {
+      "total_return": 0.10229009299630887,
+      "annualized": 0.05140791230896173,
+      "volatility": 0.06961172842683419,
+      "sharpe": 0.7384949845483914,
+      "max_drawdown": -0.06108247934450162,
+      "avg_turnover": 0.0014970059880239522,
+      "n_days": 501
+    }
+  },
+  "news_event_study": {
+    "n_news_days": 3,
+    "rows": [
+      {
+        "news_date": "2026-10-22",
+        "next_session": "2026-10-23",
+        "news_sentiment": -0.4,
+        "event_count": 1,
+        "short_term_shock": 0.0,
+        "weekly_trend": -0.005251708070710667,
+        "monthly_macro_regime": -0.00429032792209734,
+        "quarterly_accelerator": -0.005222853493339064,
+        "yearly_risk_budget": -0.002261141848846862
+      },
+      {
+        "news_date": "2026-10-23",
+        "next_session": "2026-10-26",
+        "news_sentiment": -0.028689782141761277,
+        "event_count": 109,
+        "short_term_shock": 0.0,
+        "weekly_trend": -0.0005,
+        "monthly_macro_regime": 0.005333950679750775,
+        "quarterly_accelerator": 0.007105576038835215,
+        "yearly_risk_budget": 0.0006365136952605766
+      },
+      {
+        "news_date": "2026-10-24",
+        "next_session": "2026-10-26",
+        "news_sentiment": 0.1573917067752684,
+        "event_count": 90,
+        "short_term_shock": 0.0,
+        "weekly_trend": -0.0005,
+        "monthly_macro_regime": 0.005333950679750775,
+        "quarterly_accelerator": 0.007105576038835215,
+        "yearly_risk_budget": 0.0006365136952605766
+      }
+    ],
+    "warning": "Only the available news dates are included; this is not a statistically powered strategy backtest."
+  }
+}
