@@ -1,0 +1,58 @@
+{
+  "schema": "rfa/dependency-repair-candidate/1",
+  "base_commit": "b16354006319ec5e68f8ff8823f98b23375c86ed",
+  "python": "3.13.5",
+  "additional_dependency": {
+    "name": "PySocks",
+    "version": "1.7.1",
+    "wheel": "PySocks-1.7.1-py3-none-any.whl",
+    "sha256": "2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad338b2e3a4435ee5"
+  },
+  "patches": [
+    {
+      "package": "numpy",
+      "version": "2.5.4",
+      "path": "numpy/__init__.py",
+      "before_sha256": "09295a80660f17925ae23765ce8cbd7ff7ceae968d5f2f89349f1cb74c0b9e11",
+      "after_sha256": "89eb3c62a3d3ae49ad1e6f8d2e100160fe54b23fd777bdf47f60c9c874ae983a",
+      "review_commit": "4871b516877a872d68594551f61ed0fe4f6b5b17",
+      "git_blob": "1f6980a8375c20e5f8c1d25c2ab5679ab9ec03f3",
+      "artifact": "numpy-2.5.4-warning-append.patch",
+      "status": "individual_probe_pass_reported"
+    },
+    {
+      "package": "torch",
+      "version": "2.15.0",
+      "path": "torch/jit/_trace.py",
+      "before_sha256": "033128a7919976d29b460124755efde0e15c1501e701bccc40646f0e97539429",
+      "after_sha256": "a986a5d7c549581d821ae612c5b50a958fbcbec6b84fba60814ad34600aa62d5",
+      "review_commit": "cf75899e8719138714e2ac81dad1b80cde2a9638",
+      "git_blob": "bd246ab8d27164e811b903247e44edc72ee88cac",
+      "artifact": "torch-2.15.0-warning-append.patch",
+      "status": "individual_probe_pass_reported"
+    },
+    {
+      "package": "vectorbt",
+      "version": "1.2.1",
+      "path": "vectorbt/__init__.py",
+      "before_sha256": "91158ffbe1239c8ad0fc14096fe14adb67c6ae050862ef8f3102c5148045d4d9",
+      "after_sha256": "df770ff4a11f24c1b8f3f2fc6f096c29a32354acc26f367876ae4957e87840ba",
+      "review_commit": "f1ce8bf854ba7db82a73208a9b6a0e356f5f7e3c",
+      "git_blob": "78c15d73000f8846c5a5803d9ab0d62b30d185bf",
+      "artifact": "vectorbt-1.2.1-warning-append.patch",
+      "status": "individual_probe_pass_reported"
+    },
+    {
+      "package": "requests",
+      "version": "2.34.2",
+      "path": "requests/__init__.py",
+      "before_sha256": "311157e7fa4aa9166c827d5237e6fd694eeb5ca549ee40e2e90f89f21abcd56e",
+      "after_sha256": "8171b7ee8e11105c3efc770ede2d87a1349358026d5565277d2fa9012992493a",
+      "review_commit": "717f4b5420d122f95b5f51c25a356eb1dc9cf9e9",
+      "git_blob": "6ceef9d5128bb22e28426145583a9582ccf57ca7",
+      "artifact": "requests-2.34.2-warning-append.patch",
+      "status": "experimental_missing_pysocks"
+    }
+  ],
+  "qualification_certified": false
+}

@@ -1,0 +1,21 @@
+# Compatibility pin set under test for the CPython 3.13 native E2E gate
+# Pinned versions for Python 3.13 E2E retest; full E2E still unverified.
+# These pins require Replit native E2E validation; do not claim verified yet.
+# Native engines are pinned through .[backtest_engines] (NautilusTrader 2.0.0rc9 + vectorbt 1.2.1).
+# NautilusTrader v2 is a PyO3 prerelease with zero mandatory dependencies;
+# RFA pins pandas==3.1.0 for vectorbt and native pandas report generation.
+# After install, run scripts/patch_pgmpy_1_0_0_invalid_escape.py before strict
+# Python 3.13 tests; it hash-verifies and applies upstream string-escape fixes.
+# Use separate v1/v2 environments; no unpinned --pre engine in release tests.
+# Runtime pin: Torch requires setuptools; build-system requirements are isolated.
+setuptools==80.9.0
+numpy==2.5.4
+pandas==3.1.0
+pydantic==2.14.1
+pgmpy==1.0.0
+networkx==3.7
+scipy==1.18.1
+yfinance==1.7.0
+pyyaml
+fredapi>=0.5.0
+pytest==9.1.1

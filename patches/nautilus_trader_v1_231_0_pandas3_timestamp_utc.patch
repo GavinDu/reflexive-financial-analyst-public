@@ -1,0 +1,21 @@
+diff --git a/nautilus_trader/backtest/engine.pyx b/nautilus_trader/backtest/engine.pyx
+--- a/nautilus_trader/backtest/engine.pyx
++++ b/nautilus_trader/backtest/engine.pyx
+@@ -1415,7 +1415,7 @@
+         except AccountError:
+             pass
+ 
+-        self._run_finished = pd.Timestamp.utcnow()
++        self._run_finished = pd.Timestamp.now("UTC")
+         self._backtest_end = self._kernel.clock.utc_now()
+ 
+         # Change logger clock back to real-time for consistent time stamping
+@@ -1598,7 +1598,7 @@
+             # Initialize run
+             self._run_config_id = run_config_id  # Can be None
+             self._run_id = UUID4()
+-            self._run_started = pd.Timestamp.utcnow()
++            self._run_started = pd.Timestamp.now("UTC")
+             self._backtest_start = start
+ 
+             for exchange in self._venues.values():

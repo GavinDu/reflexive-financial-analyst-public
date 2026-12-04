@@ -1,0 +1,13 @@
+# vectorbt 1.2.1; installed source sha256=91158ffbe1239c8ad0fc14096fe14adb67c6ae050862ef8f3102c5148045d4d9; staged source sha256=df770ff4a11f24c1b8f3f2fc6f096c29a32354acc26f367876ae4957e87840ba
+# Batch 15I target b16354006319ec5e68f8ff8823f98b23375c86ed
+--- a/vectorbt/__init__.py
++++ b/vectorbt/__init__.py
+@@ -31,7 +31,7 @@
+ import warnings
+ from numba.core.errors import NumbaExperimentalFeatureWarning
+ 
+-warnings.filterwarnings("ignore", category=NumbaExperimentalFeatureWarning)
++warnings.filterwarnings("ignore", category=NumbaExperimentalFeatureWarning, append=True)
+ 
+ import_submodules(__name__)
+ 

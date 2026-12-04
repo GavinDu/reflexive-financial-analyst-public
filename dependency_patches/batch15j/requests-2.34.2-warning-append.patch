@@ -1,0 +1,13 @@
+# requests 2.34.2; installed source sha256=311157e7fa4aa9166c827d5237e6fd694eeb5ca549ee40e2e90f89f21abcd56e; staged source sha256=8171b7ee8e11105c3efc770ede2d87a1349358026d5565277d2fa9012992493a
+# Batch 15I target b16354006319ec5e68f8ff8823f98b23375c86ed
+--- a/requests/__init__.py
++++ b/requests/__init__.py
+@@ -149,7 +149,7 @@
+ # urllib3's DependencyWarnings should be silenced.
+ from urllib3.exceptions import DependencyWarning
+ 
+-warnings.simplefilter("ignore", DependencyWarning)
++warnings.simplefilter("ignore", DependencyWarning, append=True)
+ 
+ # Set default logging handler to avoid "No handler found" warnings.
+ import logging

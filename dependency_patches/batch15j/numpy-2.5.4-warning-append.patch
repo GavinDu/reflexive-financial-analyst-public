@@ -1,0 +1,17 @@
+# numpy 2.5.4; installed source sha256=09295a80660f17925ae23765ce8cbd7ff7ceae968d5f2f89349f1cb74c0b9e11; staged source sha256=89eb3c62a3d3ae49ad1e6f8d2e100160fe54b23fd777bdf47f60c9c874ae983a
+# Batch 15I target b16354006319ec5e68f8ff8823f98b23375c86ed
+--- a/numpy/__init__.py
++++ b/numpy/__init__.py
+@@ -693,9 +693,9 @@
+     )
+ 
+     # Filter out Cython harmless warnings
+-    warnings.filterwarnings("ignore", message="numpy.dtype size changed")
+-    warnings.filterwarnings("ignore", message="numpy.ufunc size changed")
+-    warnings.filterwarnings("ignore", message="numpy.ndarray size changed")
++    warnings.filterwarnings("ignore", message="numpy.dtype size changed", append=True)
++    warnings.filterwarnings("ignore", message="numpy.ufunc size changed", append=True)
++    warnings.filterwarnings("ignore", message="numpy.ndarray size changed", append=True)
+ 
+     def __getattr__(attr):
+         # Warn for expired attributes

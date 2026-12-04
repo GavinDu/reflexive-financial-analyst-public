@@ -1,0 +1,298 @@
+"""Deterministic Bayesian evaluation for validated RFA hypothesis proposals.
+
+This tool evaluates structured evidence; it never asks an LLM to judge its own
+claims and never creates an executable trade.
+"""
+from __future__ import annotations
+
+import math
+from copy import deepcopy
+from typing import Any
+
+
+def _clip(value: float, lo: float, hi: float) -> float:
+    return min(max(float(value), lo), hi)
+
+
+def _effective_lr(raw: float, reliability: float) -> float:
+    if raw <= 0:
+        raise ValueError("likelihood_ratio must be positive")
+    # Reliability shrinks an asserted LR toward no information (1.0).
+    return math.exp(_clip(reliability, 0.0, 1.0) * math.log(raw))
+
+
+def hypothesis_inventory(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate identities and priors before generated evidence is bound."""
+    block = doc.get("hypotheses") or {}
+    values = block.get("hypotheses") if isinstance(block, dict) else None
+    if not isinstance(values, list) or len(values) < 2:
+        raise ValueError("bayes evaluation requires validated hypotheses")
+    ids: set[str] = set()
+    priors: list[float] = []
+    for hypothesis in values:
+        if (not isinstance(hypothesis, dict)
+                or not isinstance(hypothesis.get("id"), str)
+                or not hypothesis["id"].strip()
+                or hypothesis["id"] in ids):
+            raise ValueError("invalid or duplicate hypothesis identifier")
+        ids.add(hypothesis["id"])
+        priors.append(_numeric(hypothesis.get("prior"), "hypothesis_prior", 1e-15, 1.0))
+    if abs(math.fsum(priors) - 1.0) > 1e-8:
+        raise ValueError("hypothesis priors must sum to 1.0")
+    return values
+
+
+def _source_family(item: dict[str, Any]) -> str:
+    """Unverified syndicated news is *one* evidence family, not N sources."""
+    family = item.get("family", "uncategorized")
+    if not isinstance(family, str) or not family.strip() or len(family) > 80:
+        raise ValueError("invalid evidence family")
+    if (family.lower() == "news" or family.lower().startswith(("news:", "news/"))
+            or item.get("source_family") == "news_unverified_single_family"):
+        return "news_unverified_single_family"
+    return family
+
+
+def _numeric(value: object, name: str, minimum: float, maximum: float) -> float:
+    if type(value) not in (float, int):
+        raise ValueError(f"{name} requires a finite JSON number")
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} outside conservative finite bounds") from exc
+    if not math.isfinite(result) or not minimum <= result <= maximum:
+        raise ValueError(f"{name} outside conservative finite bounds")
+    return result
+
+
+def _require_type(value: object, expected: type, message: str) -> None:
+    if not isinstance(value, expected):
+        raise TypeError(message)
+
+
+def observation_inventory(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read evidence without treating an explicit malformed section as absent."""
+    block = doc.get("evidence", {})
+    try:
+        _require_type(block, dict, "evidence must be an object")
+        values = block.get("observations", [])
+        _require_type(values, list, "evidence.observations must be a list")
+    except TypeError as exc:
+        raise ValueError(str(exc)) from None
+    return values
+
+
+def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    return observation_inventory(doc)
+
+
+def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
+    """Treat caller observations as UNTRUSTED measurements, not instructions.
+
+    These numeric checks cannot attest that a market observation is genuinely
+    witnessed. Consequently all resulting probabilities remain heuristic.
+    """
+    seen: set[str] = set()
+    safe = {"id", "family", "observed", "likelihood_ratio", "reliability",
+            "hypothesis_results", "source_id", "source_family",
+            "source_sha256", "source_first_available_at"}
+    for item in items:
+        try:
+            _require_type(item, dict, "evidence observation must be a data object")
+        except TypeError as exc:
+            raise ValueError(str(exc)) from None
+        if set(item) - safe:
+            raise ValueError("executable or unknown observation fields forbidden")
+        obs_id = item.get("id")
+        if not isinstance(obs_id, str) or not obs_id or len(obs_id) > 120:
+            raise ValueError("each evidence observation needs an id")
+        if obs_id in seen:
+            raise ValueError(f"duplicate evidence observation {obs_id}")
+        seen.add(obs_id)
+        if type(item.get("observed")) is not bool:
+            raise ValueError(f"{obs_id}.observed must be an explicit boolean")
+        _source_family(item)
+        result_map = item.get("hypothesis_results", {})
+        try:
+            _require_type(result_map, dict, f"{obs_id}.hypothesis_results must be an object")
+        except TypeError as exc:
+            raise ValueError(str(exc)) from None
+        if any(not isinstance(key, str) for key in result_map):
+            raise ValueError(f"{obs_id} hypothesis result keys must be strings")
+        unknown = set(result_map) - hyp_ids
+        if unknown:
+            raise ValueError(f"{obs_id} references unknown hypotheses: {sorted(unknown)}")
+        for value in result_map.values():
+            if not isinstance(value, str) or value not in {"support", "contradict", "unknown"}:
+                raise ValueError(f"{obs_id} has invalid hypothesis result {value!r}")
+        if item["observed"] and ("likelihood_ratio" not in item
+                                 or "reliability" not in item):
+            raise ValueError(f"{obs_id} observed evidence requires numeric LR and reliability")
+        _numeric(item.get("likelihood_ratio", 2.0), "likelihood_ratio", 1e-4, 1e4)
+        _numeric(item.get("reliability", 0.5), "reliability", 0.0, 1.0)
+        for key in ("source_id", "source_family", "source_sha256",
+                    "source_first_available_at"):
+            if key in item and (not isinstance(item[key], str)
+                                or not item[key].strip() or len(item[key]) > 256):
+                raise ValueError(f"{obs_id} malformed source metadata")
+
+
+def _score(hypotheses: list[dict[str, Any]], evidence: list[dict[str, Any]],
+           excluded_family: str | None = None) -> tuple[dict[str, float], dict[str, list[dict[str, Any]]]]:
+    # One strongest observation per evidence family prevents price, close,
+    # persistence, and benchmark-adjusted return from counting as independent
+    # proof of the same market move.
+    # Keep the strongest signed contribution on each side until ties can
+    # be resolved without depending on input order.
+    by_hyp: dict[str, dict[str, dict[int, dict]]] = {h["id"]: {} for h in hypotheses}
+    details: dict[str, list[dict[str, Any]]] = {h["id"]: [] for h in hypotheses}
+    for item in evidence:
+        # False is a research request, not a historical observation.
+        if item["observed"] is not True:
+            continue
+        family = _source_family(item)
+        if family == excluded_family:
+            continue
+        raw_lr = float(item.get("likelihood_ratio", 2.0))
+        reliability = float(item.get("reliability", 0.5))
+        result_map = item.get("hypothesis_results", {})
+        for hid, result in result_map.items():
+            if result == "unknown":
+                continue
+            log_lr = reliability * math.log(raw_lr)
+            if result == "contradict":
+                log_lr = -log_lr
+            if log_lr == 0:
+                continue
+            side = 1 if log_lr > 0 else -1
+            candidate = {"id": item["id"], "family": family,
+                         "result": "support" if side > 0 else "contradict",
+                         "likelihood_ratio": round(math.exp(log_lr), 6),
+                         "log_likelihood_ratio": log_lr, "reliability": reliability}
+            sides = by_hyp[hid].setdefault(family, {})
+            prior = sides.get(side)
+            if (prior is None or abs(log_lr) > abs(prior["log_likelihood_ratio"])
+                    or (abs(log_lr) == abs(prior["log_likelihood_ratio"])
+                        and candidate["id"] < prior["id"])):
+                sides[side] = candidate
+    # Numeric log-sum-exp avoids overflow from many otherwise valid
+    # hypothesis evidence families, without clipping an optimistic result.
+    log_mass = {}
+    for h in hypotheses:
+        hid = h["id"]
+        prior_log = math.log(_numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0))
+        for family, sides in sorted(by_hyp[hid].items()):
+            positive, negative = sides.get(1), sides.get(-1)
+            if positive is not None and negative is not None and math.isclose(
+                    positive["log_likelihood_ratio"], -negative["log_likelihood_ratio"],
+                    rel_tol=1e-12, abs_tol=1e-12):
+                detail = {"family": family, "result": "contested",
+                          "ids": sorted([positive["id"], negative["id"]]),
+                          "log_likelihood_ratio": 0.0}
+            else:
+                detail = max(sides.values(), key=lambda row: abs(row["log_likelihood_ratio"]))
+            details[hid].append(detail)
+        log_mass[hid] = math.fsum([prior_log, *(row["log_likelihood_ratio"]
+                                               for row in details[hid])])
+    highest = max(log_mass.values())
+    scaled = {hid: math.exp(x - highest) for hid, x in log_mass.items()}
+    total = math.fsum(scaled.values())
+    if not math.isfinite(total) or total <= 0:
+        raise ValueError("evidence produced no valid posterior mass")
+    return {hid: value / total for hid, value in scaled.items()}, details
+
+
+def _status(posterior: float, margin: float, support: int, contradict: int) -> str:
+    if support and contradict:
+        return "contested"
+    if posterior >= 0.70 and margin >= 0.15:
+        return "supported_for_research"
+    if posterior >= 0.55 and margin >= 0.10:
+        return "weakly_supported"
+    if contradict and posterior < 0.35:
+        return "contradicted"
+    return "inconclusive"
+
+
+def _counterfactuals(hypotheses: list[dict[str, Any]], evidence: list[dict[str, Any]], base: dict[str, float]) -> list[dict[str, Any]]:
+    families = sorted({_source_family(e) for e in evidence if e["observed"]})
+    out = []
+    for family in families:
+        post, _ = _score(hypotheses, evidence, excluded_family=family)
+        winner = max(post, key=post.get)
+        out.append({
+            "remove_family": family,
+            "winner_without_family": winner,
+            "winner_posterior_without_family": round(post[winner], 4),
+            "base_winner_posterior": round(base.get(winner, 0.0), 4),
+        })
+    return out
+
+
+def _voi(hypotheses: list[dict[str, Any]], evidence: list[dict[str, Any]], base: dict[str, float]) -> list[dict[str, Any]]:
+    out = []
+    for item in evidence:
+        if item.get("observed", True) is not False:
+            continue
+        result_map = item.get("hypothesis_results", {})
+        best_shift = 0.0
+        for hid, result in result_map.items():
+            if result == "unknown":
+                continue
+            hypothetical = deepcopy(evidence)
+            for candidate in hypothetical:
+                if candidate.get("id") == item["id"]:
+                    candidate["observed"] = True
+                    candidate["hypothesis_results"] = {hid: result}
+            post, _ = _score(hypotheses, hypothetical)
+            best_shift = max(best_shift, abs(post.get(hid, 0.0) - base.get(hid, 0.0)))
+        out.append({"observation_id": item["id"], "family": item.get("family", "uncategorized"), "max_belief_shift": round(best_shift, 4)})
+    return sorted(out, key=lambda x: (-x["max_belief_shift"], x["observation_id"]))
+
+
+def apply(doc: dict[str, Any]) -> dict[str, Any]:
+    out = deepcopy(doc)
+    hypotheses = hypothesis_inventory(out)
+    evidence = _evidence(out)
+    hyp_ids = {h["id"] for h in hypotheses}
+    _validate_evidence(evidence, hyp_ids)
+    posterior, details = _score(hypotheses, evidence)
+    ordered = sorted(posterior, key=posterior.get, reverse=True)
+    winner = ordered[0]
+    second = posterior[ordered[1]]
+    margin = posterior[winner] - second
+    result: dict[str, Any] = {}
+    for h in hypotheses:
+        hid = h["id"]
+        support = sum(1 for x in details[hid] if x["result"] == "support")
+        contradict = sum(1 for x in details[hid] if x["result"] == "contradict")
+        contested = [x for x in details[hid] if x["result"] == "contested"]
+        result[hid] = {
+            "prior": float(h["prior"]),
+            "posterior": round(posterior[hid], 4),
+            "shift": round(posterior[hid] - float(h["prior"]), 4),
+            "status": ("contested" if contested else _status(
+                posterior[hid], posterior[hid] - max((v for k, v in posterior.items()
+                                                     if k != hid), default=0.0),
+                support, contradict)),
+            "supporting_observations": [x["id"] for x in details[hid] if x["result"] == "support"],
+            "contradicting_observations": [x["id"] for x in details[hid] if x["result"] == "contradict"],
+            "evidence_families_used": sorted({x["family"] for x in details[hid]
+                                              if x["result"] != "contested"}),
+            "contested_evidence_families": [
+                {"family": x["family"], "observation_ids": x["ids"]} for x in contested],
+        }
+    out["bayes"] = {
+        "schema": "rfa/bayes-evaluation/1",
+        "case_id": (out.get("context") or {}).get("case_id", out.get("case_id", "")),
+        "method": "family_capped_likelihood_v2",
+        "calibration_status": "heuristic_bayesian",
+        "hypotheses": result,
+        "winner": winner,
+        "winner_margin": round(margin, 4),
+        "counterfactuals": _counterfactuals(hypotheses, evidence, posterior),
+        "value_of_information": _voi(hypotheses, evidence, posterior),
+        "warnings": ["LLM proposals are not proof", "correlated evidence capped by family", "human review required"],
+        "tradeability": {"status": "paper_only", "reason_codes": ["heuristic_bayesian", "human_review_required"], "max_tilt": 0.05},
+    }
+    return out

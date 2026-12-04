@@ -1,0 +1,80 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  # Allow focused stacked PRs against the 3.13.5 migration branch to
+  # receive their own native/core results before a broad epic merge.
+  pull_request:
+
+# Installing project code in CI must never grant it a write-capable token.
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Verify exact supported Python interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5) and sys.version_info[3:] == ('final', 0), (sys.implementation.name, sys.version)"
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt -e ".[dev,backtest_engines]"
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py --check
+          python -m pip check
+      - name: Verify strict cold imports and exact runtime pins
+        run: |
+          python -W error -c "import pandas, pgmpy, nautilus_trader, vectorbt; from importlib.metadata import version; assert version('pandas') == '3.1.0'; assert version('pgmpy') == '1.0.0'; assert version('nautilus_trader') == '2.0.0rc9'; assert version('vectorbt') == '1.2.1'"
+      - name: Lint entire repository
+        run: python -m ruff check .
+      - name: Run original strict tests
+        run: python -m pytest -W error -q -ra --tb=short
+
+  native-nautilus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Verify exact supported Python interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5) and sys.version_info[3:] == ('final', 0), (sys.implementation.name, sys.version)"
+      - name: Install pinned event engine
+        run: |
+          python -m pip install -r requirements.txt -e ".[dev,backtest_engines]"
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py --check
+          python -m pip check
+      - name: Verify pinned NautilusTrader is actually installed
+        run: python -W error -c "import nautilus_trader; from importlib.metadata import version; assert version('nautilus_trader') == '2.0.0rc9'"
+      - name: Run actual native and adversarial clock tests
+        run: |
+          python -m pytest -W error -q -ra --tb=short tests/test_nautilus.py tests/test_nautilus_v2_contract.py tests/test_nautilus_report_coverage_767.py tests/test_nautilus_financial_receipts_767.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py
+
+  native-backtest-comparison:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Verify exact supported Python interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5) and sys.version_info[3:] == ('final', 0), (sys.implementation.name, sys.version)"
+      - name: Install pinned NautilusTrader and VectorBT
+        run: |
+          python -m pip install -r requirements.txt -e ".[dev,backtest_engines]"
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py
+          python scripts/patch_pgmpy_1_0_0_invalid_escape.py --check
+          python -m pip check
+      - name: Verify both pinned native engines are actually installed
+        run: python -W error -c "import nautilus_trader, vectorbt; from importlib.metadata import version; assert version('nautilus_trader') == '2.0.0rc9'; assert version('vectorbt') == '1.2.1'"
+      - name: Lint isolated backtest contracts
+        run: ruff check reflexive/research/backtest.py reflexive/research/vectorbt_engine.py reflexive/research/engine_comparison.py
+      - name: Execute pinned comparative engine and adversarial tests
+        run: |
+          python -m pytest -W error -q -ra --tb=short tests/test_engine_comparison_contract.py tests/test_backtest_engine_contract.py tests/test_tri_engine_atomic.py

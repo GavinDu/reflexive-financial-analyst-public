@@ -1,0 +1,244 @@
+"""MarketState container and state builders."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from data_loader.market import (
+    align_macro_to_daily,
+    align_to_trading_calendar,
+    fetch_fred,
+    fetch_prices,
+)
+
+from .config import UNIVERSE
+from .events import shock_decay_study
+from .factors import (
+    factor_expectations,
+    factor_financial_conditions,
+    factor_fragility,
+    factor_fundamentals,
+    factor_liquidity,
+    factor_positioning_flow,
+    factor_trend,
+    factor_valuation,
+    factor_volatility,
+)
+from .gain import estimate_reflexive_gain
+
+
+@dataclass
+class MarketState:
+    close: pd.DataFrame
+    volume: pd.DataFrame | None = None
+    ohlc: dict = field(default_factory=dict)
+    macro: pd.DataFrame = field(default_factory=pd.DataFrame)
+    factors: dict = field(default_factory=dict)
+    gain: pd.DataFrame = field(default_factory=pd.DataFrame)
+    events: pd.DataFrame = field(default_factory=pd.DataFrame)
+
+
+# Synthetic data (offline testing / demo when network is unavailable)
+
+def make_synthetic_bars(tickers=None, years=10, seed=42, *, equity_cent_grid=False):
+    """Generate realistic OHLCV + macro panels with regimes, shocks, crises.
+
+    Used for offline testing and for demonstrating the pipeline without
+    network access. Returns dict with 'close', 'volume', 'ohlc', 'macro'.
+    equity_cent_grid=True explicitly quantizes synthetic OHLC to USD cents
+    before any engine receives it; this is not an observed market source.
+    """
+    if type(equity_cent_grid) is not bool:
+        raise ValueError("equity_cent_grid must be a boolean")
+    rng = np.random.default_rng(seed)
+    tickers = tickers or ["SPY", "TLT", "GLD", "UUP", "HYG"]
+    n = int(252 * years)
+    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=n)
+
+    # regime process: 0 calm, 1 risk-on, 2 stress, 3 crisis
+    regimes = np.zeros(n, dtype=int)
+    for s, e, r in [(int(n * 0.30), int(n * 0.34), 3),
+                    (int(n * 0.62), int(n * 0.65), 2),
+                    (int(n * 0.80), int(n * 0.86), 1),
+                    (int(n * 0.90), int(n * 0.93), 2)]:
+        regimes[s:e] = r
+
+    drift = {"SPY": 0.00035, "TLT": 0.00008, "GLD": 0.00018,
+             "UUP": 0.0, "HYG": 0.00015, "BZ=F": 0.0001, "DX-Y.NYB": 0.0}
+    base_vol = {"SPY": 0.010, "TLT": 0.006, "GLD": 0.009,
+                "UUP": 0.004, "HYG": 0.007, "BZ=F": 0.016, "DX-Y.NYB": 0.004}
+    vol_mult = {0: 1.0, 1: 0.8, 2: 1.8, 3: 3.2}
+    shock_drift = {0: 0.0, 1: 0.0004, 2: -0.0012, 3: -0.004}
+
+    closes, volumes, opens, highs, lows = {}, {}, {}, {}, {}
+    for t in tickers:
+        sig = np.array([base_vol.get(t, 0.008) * vol_mult[r] for r in regimes])
+        eps = rng.standard_normal(n)
+        for i in range(1, n):  # mild autocorrelation -> trends exist
+            eps[i] = 0.06 * eps[i - 1] + np.sqrt(1 - 0.06 ** 2) * eps[i]
+        crisis_beta = {"SPY": 1.0, "HYG": 1.0, "BZ=F": 2.5}.get(t, -0.4)
+        ret = (drift.get(t, 0.0001)
+               + np.array([shock_drift[r] * crisis_beta for r in regimes])
+               + sig * eps)
+        px = 100 * np.exp(np.cumsum(ret))
+        closes[t] = px
+        intr = sig * np.abs(rng.standard_normal(n)) * 0.9 + 0.0008
+        o = px * (1 + rng.standard_normal(n) * intr * 0.3)
+        h = np.maximum(o, px) * (1 + intr * 0.5)
+        l = np.minimum(o, px) * (1 - intr * 0.5)
+        opens[t], highs[t], lows[t] = o, h, l
+        base_v = {"SPY": 80e6, "TLT": 12e6, "GLD": 15e6,
+                  "UUP": 3e6, "HYG": 10e6}.get(t, 5e6)
+        v = base_v * np.exp(0.5 * rng.standard_normal(n))
+        v = v * (1 + 3.0 * np.clip(np.abs(ret) / (sig + 1e-9) - 2, 0, 4))
+        volumes[t] = v
+
+    close = pd.DataFrame(closes, index=idx)
+    volume = pd.DataFrame(volumes, index=idx)
+    ohlc = {"Open": pd.DataFrame(opens, index=idx),
+            "High": pd.DataFrame(highs, index=idx),
+            "Low": pd.DataFrame(lows, index=idx),
+            "Close": close}
+    if equity_cent_grid:
+        ohlc = {field: panel.round(2) for field, panel in ohlc.items()}
+        if any(not np.isfinite(panel.to_numpy()).all() or (panel <= 0).any().any()
+               for panel in ohlc.values()):
+            raise ValueError("synthetic equity cent grid requires positive finite prices")
+        close = ohlc["Close"]
+
+    # synthetic macro: stress index, spreads, yields, real-economy series
+    stress = np.array([{0: -0.4, 1: -0.7, 2: 0.9, 3: 2.2}[r]
+                       for r in regimes], float)
+    stress = stress + 0.15 * rng.standard_normal(n)
+    macro = pd.DataFrame({
+        "NFCI": stress,
+        "ANFCI": stress * 0.9,
+        "STLFSI": stress,
+        "BAMLH0A0HYM2": 3.5 + 1.2 * stress + 0.1 * rng.standard_normal(n),
+        "BAMLC0A0CM": 1.1 + 0.35 * stress + 0.05 * rng.standard_normal(n),
+        "DGS10": 4.0 - 0.5 * stress + 0.05 * rng.standard_normal(n),
+        "DGS2": 2.8 - 0.2 * stress + 0.05 * rng.standard_normal(n),
+        "T10YIE": 2.3 + 0.15 * stress + 0.03 * rng.standard_normal(n),
+        "INDPRO": 100 * np.exp(np.cumsum(0.00012
+                                         + 0.0016 * rng.standard_normal(n)
+                                         - 0.002 * (regimes >= 2))),
+        "PAYEMS": 150 + np.cumsum(0.02 - 0.15 * (regimes >= 2)
+                                  + 0.02 * rng.standard_normal(n)),
+        "CPIAUCSL": 300 * np.exp(np.cumsum(0.00011
+                                           + 0.0004 * rng.standard_normal(n))),
+        "UNRATE": 4.0 + 0.9 * np.maximum(stress, 0)
+                  + 0.05 * rng.standard_normal(n),
+    }, index=idx)
+    return {"close": close, "volume": volume, "ohlc": ohlc, "macro": macro}
+
+
+def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
+    """Compute the full 10-factor state + reflexive gain from loaded frames."""
+    macro = pd.DataFrame() if macro is None else macro
+    # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
+    close = align_to_trading_calendar(close)
+    if volume is not None:
+        volume = volume.reindex(close.index)
+    if ohlc:
+        ohlc = {k: v.reindex(close.index) for k, v in ohlc.items()}
+    macro = align_macro_to_daily(macro, close.index)
+
+    fincond = factor_financial_conditions(macro)
+    fund = factor_fundamentals(macro)
+    val = factor_valuation(close, fincond)
+    exp = factor_expectations(macro)
+
+    factors = {
+        "fundamental": fund,
+        "valuation": val,
+        "trend": factor_trend(close),
+        "expectations": exp,
+        "flow": factor_positioning_flow(close, volume),
+        "liquidity": factor_liquidity(close, volume, ohlc),
+        "credit": fincond[[c for c in ("hy_spread", "hy_spread_z", "d_hy",
+                                       "ig_spread_z") if c in fincond.columns]],
+        "fincond": fincond,
+        "volatility": factor_volatility(close, ohlc),
+        "fragility": None,  # filled below (needs volatility)
+    }
+    factors["fragility"] = factor_fragility(close, factors["volatility"],
+                                            factors["liquidity"])
+    state = MarketState(close=close, volume=volume, ohlc=ohlc or {},
+                        macro=macro, factors=factors)
+    state_dict = {"close": close, "expectations": exp,
+                  "flow": factors["flow"], "fincond": fincond,
+                  "liquidity": factors["liquidity"]}
+    state.gain = estimate_reflexive_gain(state_dict, macro)
+    state.events = shock_decay_study(close)
+    return state
+
+
+def build_state(tickers=None, period="10y", fred_api_key=None):
+    """Ingest data (yfinance + FRED) and compute the full 10-factor state."""
+    tickers = tickers or list(UNIVERSE)
+    px = fetch_prices(tickers, period=period)
+    close, volume, ohlc = px["close"], px["volume"], px["ohlc"]
+
+    fred = fetch_fred(api_key=fred_api_key)
+    return build_state_from_frames(close, volume, ohlc, fred)
+
+
+
+# ---------------------------------------------------------------------------
+# 24/7 attachment (non-breaking)
+# ---------------------------------------------------------------------------
+
+def attach_offhours(state, paxg):
+    """Attach the 24/7 gold sentiment factor to a built MarketState.
+
+    Adds factors["offhours"] and merges weekend_fear into the expectations
+    factor. Safe to call on any state; no signature changes elsewhere.
+    """
+    from .factors import factor_offhours_sentiment
+    oh = factor_offhours_sentiment(paxg, state.close.index)
+    state.factors["offhours"] = oh
+    exp = state.factors.get("expectations")
+    if exp is not None and not exp.empty:
+        state.factors["expectations"] = exp.join(oh, how="left")
+    else:
+        state.factors["expectations"] = oh
+    return state
+
+
+# ---------------------------------------------------------------------------
+# News attachment (non-breaking): decoupled news DB -> Factor 4
+# ---------------------------------------------------------------------------
+
+def attach_news_sentiment(state, db_path=None):
+    """Attach agent-fed news sentiment to a built MarketState.
+
+    Adds factors["news"] and merges news_sentiment into the expectations
+    factor. Missing or empty DB -> state returned unchanged. The core
+    never fetches news; see NEWS_AGENT_CONTRACT.md.
+    """
+    from data_loader import NewsDB, default_db_path
+
+    from .factors import factor_news_sentiment
+    path = db_path or default_db_path()
+    if not Path(path).exists():
+        return state
+    db = NewsDB(path)
+    try:
+        if db.count() == 0:
+            return state
+        nf = factor_news_sentiment(db, state.close.index)
+    finally:
+        db.close()
+    if nf.empty or "news_sentiment" not in nf.columns:
+        return state
+    state.factors["news"] = nf
+    exp = state.factors.get("expectations")
+    if exp is not None and not exp.empty:
+        state.factors["expectations"] = exp.join(
+            nf[["news_sentiment", "news_sentiment_z"]], how="left")
+    else:
+        state.factors["expectations"] = nf
+    return state

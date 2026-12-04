@@ -1,0 +1,17 @@
+# torch 2.15.0; installed source sha256=033128a7919976d29b460124755efde0e15c1501e701bccc40646f0e97539429; staged source sha256=a986a5d7c549581d821ae612c5b50a958fbcbec6b84fba60814ad34600aa62d5
+# Batch 15I target b16354006319ec5e68f8ff8823f98b23375c86ed
+--- a/torch/jit/_trace.py
++++ b/torch/jit/_trace.py
+@@ -605,9 +605,9 @@
+     def ignore_lib_warnings():
+         # We ignore warnings from all submodules excluding the JIT, because we need them e.g. for _check_trace
+         warnings.filterwarnings(
+-            "ignore", category=TracerWarning, module="torch.(?!jit)"
+-        )
+-        warnings.filterwarnings("ignore", "torch::jit::fuser::cuda")
++            "ignore", category=TracerWarning, module="torch.(?!jit)", append=True
++        )
++        warnings.filterwarnings("ignore", "torch::jit::fuser::cuda", append=True)
+ 
+ 
+ # We ignore the tracer warnings coming from inside the library, because all our shape
