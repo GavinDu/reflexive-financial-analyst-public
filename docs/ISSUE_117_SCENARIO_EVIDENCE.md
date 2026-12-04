@@ -1,0 +1,15 @@
+# Epic #2 atomic #117 — scenario risk inputs must be measured, finite and identified
+
+## Quant correctness problem
+
+Direct `rfa.scenarios.apply` previously used `float()` on all caller-supplied return cells, including scenario policy stress shocks. A boolean `True` could become a +100% measured return, strings could silently become observations, and NaN/Infinity could pollute the research scenario matrix. A supplied historical return matrix without a book or explicit asset names invented `asset_0`, `asset_1` rather than refusing untraceable instrument identity. A configured stress row omitted one ticker and quietly assumed zero shock for the missing asset, hiding a plausible risk-driver exposure.
+
+## Scoped implementation
+
+The scenario builder now accepts only literal finite Python int/float return measurements (not bool/string/objects), with a minimum -100% modeled simple return. Historical and explicit stress matrices are bounded to 10k/1k rows and 256 named, distinct printable symbols. Every return row must match a nonempty declared asset universe; configured dict stress shocks must have exactly that universe and cannot impute a missing asset's shock as zero. A skeptical reviewer caught a remaining case where no history and no assets yielded two empty hypothetical stress rows; the revised builder fails closed on an empty asset universe even when only model-generated default stresses would exist. Unlabeled historical returns cannot create synthetic asset identities. The produced asset universe is copied after validation rather than holding a mutable reference to a caller-provided list, preventing later caller mutation from silently changing the supposedly frozen output. **Default** stress shocks remain explicitly hypothetical generated rows and are labeled `stress_rows_are_modeled_hypotheses=true`—they are not observed scenario events. Caller-supplied history is tagged `historical_source_first_known_attested=false`; no authorization flag is promoted.
+
+Direct `rfa.scenarios.apply` and real installed `rfa-scenarios --returns` subprocess adversarial fixtures reject bool/string/nonfinite/below-total-loss, mismatched/oversized matrices, duplicate/unnamed symbols and incomplete or untyped stress policy. Positive genuine numeric source/CLI parity and independent gate non-authority are tested. Python 3.12 exclusively; pinned NautilusTrader modeled event flows and vectorbt vectorized screens remain separate backtest engines.
+
+## Principal-quant methodological warning
+
+A complete, bounded, finite scenario source is still **self-declared** and cannot be interpreted as an actual PIT market vintage, calibrated conditional distribution, valid currency conversion or stress-execution probability. BTC 24/7 versus ETF sessions, Treasury duration/corporate-action records, independent vendor first-known bytes #25, original broker fills/costs/cash #26, signed human release #27, genuine OOS statistical/economic proof #9 and complete causal calibration #5/#11 remain OPEN. No live or risk-increasing paper broker operation is allowed by this change.
