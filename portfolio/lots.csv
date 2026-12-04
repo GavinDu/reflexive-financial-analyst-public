@@ -1,0 +1,3 @@
+ticker,quantity,cost_basis_per_unit,acquired_at,account,tax_character
+IAU,,,,demo-brokerage,long_term_or_collectibles
+BTC-USD,,,,demo-crypto,long_term_or_crypto
