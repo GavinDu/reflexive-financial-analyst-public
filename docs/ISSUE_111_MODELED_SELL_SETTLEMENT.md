@@ -1,0 +1,15 @@
+# Epic #2 atomic #111 — modeled cash settlement and receipt clock
+
+## Quant flaw identified
+
+The pure `replay_paper_events` paper scenario engine could immediately reuse full modeled SELL proceeds to submit a later BUY, even though a real cash account may have unsettled proceeds, funding holds, a weekend or holiday, and brokerage account restrictions. An original synthetic fixture explicitly expected immediate availability after a fill. This is valid **only as a zero-delay research assumption**, not a statement about true exchange or broker settlement. It must be auditable alongside native NautilusTrader and vectorbt's distinct modeled cash semantics.
+
+## Implemented bounded, opt-in modeled delay
+
+The strict `PaperLedgerPolicy` now has `sell_proceeds_reuse_delay_seconds` (exact int in [0,604800], default 0 for explicit legacy model parity). For each SELL fill, the simulator credits gross account cash net of modeled fees, but separately tracks a pending receipt. Its modeled availability time is **later of** `occurred_at + configured_delay` and the event's self-declared `known_at`. Every new BUY must reserve quantity × limit × maximum modeled fee using only current *settled modeled* cash, net of all other BUY reservations and minimum cash floor. This blocks both settlement lookahead and the subtler case of a sale known only **after** the following BUY's occurred time, even with legacy zero-delay policy. Partial fills mature independently, identical duplicate event IDs remain idempotent, and the report at its replay cutoff distinguishes total cash, settled modeled cash, unsettled modeled proceeds, pending releases, committed BUY cash and available settled USD.
+
+Existing defaults remain intentionally unchanged for nonauthorizing synthetic test comparability. Exact 24-hour/600-second delays are **not** exchange calendars, NYSE T+1 conventions, holiday-aware tax cash balances, or original broker settlement records. Tests cover a next-event BUY denial, next-day modeled release, independent partial-fill release, end-cutoff maturity, idempotence, delayed-known receipt, and strict negative/out-of-range/boolean/string delays. Python 3.12 exclusively.
+
+## Principal-quant challenger reservations
+
+This improves a deterministic *offline* event-flow invariant, not genuine Nautilus native subfill extraction or authenticated broker settlement. It assumes submitted scenario event times, quote and fill prices/fees are self-declared. Currency, Treasury cash availability, BTC 24/7, margin and borrow/stock-lending, account-specific T+1 business days and ex-dividend corporate actions require venue-specific registered instruments and original cash/fill evidence (#10/#26). True first-known quote/feed provenance (#25), statistically sound after-cost OOS economics (#9), signed independent human capital release (#27) and a production-capable external order gate (#3/#17) remain OPEN. Every report remains research_only; `broker_execution_allowed` and `new_risk_authorized` remain false.
