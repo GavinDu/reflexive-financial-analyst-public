@@ -1,0 +1,21 @@
+# Fictional California planning fixture. Not tax advice.
+tax_year: 2026
+filing_status: married_filing_jointly
+state: CA
+zip: '95814'
+w2_wages: 112000
+status: planned
+llc:
+  status: planned
+  start_date: null
+  annual_net_profit: null
+  professional_services: false
+other_inputs:
+  retirement_contributions: null
+  savings_yield: null
+  mortgage_interest: null
+  property_tax: null
+  realized_gains_this_year: null
+inputs_to_confirm:
+  - verify filing status and applicable law before any real use
+  - confirm missing tax lot basis and acquisition dates
