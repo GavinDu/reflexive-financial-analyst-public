@@ -1,0 +1,40 @@
+# Fully fictional example. No real person, account, or financial information.
+owner: Sample Investor
+asof: 2026-11-01
+residence:
+  location: Sacramento, CA 95814
+real_estate:
+  - name: Fictional primary residence (Sacramento, CA 95814)
+    market_value: 525000
+    value_source: synthetic example
+liabilities:
+  - name: 30-year fixed mortgage
+    balance: 318000
+    original_down_payment: 95000
+    type: 30-year fixed
+    rate_pct: 5.75
+    fixed_until: 2052-06-01
+    monthly_payment: TBD
+securities:
+  - ticker: IAU
+    broker: demo-brokerage
+    label: synthetic gold position
+    market_value: 90000
+    quantity: TBD
+    cost_basis: TBD
+  - ticker: BTC-USD
+    broker: demo-crypto
+    label: synthetic bitcoin position
+    market_value: 60000
+    quantity: TBD
+    cost_basis: TBD
+cash:
+  - account: demo-savings
+    balance: 100000
+investment_goal:
+  objective: diversified long-term growth with controlled downside
+  horizon: long-term
+risk_tolerance:
+  transient_shocks: tolerate
+  persistent_regime_change: avoid
+  es_budget_monthly: TBD
