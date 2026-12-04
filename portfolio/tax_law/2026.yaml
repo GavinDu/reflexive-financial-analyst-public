@@ -1,0 +1,18 @@
+year: 2026
+jurisdiction: CA
+source: synthetic demonstration rates only; not enacted law
+verified: false
+asset_rates:
+  ordinary: 0.31
+  long_term: 0.19
+  gold_long_term: 0.27
+  llc_profit: 0.34
+sources:
+  ordinary: Fictional test rate; not verified
+  long_term: Fictional test rate; not verified
+  gold_long_term: Fictional test rate; not verified
+  llc_profit: Fictional test rate; not verified
+inputs_to_confirm:
+  - Replace all illustrative rates with verified applicable law before real use
+notes:
+  - Synthetic fixture; not tax advice or a statement of California law.
