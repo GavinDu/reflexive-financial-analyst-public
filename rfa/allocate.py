@@ -1,0 +1,218 @@
+"""Document adapter for the existing research CVaR allocator."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from reflexive.research.allocator import cvar_allocate
+
+
+def _typed_number(value: object, *, minimum: float | None = None,
+                  maximum: float | None = None) -> float | None:
+    """Interpret only finite JSON numbers, never text, bool or huge ints."""
+    if type(value) not in (int, float):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError, TypeError):
+        return None
+    if (not math.isfinite(number)
+            or (minimum is not None and number < minimum)
+            or (maximum is not None and number > maximum)):
+        return None
+    return number
+
+
+def _typed_vector(value: object, n: int, *, minimum: float | None = None,
+                  maximum: float | None = None) -> np.ndarray | None:
+    if type(value) is not list or len(value) != n:
+        return None
+    parsed = [_typed_number(v, minimum=minimum, maximum=maximum) for v in value]
+    if any(v is None for v in parsed):
+        return None
+    return np.asarray(parsed, dtype=float)
+
+
+def apply(doc: dict) -> dict:
+    out = dict(doc)
+    book = doc.get("book") or {}
+    policy = doc.get("policy") or {}
+    strategic = doc.get("strategic") or {}
+    if type(strategic) is not dict:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_asset_inventory"}
+        return out
+    scenarios = doc.get("scenarios")
+    if scenarios is None:
+        out["proposal"] = {"status": "not_ready", "reason_code": "missing_scenarios"}
+        return out
+    if type(scenarios) is not dict:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_scenario_returns"}
+        return out
+    selected = strategic.get("assets")
+    assets = (scenarios.get("assets") if selected is None
+              or (type(selected) is list and not selected) else selected)
+    returns = scenarios.get("returns")
+    if assets is None or (type(assets) is list and not assets) or returns is None:
+        out["proposal"] = {"status": "not_ready", "reason_code": "missing_scenarios"}
+        return out
+    if (type(assets) is not list or not 1 <= len(assets) <= 1000
+            or any(type(a) is not str or not a or a != a.strip()
+                   for a in assets) or len(set(assets)) != len(assets)):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_asset_inventory"}
+        return out
+    # An LP scenario matrix without exact column identities may silently
+    # attribute one instrument's loss to another. Never infer column order.
+    panel_assets = scenarios.get("assets")
+    if (type(panel_assets) is not list
+            or any(type(a) is not str for a in panel_assets)
+            or panel_assets != assets):
+        out["proposal"] = {"status": "not_ready", "reason_code": "scenario_asset_mismatch"}
+        return out
+    # Reject coercive JSON numbers, ragged panels and unbounded histories
+    # before allocating a NumPy array or invoking the HiGHS solver.
+    if (type(returns) is not list or not 1 <= len(returns) <= 10000
+            or len(returns) * len(assets) > 250000):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_scenario_returns"}
+        return out
+    scenario_rows = []
+    try:
+        for row in returns:
+            if type(row) is not list or len(row) != len(assets):
+                raise ValueError("ragged scenario observation")
+            if any(type(value) not in (int, float) for value in row):
+                raise ValueError("coercive scenario observation")
+            values = [float(value) for value in row]
+            if not all(math.isfinite(value) for value in values):
+                raise ValueError("nonfinite scenario observation")
+            scenario_rows.append(values)
+    except (ValueError, OverflowError, TypeError):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_scenario_returns"}
+        return out
+    scenario_matrix = np.asarray(scenario_rows, dtype=float)
+    # Never infer 100% of the LAST asset when the source book is missing.
+    # This could silently invent ownership of a risky security instead of
+    # the expected base CASH balance and contaminate the CVaR LP.
+    if not isinstance(book, dict) or not isinstance(book.get("positions"), list):
+        out["proposal"] = {"status": "not_ready", "reason_code": "missing_or_invalid_book"}
+        return out
+    rows = book["positions"]
+    if (len(rows) != len(assets)
+            or any(not isinstance(row, dict) or type(row.get("ticker")) is not str
+                   for row in rows)):
+        out["proposal"] = {"status": "not_ready", "reason_code": "book_asset_mismatch"}
+        return out
+    positions = {row["ticker"]: row for row in rows}
+    if len(positions) != len(rows) or set(positions) != set(assets):
+        out["proposal"] = {"status": "not_ready", "reason_code": "book_asset_mismatch"}
+        return out
+    raw_weights = [positions[a].get("weight") for a in assets]
+    if any(type(w) not in (int, float) for w in raw_weights):
+        out["proposal"] = {"status": "not_ready", "reason_code": "unfunded_or_coerced_book"}
+        return out
+    try:
+        weights = [float(w) for w in raw_weights]
+    except (OverflowError, TypeError, ValueError):
+        out["proposal"] = {"status": "not_ready", "reason_code": "unfunded_or_coerced_book"}
+        return out
+    if (any(not math.isfinite(w) or not 0 <= w <= 1 for w in weights)
+            or abs(math.fsum(weights) - 1.0) > 1e-8):
+        out["proposal"] = {"status": "not_ready", "reason_code": "unfunded_or_coerced_book"}
+        return out
+    w_prev = np.asarray(weights, dtype=float)
+    # Policy, fees and expected returns have DIFFERENT units. They must not
+    # be truthiness-coerced into zero costs or mis-scaled LP constraints.
+    if type(policy) is not dict:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_allocation_policy"}
+        return out
+    p = policy.get("allocation", policy)
+    if type(p) is not dict:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_allocation_policy"}
+        return out
+    n = len(assets)
+    # An absent signal may explicitly mean a no-alpha baseline. An explicit
+    # invalid signal is NOT allowed to fall back silently to that baseline.
+    raw_mu = (strategic["mu"] if "mu" in strategic else
+              p["mu"] if "mu" in p else [0.0] * n)
+    mu = _typed_vector(raw_mu, n)
+    # Absent trading costs are unknown, NOT estimated zero-fee trades.
+    cost = _typed_vector(p.get("cost"), n, minimum=0.0, maximum=1.0)
+    w_max = _typed_vector(p["w_max"] if "w_max" in p else [1.0] * n,
+                          n, minimum=0.0, maximum=1.0)
+    if mu is None or cost is None or w_max is None:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_allocation_policy"}
+        return out
+    es_budget = p.get("es_budget")
+    if es_budget is None:
+        out["proposal"] = {"status": "not_ready", "reason_code": "missing_es_budget"}
+        return out
+    es = _typed_number(es_budget, minimum=0.0, maximum=1.0)
+    alpha = _typed_number(p["alpha"] if "alpha" in p else 0.95)
+    turnover_cap = p.get("turnover_cap")
+    if turnover_cap is not None:
+        turnover_cap = _typed_number(turnover_cap, minimum=0.0, maximum=2.0)
+    if (es is None or alpha is None or not 0.0 < alpha < 1.0
+            or ("turnover_cap" in p and p["turnover_cap"] is not None
+                and turnover_cap is None)):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_allocation_policy"}
+        return out
+    tax = doc.get("tax_costs")
+    if type(tax) is not dict or type(tax.get("asset_rates")) is not dict:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_tax_rates"}
+        return out
+    rates = tax["asset_rates"]
+    # Preserve the dedicated fail-closed CASH diagnostic from #229 before
+    # validating the rest of the research tax-rate map.
+    if "CASH" in rates and _typed_number(rates["CASH"], minimum=0.0, maximum=0.0) is None:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_cash_tax_rate"}
+        return out
+    # Validate the entire declared rate map, including defaults and currently
+    # unused assets. Malformed fields must never hide behind a winning symbol.
+    if (len(rates) > 1000 or any(
+            type(symbol) is not str or not symbol or symbol != symbol.strip()
+            or (symbol != "default" and symbol != symbol.upper())
+            or _typed_number(rate, minimum=0.0, maximum=1.0) is None
+            for symbol, rate in rates.items())):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_tax_rates"}
+        return out
+    raw_blocked = tax.get("sell_blocked_tickers", [])
+    if (type(raw_blocked) is not list or len(raw_blocked) > 1000
+            or any(type(a) is not str or not a or a != a.strip() or a not in assets
+                   for a in raw_blocked) or len(set(raw_blocked)) != len(raw_blocked)):
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_tax_rates"}
+        return out
+    sell_blocked = set(raw_blocked)
+    if "CASH" in sell_blocked:
+        out["proposal"] = {"status": "not_ready", "reason_code": "invalid_cash_lot_block"}
+        return out
+    sell_rates = []
+    for asset in assets:
+        if asset == "CASH":
+            sell_rates.append(0.0)
+            continue
+        if asset not in rates and "default" not in rates:
+            out["proposal"] = {"status": "not_ready", "reason_code": "invalid_tax_rates"}
+            return out
+        tax_rate = _typed_number(rates.get(asset, rates.get("default")),
+                                 minimum=0.0, maximum=1.0)
+        if tax_rate is None:
+            out["proposal"] = {"status": "not_ready", "reason_code": "invalid_tax_rates"}
+            return out
+        sell_rates.append(tax_rate)
+    sell_cost = np.asarray(sell_rates, dtype=float)
+    sell_allowed = np.asarray([a not in sell_blocked for a in assets], dtype=bool)
+    result = cvar_allocate(scenario_matrix, mu, w_prev, cost, es, w_max,
+                           alpha=alpha, turnover_cap=turnover_cap,
+                           sell_cost=sell_cost, sell_allowed=sell_allowed)
+    if result is None:
+        proposal = {"status": "infeasible", "reason_code": "allocation_lp_failed"}
+    else:
+        proposal = {"status": "candidate", "assets": list(assets),
+                    "weights": result["w"].tolist(),
+                    "turnover": result["turnover"], "cvar": result["cvar"],
+                    "expected_return": result["expected_return"],
+                    "trading_cost": result["trading_cost"],
+                    "tax_cost": result["tax_cost"],
+                    "net_expected_return": result["net_exp_ret"]}
+    out["proposal"] = proposal
+    return out
