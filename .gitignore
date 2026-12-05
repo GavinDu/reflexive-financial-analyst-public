@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+*.tmp-*
+.muse-github-snapshot-sync.json*
+# generated / live data stores (never commit)
+portfolio/briefings/
+news/*.sqlite3
+.pytest_cache/
+research/reports/
+research/candidates/
+
+# local persistent event state
+events/*.sqlite3*
+tmp/
