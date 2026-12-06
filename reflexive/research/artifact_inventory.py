@@ -147,7 +147,7 @@ def verify_inventory(root: str | Path, manifest: dict[str, Any]) -> dict[str, An
         raise ValueError("invalid artifact manifest schema")
     entries = manifest["artifacts"]
     if not isinstance(entries, dict):
-        raise ValueError("invalid artifact inventory mapping")
+        raise TypeError("invalid artifact inventory mapping")
     names = _inventory_names(list(entries))
     total = 0
     for name in names:
