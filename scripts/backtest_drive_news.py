@@ -70,7 +70,6 @@ def load_news_db(events: list[dict], path: Path) -> tuple[int, int, str, str]:
             valid += 1
         except Exception:
             invalid += 1
-    db.count()
     dates = db.query(limit=100_000)
     first = min((e.published_at.date().isoformat() for e in dates), default=None)
     last = max((e.published_at.date().isoformat() for e in dates), default=None)
