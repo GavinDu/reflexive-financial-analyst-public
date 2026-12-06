@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PYTHON_VERSION: "3.13.5"
+  PYTHON_VERSION: "3.13.18"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   PYTHONWARNINGS: "error"
@@ -28,12 +28,12 @@ env:
 
 jobs:
   environment:
-    name: Python 3.13.5 and dependency validation
-    runs-on: ubuntu-latest
+    name: Python 3.13.18 and dependency validation
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -45,7 +45,7 @@ jobs:
           python - <<'PY'
           import sys
           assert sys.implementation.name == "cpython", sys.implementation
-          assert sys.version_info[:3] == (3, 13, 5), sys.version
+          assert sys.version_info[:3] == (3, 13, 18), sys.version
           print(sys.executable, sys.version)
           PY
       - name: Install core application and test dependencies
@@ -65,17 +65,17 @@ jobs:
 
   ruff:
     name: Full Ruff lint and formatting gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - run: python -m pip install --upgrade pip "ruff>=0.8,<1"
       - name: Enforce full repository lint
         run: ruff check .
@@ -84,27 +84,27 @@ jobs:
 
   compile:
     name: Python compilation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Compile every project package and test
         run: python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
 
   pytest:
     name: Full original pytest suite (warnings are errors)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -112,7 +112,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install application and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -130,11 +130,11 @@ jobs:
 
   core-e2e:
     name: Offline synthetic application and RFA document E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -142,7 +142,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install application
         run: |
           python -m pip install --upgrade pip
@@ -161,17 +161,17 @@ jobs:
 
   native-vectorbt:
     name: Native VectorBT 1.2.1
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install native VectorBT
         run: |
           python -m pip install --upgrade pip
@@ -184,17 +184,17 @@ jobs:
 
   native-nautilus:
     name: Native NautilusTrader 2.0.0rc10
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install native NautilusTrader 2.x
         run: |
           python -m pip install --upgrade pip
@@ -207,17 +207,17 @@ jobs:
 
   cross-engine:
     name: Cross-engine comparison on identical synthetic inputs
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install all native comparison engines
         run: |
           python -m pip install --upgrade pip
@@ -235,17 +235,17 @@ jobs:
 
   quant-accounting:
     name: Quant accounting and reconciliation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install native accounting engine
         run: |
           python -m pip install --upgrade pip
@@ -256,11 +256,11 @@ jobs:
 
   dependency-audit:
     name: Dependency security audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -268,7 +268,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Install project and audit tool
         run: |
           python -m pip install --upgrade pip
@@ -279,17 +279,17 @@ jobs:
 
   package-build:
     name: Package build and clean installation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
       - name: Build wheel and source distribution
         run: |
           python -m pip install --upgrade pip build
@@ -323,11 +323,11 @@ jobs:
       - quant-accounting
       - dependency-audit
       - package-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -339,7 +339,7 @@ jobs:
           import subprocess
           import sys
           assert sys.implementation.name == "cpython"
-          assert sys.version_info[:3] == (3, 13, 5), sys.version
+          assert sys.version_info[:3] == (3, 13, 18), sys.version
           tested = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           expected = os.environ["GITHUB_SHA"]
           assert tested == expected, f"checkout SHA {tested} != event SHA {expected}"
