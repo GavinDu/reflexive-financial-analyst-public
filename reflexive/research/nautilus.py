@@ -294,10 +294,10 @@ def _validate_installed_engine() -> None:
         current = version("nautilus_trader")
     except PackageNotFoundError as exc:
         raise RuntimeError("install pinned Python 3.13 extra: .[nautilus]") from exc
-    if current != "2.0.0rc9":
+    if current != "2.0.0rc10":
         raise RuntimeError(
             "NautilusTrader research adapter requires the pinned v2 PyO3 API; "
-            "install nautilus_trader==2.0.0rc9")
+            "install nautilus_trader==2.0.0rc10")
 
 
 def make_equity(ticker: str, venue_name: str = VENUE_NAME, *,
@@ -1114,7 +1114,7 @@ def run_nautilus_backtest(close: pd.DataFrame, weights: pd.DataFrame,
         native_positions_snapshot, modeled_positions, weights.columns, close.columns,
     )
     return {
-        "engine": "nautilus_trader_2.0.0rc9_offline",
+        "engine": "nautilus_trader_2.0.0rc10_offline",
         "execution_fidelity": (
             "native_bar_execution_single_execution_per_order_with_native_cash_and_fee_reconciliation"
         ),
