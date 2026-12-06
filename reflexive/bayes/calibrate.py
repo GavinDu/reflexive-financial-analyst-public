@@ -42,11 +42,15 @@ import argparse
 import copy
 import itertools
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
 from .mispricing import EVIDENCE_PARAMS, evidence_for_assumption
+
+if TYPE_CHECKING:
+    from ..core.state import MarketState
 
 # ---------------------------------------------------------------------------
 # Labeled case -> factor z-scores.
