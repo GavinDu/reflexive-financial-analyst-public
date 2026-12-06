@@ -79,7 +79,19 @@ jobs:
       - name: Enforce full repository lint
         run: ruff check .
       - name: Enforce full repository formatting
+        if: always()
         run: ruff format --check .
+      - name: Capture complete Ruff diagnostics without changing the gate
+        if: always()
+        run: ruff check . --output-format=json > ruff-report.json || true
+      - name: Upload complete Ruff diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-ruff-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ruff-report.json
+          if-no-files-found: ignore
+          retention-days: 14
 
   compile:
     name: Python compilation
