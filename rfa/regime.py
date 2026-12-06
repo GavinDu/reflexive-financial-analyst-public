@@ -42,7 +42,7 @@ def _finite_indicator(indicators: dict[str, Any], name: str) -> float:
 def classify(indicators: dict[str, Any]) -> dict[str, Any]:
     """Return an explicit unknown if any of three core readings is absent."""
     if not isinstance(indicators, dict):
-        raise ValueError("regime indicators must be a mapping")
+        raise TypeError("regime indicators must be a mapping")
     if not indicators:
         return _unknown(indicators, "missing_regime_inputs")
     if any(name not in indicators or indicators[name] is None for name in _REQUIRED):
@@ -88,7 +88,7 @@ def classify(indicators: dict[str, Any]) -> dict[str, Any]:
 
 def apply(doc: dict, indicators: dict[str, Any] | None = None) -> dict:
     if not isinstance(doc, dict):
-        raise ValueError("RFA document must be a mapping")
+        raise TypeError("RFA document must be a mapping")
     out = deepcopy(doc)
     supplied = indicators if indicators is not None else doc.get("market", {})
     out["regime"] = classify(supplied if supplied is not None else {})
