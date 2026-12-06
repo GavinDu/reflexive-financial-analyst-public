@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -42,6 +44,36 @@ def _valid_receipt() -> dict:
         "pagination": {"complete": True, "reported_total": 2, "retrieved_total": 2},
         "jobs": jobs,
     }
+
+
+def test_offline_guard_blocks_python_network_transports() -> None:
+    code = """
+import socket
+import urllib.request
+from rfa.e2e.offline import install_offline_network_guard
+
+install_offline_network_guard()
+attempts = (
+    lambda: socket.create_connection(("127.0.0.1", 9)),
+    lambda: socket.getaddrinfo("example.invalid", 443),
+    lambda: urllib.request.urlopen("https://example.invalid"),
+    lambda: socket.socket().connect_ex(("127.0.0.1", 9)),
+)
+for attempt in attempts:
+    try:
+        attempt()
+    except RuntimeError as exc:
+        assert "blocked network access" in str(exc)
+    else:
+        raise AssertionError("offline guard allowed a network operation")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_fixture_repeats_canonical_hash_and_obeys_risk_bounds() -> None:
