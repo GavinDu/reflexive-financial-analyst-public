@@ -374,7 +374,7 @@ def evaluate_regime_protocol(
         high = x_known[:, 0] > pivot
 
         # Explicitly shrink both threshold bins to the unconditional rate.
-        def bin_rate(mask):
+        def bin_rate(mask, y=y, base=base):
             return float((y[mask].sum() + 8.0 * base) / (mask.sum() + 8.0))
 
         low_rate, high_rate = bin_rate(~high), bin_rate(high)
@@ -441,9 +441,9 @@ def evaluate_regime_protocol(
             }
             if row.outcome is not None and _clock(row.label_known_at) <= evaluation:
                 actual.append(row.outcome)
-                for key in predictions:
+                for key, prediction_values in predictions.items():
                     forecasts = "hmm_p_event" if key == "HMM" else key
-                    predictions[key].append(forecast[forecasts])
+                    prediction_values.append(forecast[forecasts])
                 forecast["label_available_for_evaluation"] = True
             else:
                 missing += 1
