@@ -7,7 +7,7 @@ name = "reflexive-financial-analyst"
 version = "0.1.0"
 description = "Reflexive macro research platform: market-implied priors vs Bayesian posteriors, gated research sandbox, daily briefing."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.13,<3.14,!=3.13.11"
 dependencies = [
     "numpy>=1.26",
     "pandas>=2.0",
@@ -22,9 +22,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-nautilus = ["nautilus_trader==1.231.0"]
+nautilus = ["nautilus_trader==2.0.0rc9"]
 vectorbt = ["vectorbt==1.2.1"]
-backtest_engines = ["nautilus_trader==1.231.0", "vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc9", "vectorbt==1.2.1"]
 dev = ["pytest>=8.0", "ruff>=0.8,<1"]
 
 [project.scripts]
@@ -49,6 +49,7 @@ rfa-orders = "rfa.cli.rfa_tools:orders_main"
 rfa-execution-gate = "rfa.cli.rfa_tools:execution_gate_main"
 rfa-anomaly-scan = "reflexive.platform.jobs.anomaly_scan:main"
 rfa-calendar = "rfa.cli.rfa_tools:calendar_main"
+rfa-e2e = "rfa.e2e.runner:main"
 
 [tool.setuptools.packages.find]
 include = ["reflexive*", "data_loader*", "rfa*"]
