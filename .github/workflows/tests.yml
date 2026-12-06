@@ -162,7 +162,7 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pip check
       - name: Run documented offline E2E runner
-        run: rfa-e2e --output-dir artifacts/e2e --timeout 90
+        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Upload E2E diagnostics and archive
         if: always()
         uses: actions/upload-artifact@v4
@@ -414,7 +414,7 @@ jobs:
       - name: Execute final offline E2E and verify its archive
         env:
           RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
-        run: rfa-e2e --output-dir artifacts/e2e --timeout 90
+        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Enforce every required independent job conclusion
         if: always()
         env:
