@@ -1,7 +1,7 @@
 # Base runtime pins for CPython 3.13 (excluding 3.13.11).
 # Native engines are installed from pyproject optional extras:
 #   python -m pip install -e '.[nautilus,vectorbt]'
-# NautilusTrader 2.x is pinned to 2.0.0rc9; VectorBT is pinned to 1.2.1.
+# NautilusTrader 2.x is pinned to 2.0.0rc10; VectorBT is pinned to 1.2.1.
 numpy==2.5.4
 pandas==3.1.0
 pydantic==2.14.1
