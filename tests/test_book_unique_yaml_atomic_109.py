@@ -56,7 +56,8 @@ def test_duplicated_price_yaml_source_fails_before_book_valuation(tmp_path, sour
         capture_output=True,
         text=True,
         cwd=ROOT,
-    )
+    
+        check=False,)
     assert run.returncode != 0
     assert "duplicate portfolio YAML key" in run.stderr
     assert run.stdout == ""
@@ -83,7 +84,8 @@ def test_nested_portfolio_yaml_duplicate_field_rejected(tmp_path, source):
         capture_output=True,
         text=True,
         cwd=ROOT,
-    )
+    
+        check=False,)
     assert run.returncode != 0
     assert run.stdout == ""
 
@@ -167,7 +169,8 @@ def test_yaml_non_utf8_or_excessive_nesting_fails_before_book_emission(
         text=True,
         capture_output=True,
         cwd=ROOT,
-    )
+    
+        check=False,)
     assert run.returncode != 0
     assert run.stdout == ""
 
