@@ -51,7 +51,7 @@ def build_fixture(
         size=(periods, len(SYNTHETIC_SYMBOLS)),
     )
     close = pd.DataFrame(
-        100.0 * np.exp(np.cumsum(innovations, axis=0)),
+        np.round(100.0 * np.exp(np.cumsum(innovations, axis=0)), 2),
         index=index,
         columns=SYNTHETIC_SYMBOLS,
     )
@@ -133,8 +133,13 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
         )
     if not set(REQUIRED_FACTORS).issubset(fixture.factors.columns):
         raise ValueError("required synthetic factors are missing")
-    if (fixture.close.to_numpy(dtype=float) <= 0).any():
+    close_values = fixture.close.to_numpy(dtype=float)
+    if (close_values <= 0).any():
         raise ValueError("synthetic prices must be positive")
+    if not np.allclose(
+        close_values * 100.0, np.rint(close_values * 100.0), rtol=0.0, atol=1e-8
+    ):
+        raise ValueError("synthetic equity prices must use the USD cent grid")
     if (fixture.volume.to_numpy(dtype=float) < 0).any():
         raise ValueError("synthetic volume must be nonnegative")
     weights = fixture.weights.to_numpy(dtype=float)
