@@ -9,17 +9,19 @@ pytest.importorskip("nautilus_trader",
 
 from reflexive import backtest
 from reflexive.bayes.investigate.store import Store
-from reflexive.research.nautilus import (run_nautilus_backtest,
-                                       walk_forward_nautilus)
-from reflexive.research.registry import (Registry, finalize_promotion, record_decision,
-                                request_approval, run_promotion_protocol)
-from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 from reflexive.core import strategies
+from reflexive.core.state import build_state_from_frames, make_synthetic_bars
+from reflexive.research.nautilus import run_nautilus_backtest, walk_forward_nautilus
+from reflexive.research.registry import (
+    Registry,
+    request_approval,
+    run_promotion_protocol,
+)
 
 
 @pytest.fixture(scope="module")
 def frames():
-    return make_synthetic_bars(years=3, seed=21)
+    return make_synthetic_bars(years=3, seed=21, equity_cent_grid=True)
 
 
 @pytest.fixture(scope="module")
@@ -54,6 +56,15 @@ def test_nautilus_run_sane(frames, weights):
     assert out["native_simulator_initiation_vs_target_clock_checked"] is True
     assert out["original_broker_initiation_clock_attested"] is False
     assert out["native_per_execution_fill_sequence_attested"] is False
+    assert out["native_account_reconciled"] is True
+    assert out["native_position_scope"] == "registered_target_instruments"
+    assert set(out["native_positions_snapshot"]) == set(weights.columns)
+    assert out["native_position_unregistered_source_symbols"] == [
+        symbol for symbol in frames["close"].columns if symbol not in weights.columns
+    ]
+    assert out["liquidity_source_attested"] is False
+    assert out["native_executions"] is not None
+    assert len(out["native_executions"]) == len(out["fills"])
 
 
 def test_nautilus_deterministic(frames, weights):
@@ -68,13 +79,73 @@ def test_nautilus_deterministic(frames, weights):
     pd.testing.assert_series_equal(a, b)
 
 
-def test_nautilus_no_volume_ohlc_does_not_hide_unfunded_aggregate_fill(frames, weights):
-    # This specific synthetic no-volume stream generates a June 18 modeled
-    # gross+fee purchase of $1,000,023.73 on a $1m initial cash account.
-    # Do not silently net away the intraday overdraw or drop failed orders.
-    with pytest.raises(ValueError, match="exceeded available cash"):
-        run_nautilus_backtest(frames["close"], weights,
-                              ohlc=frames["ohlc"])
+def test_nautilus_missing_and_supplied_zero_volume_fail_closed_distinctly():
+    from reflexive.research.nautilus import NautilusOrderExecutionError
+
+    idx = pd.bdate_range("2026-11-02", periods=5, tz="UTC")
+    close = pd.DataFrame({"SPY": [100., 101., 102., 103., 105.]}, index=idx)
+    targets = pd.DataFrame({"SPY": [.25]}, index=idx[:1])
+    rejected = {}
+    for label, volume in (
+        ("missing", None),
+        ("provided_zero", pd.DataFrame({"SPY": [0] * len(idx)}, index=idx)),
+    ):
+        try:
+            run_nautilus_backtest(
+                close, targets, volume=volume,
+                starting_balance=100_000., cost_bps=5.)
+        except NautilusOrderExecutionError as exc:
+            rejected[label] = exc
+        else:
+            pytest.fail(f"{label} volume unexpectedly produced an executable order")
+
+    assert rejected["missing"].volume_mode == "missing_unknown_no_liquidity"
+    assert rejected["provided_zero"].volume_mode == "provided_all_zero"
+    for exc in rejected.values():
+        assert exc.order_report["status"].tolist() == ["REJECTED"]
+        assert exc.order_report["filled_qty"].astype(str).tolist() == ["0"]
+        assert exc.order_report["liquidity_side"].tolist() == ["NO_LIQUIDITY_SIDE"]
+        assert exc.execution_report is not None and exc.execution_report.empty
+
+
+def test_nautilus_close_only_missing_volume_requires_explicit_capacity_model():
+    idx = pd.bdate_range("2026-11-02", periods=5, tz="UTC")
+    close = pd.DataFrame({"SPY": [100., 101., 102., 103., 105.]}, index=idx)
+    targets = pd.DataFrame({"SPY": [.25]}, index=idx[:1])
+    out = run_nautilus_backtest(
+        close, targets, starting_balance=100_000., cost_bps=5.,
+        assumed_volume_per_bar=1_000_000)
+
+    assert out["volume_mode"] == "explicit_constant_model"
+    assert out["assumed_volume_per_bar"] == 1_000_000
+    assert out["ohlc_mode"] == "synthetic_close_only_flat_bar"
+    assert out["market_ohlcv_source_attested"] is False
+    assert out["liquidity_source_attested"] is False
+    assert out["source_truth_attested"] is False
+    assert out["security_settlement_mode"] == "not_simulated_no_T_plus_cycle"
+    assert out["security_settlement_attested"] is False
+    assert out["fills"]["status"].tolist() == ["FILLED"]
+    assert out["native_account_reconciled"] is True
+    assert out["native_fee_usd"].sum() == pytest.approx(12.52)
+    assert out["native_cash_snapshot"]["balance_total_usd"] == pytest.approx(74_939.48)
+    assert out["native_positions_snapshot"]["SPY"] == pytest.approx(248.)
+
+
+def test_nautilus_unfunded_target_remains_all_cash_without_order():
+    idx = pd.bdate_range("2026-11-02", periods=4, tz="UTC")
+    close = pd.DataFrame({"SPY": [100., 101., 102., 103.]}, index=idx)
+    targets = pd.DataFrame({"SPY": [1.0]}, index=idx[:1])
+    out = run_nautilus_backtest(
+        close, targets, starting_balance=50., cost_bps=5.,
+        assumed_volume_per_bar=1_000_000)
+
+    assert out["n_trades"] == 0
+    assert out["fills"].empty
+    assert isinstance(out["native_executions"], pd.DataFrame)
+    assert len(out["native_executions"]) == 0
+    assert out["equity"].eq(50.).all()
+    assert out["native_cash_snapshot"]["balance_total_usd"] == pytest.approx(50.)
+    assert out["native_positions_snapshot"]["SPY"] == pytest.approx(0.)
 
 
 def test_nautilus_divergence_is_descriptive_not_unproved_sharpe_parity(frames, weights):
@@ -142,7 +213,8 @@ def test_nautilus_sparse_signal_is_exactly_one_next_session_order():
     px = pd.DataFrame({"SPY": [100., 100., 150., 80., 130., 90., 100.]},
                       index=idx)
     signals = pd.DataFrame({"SPY": [0.5]}, index=idx[:1])
-    result = run_nautilus_backtest(px, signals, cost_bps=0.)
+    result = run_nautilus_backtest(
+        px, signals, cost_bps=0., assumed_volume_per_bar=1_000_000)
     assert result["n_trades"] == 1
     assert len(result["fills"]) == 1
     assert result["returns"].iloc[0] == pytest.approx(0.)
@@ -172,11 +244,14 @@ def test_pinned_native_walk_forward_requires_one_persistent_account():
     out = walk_forward_nautilus(
         prices, state_builder, target,
         train_days=4, test_days=3, starting_balance=100_000.,
-        cost_bps=0.,
+        cost_bps=0., assumed_volume_per_bar=1_000_000,
     )
     pd.testing.assert_index_equal(out["returns"].index, idx[4:10])
     assert out["n_folds"] == 2
     assert out["native_engine_runs"] == 1
+    assert out["native_account_reconciled"] is True
+    assert out["security_settlement_mode"] == "not_simulated_no_T_plus_cycle"
+    assert out["security_settlement_attested"] is False
     assert [fold["signal_at"] for fold in out["folds"]] == [
         str(idx[3]), str(idx[6]),
     ]
