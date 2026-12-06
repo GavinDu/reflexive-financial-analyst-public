@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from reflexive.research.backtest import backtest
 from rfa.e2e.archive import create_archive, verify_archive
 from rfa.e2e.fixtures import build_fixture, canonical_fixture_sha256, validate_fixture
 from rfa.e2e.qualification import qualify_receipt, receipt_from_github
@@ -83,6 +84,21 @@ def test_fixture_repeats_canonical_hash_and_obeys_risk_bounds() -> None:
     validate_fixture(first)
     assert (first.weights.abs().sum(axis=1) <= 1.0 + 1e-12).all()
     assert first.close.columns.tolist() == ["SYN_EQ_A", "SYN_BOND_B", "SYN_GOLD_C"]
+
+
+def test_fixture_golden_outputs_and_backtest_are_reproducible() -> None:
+    first = build_fixture()
+    second = build_fixture()
+    assert first.expected_outputs is not None
+    assert first.expected_outputs == second.expected_outputs
+    assert first.numerical_tolerances == second.numerical_tolerances
+    first_result = backtest(first.close, first.weights, cost_bps=0.0)
+    second_result = backtest(second.close, second.weights, cost_bps=0.0)
+    assert first_result["equity"].equals(second_result["equity"])
+    final_equity = float(first_result["equity"].iloc[-1])
+    assert abs(final_equity - first.expected_outputs["final_equity"]) <= (
+        first.numerical_tolerances["final_equity"]
+    )
 
 
 def test_fixture_rejects_misaligned_timestamp_and_invalid_weights() -> None:
