@@ -41,7 +41,9 @@ def test_same_eod_inputs_yield_descriptive_three_engine_comparison():
     pytest.importorskip("vectorbt")
     pytest.importorskip("nautilus_trader")
     close, target = fixture()
-    p = run_engine_comparison(close, target, cost_bps=5.0)
+    p = run_engine_comparison(
+        close, target, cost_bps=5.0, assumed_volume_per_bar=100_000
+    )
     compare = p["comparison"]
     assert compare["n_matched_sessions"] == 70
     assert set(compare["included_engines"]) == {"canonical", "vectorbt", "nautilus"}
@@ -91,8 +93,12 @@ def test_tri_engine_comparison_is_deterministic_on_exact_inputs():
     pytest.importorskip("vectorbt")
     pytest.importorskip("nautilus_trader")
     close, targets = fixture()
-    a = run_engine_comparison(close, targets, cost_bps=5.0)["comparison"]
-    b = run_engine_comparison(close, targets, cost_bps=5.0)["comparison"]
+    a = run_engine_comparison(
+        close, targets, cost_bps=5.0, assumed_volume_per_bar=100_000
+    )["comparison"]
+    b = run_engine_comparison(
+        close, targets, cost_bps=5.0, assumed_volume_per_bar=100_000
+    )["comparison"]
     assert a["comparison_pairs"] == b["comparison_pairs"]
     assert a["modeled_order_counts"] == b["modeled_order_counts"]
 
@@ -101,7 +107,9 @@ def test_unverified_result_cannot_authorize_execution_via_comparison():
     pytest.importorskip("vectorbt")
     pytest.importorskip("nautilus_trader")
     close, target = fixture()
-    out = run_engine_comparison(close, target)
+    out = run_engine_comparison(
+        close, target, assumed_volume_per_bar=100_000
+    )
     assert out["comparison"]["candidate_oos_verified"] is False
     assert out["comparison"]["promotion_authorized"] is False
     assert out["comparison"]["broker_execution_allowed"] is False
@@ -139,8 +147,11 @@ def test_pinned_local_csv_bytes_feed_actual_three_engines(tmp_path):
         expected_prices_sha256=ph,
         expected_targets_sha256=th,
         cost_bps=5.0,
+        assumed_volume_per_bar=100_000,
     )
-    direct = run_engine_comparison(close, targets, cost_bps=5.0)
+    direct = run_engine_comparison(
+        close, targets, cost_bps=5.0, assumed_volume_per_bar=100_000
+    )
     assert (
         from_csv["comparison"]["comparison_pairs"]
         == (direct["comparison"]["comparison_pairs"])
