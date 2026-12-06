@@ -283,15 +283,14 @@ def main() -> int:
     )
     args = parser.parse_args()
     check_tools(apply=args.apply)
-    if args.apply:
-        if (
-            not args.expect_main
-            or not _valid_sha(args.expect_main)
-            or not args.expect_digest
-            or not SHA256.fullmatch(args.expect_digest)
-            or type(args.expect_count) is not int
-            or args.expect_count < 1
-        ):
+    if args.apply and (
+        not args.expect_main
+        or not _valid_sha(args.expect_main)
+        or not args.expect_digest
+        or not SHA256.fullmatch(args.expect_digest)
+        or type(args.expect_count) is not int
+        or args.expect_count < 1
+    ):
             raise ReconciliationError(
                 "--apply requires valid --expect-main, --expect-digest, and --expect-count from dry-run"
             )
