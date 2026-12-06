@@ -1,22 +1,33 @@
 """MarketState container and state builders."""
 from __future__ import annotations
 
-import numpy as np
-import pandas as pd
-
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+
+from data_loader.market import (
+    align_macro_to_daily,
+    align_to_trading_calendar,
+    fetch_fred,
+    fetch_prices,
+)
 from .config import UNIVERSE
-from data_loader.market import (fetch_prices, fetch_fred, align_macro_to_daily,
-                                align_to_trading_calendar)
-from .factors import (factor_trend, factor_volatility, factor_liquidity,
-                     factor_positioning_flow, factor_fragility,
-                     factor_financial_conditions, factor_fundamentals,
-                     factor_valuation, factor_expectations)
-from .gain import estimate_reflexive_gain
 from .events import shock_decay_study
+from .factors import (
+    factor_expectations,
+    factor_financial_conditions,
+    factor_fragility,
+    factor_fundamentals,
+    factor_liquidity,
+    factor_positioning_flow,
+    factor_trend,
+    factor_valuation,
+    factor_volatility,
+)
+from .gain import estimate_reflexive_gain
+
 
 @dataclass
 class MarketState:
