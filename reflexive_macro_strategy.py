@@ -107,7 +107,8 @@ def main():
     print("Building market state...")
     if args.synthetic:
         syn = make_synthetic_bars(
-            ["SPY", "TLT", "GLD", "UUP", "HYG", "BZ=F"])
+            ["SPY", "TLT", "GLD", "UUP", "HYG", "BZ=F"],
+            years=10, seed=20261206, asof="2026-12-04")
         state = build_state_from_frames(syn["close"], syn["volume"],
                                         syn["ohlc"], syn["macro"])
         # synthetic 24/7 gold: GLD path extended to weekends
