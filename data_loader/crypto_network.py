@@ -62,7 +62,7 @@ class CryptoNetworkSignal:
     @classmethod
     def from_dict(cls, raw: dict[str, Any], index: int = 0) -> CryptoNetworkSignal:
         if not isinstance(raw, dict):
-            raise ValueError("each crypto network signal must be an object")
+            raise TypeError("each crypto network signal must be an object")
         signal_type = str(raw.get("signal_type", ""))
         if signal_type not in SIGNAL_TYPES:
             raise ValueError(f"unsupported signal_type {signal_type!r}")
@@ -100,7 +100,7 @@ def load_signals(path: str | Path) -> list[CryptoNetworkSignal]:
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     raw = payload.get("signals", []) if isinstance(payload, dict) else payload
     if not isinstance(raw, list):
-        raise ValueError("crypto network input must be a list or {signals: []}")
+        raise TypeError("crypto network input must be a list or {signals: []}")
     signals = [CryptoNetworkSignal.from_dict(item, i) for i, item in enumerate(raw)]
     ids = [s.id for s in signals]
     if len(ids) != len(set(ids)):
