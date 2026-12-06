@@ -44,7 +44,7 @@ The default fixture seed and as-of timestamp are defined in `rfa/e2e/fixtures.py
 Run the same application-level E2E command used by CI:
 
 ```bash
-rfa-e2e --output-dir artifacts/e2e --timeout 90
+bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
 ```
 
 Equivalent module invocation:
@@ -57,7 +57,7 @@ The runner creates a clean temporary workspace, checks the installed package and
 
 The cross-engine comparison supplies an explicit deterministic synthetic per-bar volume assumption to the Nautilus adapter. This is a test fill-capacity input, not observed exchange liquidity or a claim about real-world execution.
 
-The current Python-level offline guard blocks common socket, urllib, and HTTPConnection access in the child-process environment. It is a defense-in-depth test guard, not a substitute for operating-system network isolation; native extensions or uninstrumented transports require separate scrutiny.
+The runner installs the Python-level guard in both its own process and child processes. CI additionally executes `scripts/ci/run_offline_e2e.sh`, which requires IPv4 and IPv6 firewall tooling, blocks all outbound traffic for the duration of the E2E process, and removes the firewall rules before artifact upload. If the firewall prerequisites are unavailable, the wrapper fails closed rather than claiming an offline pass.
 
 ## Test and lint commands
 
