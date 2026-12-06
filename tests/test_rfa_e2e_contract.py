@@ -1,7 +1,6 @@
 """Unit tests for deterministic E2E fixtures, archives and qualification receipts."""
 from __future__ import annotations
 
-import json
 import os
 import zipfile
 from pathlib import Path
