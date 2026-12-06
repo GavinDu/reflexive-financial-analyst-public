@@ -1,4 +1,4 @@
-"""NautilusTrader 2.0.0rc9 must be a real, strictly pinned PyO3 engine.
+"""NautilusTrader 2.0.0rc10 must be a real, strictly pinned PyO3 engine.
 
 These are mandatory native tests, not importorskip or a mocked v1 adapter.
 The results are simulated EOD research only; never broker execution evidence.
@@ -30,9 +30,9 @@ def test_native_v2_pinned_package_and_python313_only() -> None:
         (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
     )
     extras = config["project"]["optional-dependencies"]
-    assert extras["nautilus"] == ["nautilus_trader==2.0.0rc9"]
-    assert "nautilus_trader==2.0.0rc9" in extras["backtest_engines"]
-    assert version("nautilus_trader") == "2.0.0rc9"
+    assert extras["nautilus"] == ["nautilus_trader==2.0.0rc10"]
+    assert "nautilus_trader==2.0.0rc10" in extras["backtest_engines"]
+    assert version("nautilus_trader") == "2.0.0rc10"
     _validate_installed_engine()
     # Imports below are the actual v2 Rust/PyO3 package-root API, not legacy v1.
     from nautilus_trader.backtest import BacktestEngine
@@ -101,7 +101,7 @@ def test_native_v2_run_has_full_final_orders_and_next_session_clock() -> None:
         prices, signal, starting_balance=100_000.0, cost_bps=5.0,
         assumed_volume_per_bar=1_000_000,
     )
-    assert out["engine"] == "nautilus_trader_2.0.0rc9_offline"
+    assert out["engine"] == "nautilus_trader_2.0.0rc10_offline"
     assert out["broker_execution_allowed"] is False
     assert out["promotion_authorized"] is False
     assert out["parity_certified"] is False
