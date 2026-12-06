@@ -187,7 +187,7 @@ def deny_research_effects():
 
 def _assert_research_only(document: dict) -> None:
     if not isinstance(document, dict):
-        raise ValueError("runtime research route returned non-document")
+        raise TypeError("runtime research route returned non-document")
     surfaces = (
         (
             document,
@@ -223,7 +223,7 @@ def _assert_research_only(document: dict) -> None:
         if entry is None:
             continue
         if not isinstance(entry, dict):
-            raise ValueError("runtime research route malformed authorization mapping")
+            raise TypeError("runtime research route malformed authorization mapping")
         if any(flag in entry and entry[flag] is not False for flag in flags):
             raise ValueError("runtime research route emitted authority fields")
 
