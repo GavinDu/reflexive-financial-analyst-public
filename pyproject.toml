@@ -55,3 +55,4 @@ include = ["reflexive*", "data_loader*", "rfa*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
