@@ -14,8 +14,8 @@ def fixture():
     index = pd.bdate_range("2026-04-01", periods=70, tz="UTC")
     close = pd.DataFrame(
         {
-            "SPY": np.linspace(100.0, 115.0, len(index)),
-            "GLD": np.linspace(120.0, 123.0, len(index)),
+            "SPY": np.round(np.linspace(100.0, 115.0, len(index)), 2),
+            "GLD": np.round(np.linspace(120.0, 123.0, len(index)), 2),
         },
         index=index,
     )
