@@ -15,8 +15,8 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
-from reflexive.research.backtest import backtest
 from rfa.e2e.archive import create_archive, verify_archive
+from rfa.e2e.offline import install_offline_network_guard
 from rfa.e2e.fixtures import (
     DEFAULT_ASOF,
     FIXTURE_SEED,
@@ -83,19 +83,17 @@ def run_e2e(
 ) -> dict[str, Any]:
     root = Path(__file__).resolve().parents[2]
     output_dir.mkdir(parents=True, exist_ok=True)
+    install_offline_network_guard()
+    from reflexive.research.backtest import backtest
+
     stages: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
         guard = workspace / "offline_guard"
         guard.mkdir()
         (guard / "sitecustomize.py").write_text(
-            "import http.client, socket, urllib.request\n"
-            "def _deny(*args, **kwargs):\n"
-            "    raise RuntimeError('RFA offline E2E blocked network access')\n"
-            "socket.socket.connect = _deny\n"
-            "socket.create_connection = _deny\n"
-            "http.client.HTTPConnection.connect = _deny\n"
-            "urllib.request.urlopen = _deny\n",
+            "from rfa.e2e.offline import install_offline_network_guard\n"
+            "install_offline_network_guard()\n",
             encoding="utf-8",
         )
         env = _offline_env(guard, root)
@@ -226,7 +224,15 @@ def run_e2e(
             (evidence / "rfa-question.stdout").write_text(
                 question.stdout, encoding="utf-8"
             )
-            (evidence / "rfa-answer.stdout").write_text(answer.stdout, encoding="utf-8")
+            (evidence / "rfa-question.stderr").write_text(
+                question.stderr, encoding="utf-8"
+            )
+            (evidence / "rfa-answer.stdout").write_text(
+                answer.stdout, encoding="utf-8"
+            )
+            (evidence / "rfa-answer.stderr").write_text(
+                answer.stderr, encoding="utf-8"
+            )
             stages.append({"id": "composed-rfa-document", "status": "passed"})
 
             gate = _run(
@@ -234,6 +240,12 @@ def run_e2e(
             )
             if gate.returncode != 0:
                 raise RuntimeError(f"rfa-gate failed: {gate.stderr[-4000:]}")
+            (evidence / "paper-only-gate.stdout").write_text(
+                gate.stdout, encoding="utf-8"
+            )
+            (evidence / "paper-only-gate.stderr").write_text(
+                gate.stderr, encoding="utf-8"
+            )
             gate_document = json.loads(gate.stdout)
             if (
                 gate_document.get("gate", {}).get("act") is not False
