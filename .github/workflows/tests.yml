@@ -173,7 +173,7 @@ jobs:
           retention-days: 30
 
   native-vectorbt:
-    name: Native VectorBT 1.2.1
+    name: Native VectorBT 1.2.2
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -240,7 +240,7 @@ jobs:
         run: |
           python - <<'PY'
           from importlib.metadata import version
-          assert version("vectorbt") == "1.2.1"
+          assert version("vectorbt") == "1.2.2"
           assert version("nautilus_trader") == "2.0.0rc10"
           PY
       - name: Run same-input cross-engine comparisons
