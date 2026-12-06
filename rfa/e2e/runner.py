@@ -199,12 +199,29 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                 "repository": os.getenv("GITHUB_REPOSITORY", "local"),
                 "branch": os.getenv("GITHUB_REF_NAME", "local"),
                 "commit_sha": os.getenv("GITHUB_SHA", "local"),
+                "workflow_id": os.getenv("GITHUB_WORKFLOW_ID"),
+                "workflow_sha": os.getenv("GITHUB_WORKFLOW_SHA"),
+                "event": os.getenv("GITHUB_EVENT_NAME"),
                 "workflow_run_id": os.getenv("GITHUB_RUN_ID"),
                 "workflow_attempt": os.getenv("GITHUB_RUN_ATTEMPT"),
                 "seed": seed,
                 "asof": asof,
                 "stages": stages,
             }
+            workflow_evidence_path = os.getenv("RFA_WORKFLOW_EVIDENCE_PATH")
+            if workflow_evidence_path:
+                workflow_evidence = json.loads(
+                    Path(workflow_evidence_path).read_text(encoding="utf-8")
+                )
+                if not isinstance(workflow_evidence, dict):
+                    raise RuntimeError("workflow evidence must be a JSON object")
+                if workflow_evidence.get("commit_sha") != execution["commit_sha"]:
+                    raise RuntimeError("workflow evidence commit differs from tested HEAD")
+                if workflow_evidence.get("run_id") != execution["workflow_run_id"]:
+                    raise RuntimeError("workflow evidence run ID differs from execution")
+                if workflow_evidence.get("run_attempt") != execution["workflow_attempt"]:
+                    raise RuntimeError("workflow evidence attempt differs from execution")
+                _write_json(evidence / "workflow-evidence.json", workflow_evidence)
             _write_json(evidence / "execution.json", execution)
             result = create_archive(
                 evidence,
