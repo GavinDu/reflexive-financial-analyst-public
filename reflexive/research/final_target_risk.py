@@ -37,7 +37,7 @@ class FinalTargetRiskPolicy(BaseModel):
 
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be a string with UTC offset")
+        raise TypeError("timestamp must be a string with UTC offset")
     timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
@@ -94,7 +94,7 @@ def assess_final_target(
     metrics: dict[str, float | int] = {}
     try:
         if not isinstance(policy, FinalTargetRiskPolicy):
-            raise ValueError("validated versioned risk policy required")
+            raise TypeError("validated versioned risk policy required")
         # Pydantic model_copy(update=...) skips validation: recheck at API edge.
         policy = FinalTargetRiskPolicy.model_validate(policy.model_dump())
     except (ValueError, ValidationError, TypeError):
