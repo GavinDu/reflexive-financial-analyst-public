@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("event ledger needs offset-aware clock strings")
+        raise TypeError("event ledger needs offset-aware clock strings")
     try:
         dt = datetime.fromisoformat(value)
     except ValueError as exc:
