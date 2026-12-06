@@ -1,0 +1,106 @@
+# RFA Offline Simulated-Data E2E Qualification Runbook
+
+## Scope and status
+
+This runbook describes the GitHub Actions qualification candidate introduced for EPIC #2. It qualifies deterministic research simulations and paper-only application paths. It does **not** establish production readiness, live-market-data correctness, broker connectivity, or executable trading capability.
+
+The authoritative CI workflow is `.github/workflows/tests.yml` (RFA Offline E2E and Qualification). GitHub Actions results for the exact tested commit are authoritative; a local pass is diagnostic only.
+
+## Supported runtime and native engines
+
+- CPython **3.13.18** on Ubuntu 24.04 in the current workflow. Python 3.12 and 3.13.11 are prohibited.
+- VectorBT **1.2.1** (`.[vectorbt]`).
+- NautilusTrader **2.0.0rc10** (`.[nautilus]`). This is a 2.x release candidate, not a stable 2.0 release.
+- The combined native-engine extra is `.[backtest_engines]`.
+
+The package metadata excludes Python 3.13.11. Recheck the exact interpreter and dependency versions in every qualification job before treating a run as valid.
+
+## Clean local installation
+
+From a clean CPython 3.13.18 environment:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+python -m pip check
+python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18)"
+```
+
+Install optional native engines only when needed:
+
+```bash
+python -m pip install -e ".[dev,vectorbt]"
+python -m pip install -e ".[dev,nautilus]"
+python -m pip install -e ".[dev,backtest_engines]"
+```
+
+## Deterministic synthetic E2E
+
+The default fixture seed and as-of timestamp are defined in `rfa/e2e/fixtures.py`. Do not substitute live market data or silently fall back to a provider.
+
+Run the same application-level E2E command used by CI:
+
+```bash
+rfa-e2e --output-dir artifacts/e2e --timeout 90
+```
+
+Equivalent module invocation:
+
+```bash
+python -m rfa.e2e.runner --output-dir artifacts/e2e --timeout 90
+```
+
+The runner creates a clean temporary workspace, checks the installed package and CLI entry points, builds canonical synthetic fixtures, executes the research backtest, exercises the composed `rfa-question -> rfa-answer` document pipeline, executes the synthetic strategy application, and validates the fail-closed paper-only gate. It records stage-level evidence and creates a SHA-256-manifested archive, then verifies that archive before returning success.
+
+The current Python-level offline guard blocks common socket, urllib, and HTTPConnection access in the child-process environment. It is a defense-in-depth test guard, not a substitute for operating-system network isolation; native extensions or uninstrumented transports require separate scrutiny.
+
+## Test and lint commands
+
+```bash
+ruff check .
+ruff format --check .
+python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
+pytest -W error -q
+```
+
+Warnings are escalated for pytest itself. Do not set a process-wide `PYTHONWARNINGS=error` during editable installation: setuptools emits an informational editable-install warning that is unrelated to application tests.
+
+## GitHub Actions matrix
+
+The workflow runs independent diagnostic jobs for:
+
+1. CPython and dependency validation.
+2. Full-repository Ruff lint and formatting.
+3. Python compilation.
+4. The complete original pytest suite with warnings as errors.
+5. Core offline synthetic application and document-pipeline E2E.
+6. Native VectorBT.
+7. Native NautilusTrader.
+8. Cross-engine comparison.
+9. Quant accounting and reconciliation.
+10. Dependency audit.
+11. Package build and clean installation.
+12. Exact-HEAD qualification and evidence archive.
+
+The final qualification job checks that the checkout SHA equals the event SHA, collects the workflow run and paginated job/step receipts, reruns the offline E2E, and uploads diagnostics and qualification artifacts. Independent diagnostics are not chained behind lint.
+
+## Evidence and retries
+
+The E2E runner writes structured stage results, canonical fixture and output files, stdout/stderr, execution identity, and the verified archive under the selected output directory. In GitHub Actions, workflow metadata includes repository, branch, tested checkout SHA, workflow identity, run ID, attempt, event, jobs, and steps.
+
+Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete run is not qualification evidence. A retry is a new workflow attempt; preserve the prior attempt and its artifacts rather than overwriting them.
+
+## Failure diagnosis
+
+- **Interpreter setup:** verify CPython 3.13.18 and Ubuntu 24.04; do not fall back to 3.13.11.
+- **Dependency installation:** inspect the complete pip output and exact wheel availability; do not infer native compatibility from import success.
+- **Ruff:** the strict full-repository gate is authoritative. Safe autofixes are proposed on the same-repository PR branch, but remaining findings must be reviewed and resolved; the autofix job is not a qualification pass.
+- **Native engines:** verify the exact installed version and execute native integration tests. Missing required engines must fail their dedicated job.
+- **E2E:** inspect `e2e-failure.json`, stage receipts, stdout/stderr, and the archive verification result.
+- **Qualification:** reject mismatched SHAs, attempts, incomplete job/step receipts, unknown conclusions, or missing artifacts.
+
+## Research-simulation safety
+
+All fixtures are fictional and deterministic. The research engine's fills, fees, slippage, clocks, and settlement assumptions are model assumptions for testing and must not be represented as live venue behavior. The paper-only gate must keep broker execution disabled. Passing this workflow is evidence of a reproducible simulated test path only; it is not a production-readiness certification.
