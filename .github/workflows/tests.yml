@@ -2,7 +2,9 @@ name: RFA Offline E2E and Qualification
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - "ci/**"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -26,6 +28,42 @@ env:
   RFA_ALLOW_NETWORK: "0"
 
 jobs:
+  ruff-autofix:
+    name: Apply reviewable Ruff fixes on feature-branch pushes
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Verify exact CPython interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+      - name: Apply Ruff safe and unsafe mechanical fixes for review
+        run: |
+          python -m pip install "ruff>=0.8,<1"
+          ruff check . --fix --unsafe-fixes || echo "Manual Ruff findings remain; strict lint job remains authoritative."
+          ruff format .
+      - name: Commit generated fixes to the same feature branch
+        run: |
+          if git diff --quiet; then
+            echo "No Ruff changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "Apply reviewable Ruff autofixes"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
   environment:
     name: Python 3.13.18 and dependency validation
     runs-on: ubuntu-24.04
