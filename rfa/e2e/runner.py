@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
+from reflexive.research.backtest import backtest
 from rfa.e2e.archive import create_archive, verify_archive
 from rfa.e2e.fixtures import (
     DEFAULT_ASOF,
@@ -21,7 +23,7 @@ from rfa.e2e.fixtures import (
     canonical_fixture_bytes,
     canonical_fixture_sha256,
 )
-from reflexive.research.backtest import backtest
+
 
 
 def _sha(data: bytes) -> str:
@@ -115,7 +117,7 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             equity = market["equity"]
             if not returns.index.equals(fixture.close.index) or not equity.index.equals(fixture.close.index):
                 raise RuntimeError("canonical backtest output timestamps do not match the fixture")
-            if not returns.map(lambda value: value == value and abs(value) != float("inf")).all():
+            if not returns.map(lambda value: math.isfinite(float(value))).all():
                 raise RuntimeError("canonical backtest returns contain nonfinite values")
             assumptions = market.get("execution_assumptions", "")
             if "not a venue fill claim" not in assumptions:
@@ -234,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
             asof=args.asof,
             timeout=args.timeout,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI boundary must report every unexpected E2E failure
         print(f"RFA E2E FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True, indent=2))
