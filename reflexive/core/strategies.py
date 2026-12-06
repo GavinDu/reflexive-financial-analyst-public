@@ -160,8 +160,7 @@ def strategy_quarterly_accelerator(state):
         w["GLD"] = state_lbl.map({"expansion": 0.0, "late_expansion": 0.25,
                                   "neutral": 0.375, "recovery": 0.25,
                                   "inversion": 0.75}).astype(float)
-    w = w.resample("QE").last().reindex(close.index, method="ffill").fillna(0)
-    w["_state"] = state_lbl
+    # Keep the gross risky exposure within the backtest contract. In an\n    # inversion, the raw defensive mix (-0.50 SPY + 0.75 TLT + 0.75 GLD)\n    # otherwise sums to 2.0 gross and is unintentionally leveraged.\n    risky = w.columns\n    gross = w[risky].abs().sum(axis=1).clip(lower=1.0)\n    w[risky] = w[risky].div(gross, axis=0)\n    w = w.resample("QE").last().reindex(close.index, method="ffill").fillna(0)\n    w["_state"] = state_lbl
     return w
 
 
