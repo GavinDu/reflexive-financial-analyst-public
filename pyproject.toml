@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,24 +9,24 @@ description = "Reflexive macro research platform: market-implied priors vs Bayes
 readme = "README.md"
 requires-python = ">=3.13,<3.14,!=3.13.11"
 dependencies = [
-    "numpy>=1.26",
-    "pandas>=2.0",
-    "pydantic>=2.0",
-    "pgmpy==0.1.26",
-    "google-generativeai==0.8.5",
-    "networkx>=3.0",
-    "scipy>=1.11",
-    "yfinance>=0.2",
-    "fredapi>=0.5",
-    "pyyaml>=6.0",
-    "openai>=1.0",
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+    "pydantic==2.14.4",
+    "pgmpy==1.1.2",
+    "google-genai==3.7.0",
+    "networkx==3.7",
+    "scipy==1.18.1",
+    "yfinance==1.8.0",
+    "fredapi==0.5.2",
+    "pyyaml==6.0.4",
+    "openai==3.65.0",
 ]
 
 [project.optional-dependencies]
 nautilus = ["nautilus_trader==2.0.0rc10"]
-vectorbt = ["vectorbt==1.2.1"]
+vectorbt = ["vectorbt==1.2.2"]
 backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.1"]
-dev = ["pytest>=8.0", "ruff>=0.8,<1"]
+dev = ["pytest==9.2.0", "pytest-cov==7.0.0", "ruff==0.17.6"]
 
 [project.scripts]
 rfa-book = "rfa.cli.rfa_tools:book_main"
