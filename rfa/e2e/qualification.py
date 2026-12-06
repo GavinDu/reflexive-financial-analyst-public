@@ -26,6 +26,8 @@ def qualify_receipt(
         failures.append("expected target SHA is malformed")
     if receipt.get("head_sha") != expected_sha:
         failures.append("workflow head SHA does not match exact target SHA")
+    if receipt.get("checkout_sha") != expected_sha:
+        failures.append("checked-out source SHA does not match exact target SHA")
     for key in ("workflow_sha",):
         if not isinstance(receipt.get(key), str) or not SHA_RE.fullmatch(receipt[key]):
             failures.append(f"{key} is missing or malformed")
@@ -128,12 +130,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--required-job", action="append", default=[])
+    parser.add_argument("--required-step", action="append", default=[], help="Required step as JOB=STEP_NAME")
     args = parser.parse_args(argv)
     receipt = json.loads(Path(args.receipt).read_text(encoding="utf-8"))
+    step_map: dict[str, list[str]] = {}
+    for item in args.required_step:
+        if "=" not in item:
+            parser.error("--required-step must be JOB=STEP_NAME")
+        job, step = item.split("=", 1)
+        step_map.setdefault(job, []).append(step)
     result = qualify_receipt(
         receipt,
         expected_sha=args.expected_sha,
         required_jobs=tuple(args.required_job),
+        required_steps={name: tuple(steps) for name, steps in step_map.items()},
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
