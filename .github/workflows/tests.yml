@@ -366,10 +366,41 @@ jobs:
           assert run["head_sha"]
           jobs = json.loads(Path("artifacts/qualification/workflow-jobs.json").read_text())
           assert isinstance(jobs.get("jobs"), list) and jobs["jobs"]
-          assert all(job.get("id") and job.get("name") and job.get("conclusion") for job in jobs["jobs"])
-          assert all(all(step.get("name") and step.get("number") is not None for step in job.get("steps", [])) for job in jobs["jobs"])
+          assert all(job.get("id") and job.get("name") for job in jobs["jobs"])
+          current = "Exact-HEAD qualification and evidence archive"
+          assert all(
+              job.get("conclusion") is not None
+              for job in jobs["jobs"] if job.get("name") != current
+          ), "a completed diagnostic job has no final conclusion"
+          assert all(
+              all(step.get("name") and step.get("number") is not None
+                  for step in job.get("steps", []))
+              for job in jobs["jobs"]
+          )
+          workflow_evidence = {
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "branch": os.environ["GITHUB_REF_NAME"],
+              "commit_sha": os.environ["GITHUB_SHA"],
+              "checkout_sha": __import__("subprocess").check_output(
+                  ["git", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "workflow_id": run["workflow_id"],
+              "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"],
+              "workflow_path": run["path"],
+              "run_id": str(run["id"]),
+              "run_attempt": str(run["run_attempt"]),
+              "event": run["event"],
+              "head_sha": run["head_sha"],
+              "jobs": jobs["jobs"],
+          }
+          assert workflow_evidence["checkout_sha"] == workflow_evidence["commit_sha"]
+          Path("artifacts/qualification/workflow-evidence.json").write_text(
+              json.dumps(workflow_evidence, sort_keys=True, indent=2) + "\\n"
+          )
           PY
       - name: Execute final offline E2E and verify its archive
+        env:
+          RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
         run: rfa-e2e --output-dir artifacts/e2e --timeout 90
       - name: Enforce every required independent job conclusion
         if: always()
