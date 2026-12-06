@@ -13,6 +13,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+pytest.importorskip("nautilus_trader", reason="native engine is installed in its dedicated CI job")
+
 from reflexive.research.nautilus import (
     _validate_installed_engine,
     bars_from_frame,
