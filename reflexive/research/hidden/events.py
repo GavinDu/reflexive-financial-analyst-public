@@ -143,7 +143,7 @@ def events_from_newsdb(
     from data_loader import EventType
 
     if not isinstance(available_asof, datetime):
-        raise ValueError("hidden news events require explicit aware as-of cutoff")
+        raise TypeError("hidden news events require explicit aware as-of cutoff")
     cutoff = pd.Timestamp(available_asof)
     if pd.isna(cutoff) or cutoff.tzinfo is None:
         raise ValueError("hidden news events require explicit aware as-of cutoff")
