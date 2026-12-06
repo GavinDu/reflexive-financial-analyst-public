@@ -13,6 +13,7 @@ portfolio-level stats. Missing prices are reported, never treated as zero.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -176,7 +177,7 @@ def load_portfolio_yaml(path: str | Path = DEFAULT_PORTFOLIO_YAML) -> dict:
 def _num(x):
     try:
         v = float(x)
-        return v if v == v else None  # NaN -> None
+        return v if math.isfinite(v) else None  # Reject NaN and infinity
     except (TypeError, ValueError):
         return None
 
