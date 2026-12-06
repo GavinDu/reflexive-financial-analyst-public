@@ -323,7 +323,8 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
                     cwd=root,
                     env=env,
                     timeout=30,
-                )
+                
+                    check=False,)
                 if run.returncode != 0:
                     raise ValueError(
                         f"runtime effect review rejected {route}/{mode}: "
