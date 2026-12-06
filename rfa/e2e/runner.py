@@ -117,8 +117,9 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                 raise RuntimeError("canonical backtest output timestamps do not match the fixture")
             if not returns.map(lambda value: value == value and abs(value) != float("inf")).all():
                 raise RuntimeError("canonical backtest returns contain nonfinite values")
-            if not (market.get("broker_execution_allowed") is False):
-                raise RuntimeError("canonical research engine did not preserve paper-only execution policy")
+            assumptions = market.get("execution_assumptions", "")
+            if "not a venue fill claim" not in assumptions:
+                raise RuntimeError("canonical research engine did not disclose its non-executable fill assumptions")
             market_output = {
                 "schema": "rfa-e2e-market-output/1",
                 "seed": seed,
@@ -163,6 +164,20 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             (evidence / "rfa-question.stdout").write_text(question.stdout, encoding="utf-8")
             (evidence / "rfa-answer.stdout").write_text(answer.stdout, encoding="utf-8")
             stages.append({"id": "composed-rfa-document", "status": "passed"})
+
+            gate = _run(["rfa-gate"], cwd=root, env=env, input_text=initial_doc, timeout=timeout)
+            if gate.returncode != 0:
+                raise RuntimeError(f"rfa-gate failed: {gate.stderr[-4000:]}")
+            gate_document = json.loads(gate.stdout)
+            if (gate_document.get("gate", {}).get("act") is not False
+                    or gate_document.get("gate", {}).get("broker_execution_allowed") is not False
+                    or gate_document.get("broker_execution_allowed") is not False):
+                raise RuntimeError("paper-only advisory gate did not fail closed")
+            (evidence / "paper-only-gate.json").write_text(
+                json.dumps(gate_document, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+                encoding="utf-8",
+            )
+            stages.append({"id": "paper-only-safety", "status": "passed"})
 
             app = _run(
                 [sys.executable, str(root / "reflexive_macro_strategy.py"), "--synthetic"],
