@@ -149,9 +149,17 @@ def run_e2e(
                     "canonical backtest returns contain nonfinite values"
                 )
             assumptions = market.get("execution_assumptions", "")
-            if "not a venue fill claim" not in assumptions:
+            required_assumptions = (
+                "idealized observed-price",
+                "venue/calendar",
+                "overnight fill availability",
+                "margin and liquidation omitted",
+            )
+            if not isinstance(assumptions, str) or not all(
+                phrase in assumptions for phrase in required_assumptions
+            ):
                 raise RuntimeError(
-                    "canonical research engine did not disclose its non-executable fill assumptions"
+                    "canonical research engine did not disclose all non-executable fill assumptions"
                 )
             market_output = {
                 "schema": "rfa-e2e-market-output/1",
