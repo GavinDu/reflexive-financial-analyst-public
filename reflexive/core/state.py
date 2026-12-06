@@ -31,14 +31,18 @@ class MarketState:
 
 # Synthetic data (offline testing / demo when network is unavailable)
 
-def make_synthetic_bars(tickers=None, years=10, seed=42, asof=None):
+def make_synthetic_bars(tickers=None, years=10, seed=42, asof=None, *, equity_cent_grid=False):
     """Generate deterministic OHLCV + macro panels for offline research.
 
     When ``asof`` is supplied, the business-day calendar is anchored to that
     date so clean-room executions produce identical timestamps. The default
     retains the historical rolling-calendar behavior for interactive demos.
+    ``equity_cent_grid`` explicitly quantizes OHLC prices to USD cents for the
+    native equity-engine fixture; it is not observed market data.
     Returns dict with 'close', 'volume', 'ohlc', and 'macro'.
     """
+    if type(equity_cent_grid) is not bool:
+        raise ValueError("equity_cent_grid must be a boolean")
     rng = np.random.default_rng(seed)
     tickers = tickers or ["SPY", "TLT", "GLD", "UUP", "HYG"]
     n = int(252 * years)
