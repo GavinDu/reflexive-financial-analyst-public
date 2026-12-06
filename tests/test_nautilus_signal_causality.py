@@ -110,7 +110,7 @@ def test_causality_is_checked_chronologically_not_in_report_row_order():
     "bad", [1.7e18, "1800000000000000000", True, pd.Timestamp("2026-09-02")]
 )
 def test_ambiguous_or_lossy_native_fill_timestamps_fail_closed(bad):
-    idx, close, targets = fixture()
+    _idx, close, targets = fixture()
     report = pd.DataFrame([{"ts_last": bad, "instrument_id": "SPY.SIM"}])
     with pytest.raises(
         (ValueError, TypeError), match="(exact UTC nanoseconds|aware UTC clock)"
@@ -135,7 +135,7 @@ def test_real_native_report_timezone_aware_timestamps_are_lossless():
 
 
 def test_nan_timestamp_or_mixed_invalid_types_rejected():
-    idx, close, targets = fixture()
+    _idx, close, targets = fixture()
     for bad in (pd.NaT, float("nan"), np.datetime64("NaT", "ns")):
         report = pd.DataFrame([{"ts_last": bad, "instrument_id": "SPY.SIM"}])
         # An invalid *type* raises TypeError; invalid but typed clocks

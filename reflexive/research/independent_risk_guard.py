@@ -14,7 +14,7 @@ from typing import Any
 def _time(value: Any) -> datetime:
     if not isinstance(value, str):
         raise ValueError("timestamp missing")
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timezone missing")
     return dt.astimezone(UTC)

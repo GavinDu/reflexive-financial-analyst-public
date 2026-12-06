@@ -37,8 +37,10 @@ def _cli(name, option, file):
         (
             "rfa-regime",
             "--file",
-            "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n"
-            "context: {first: 1, first: 2}\n",
+            (
+                "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n"
+                "context: {first: 1, first: 2}\n"
+            ),
         ),
         (
             "rfa-scenarios",

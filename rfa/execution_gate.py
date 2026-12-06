@@ -32,7 +32,7 @@ def _existing_reservations(
     positions: dict[str, dict],
 ) -> tuple[float, dict[str, float], bool]:
     """Local worst-case reservations; no claims of broker-reconciled inventory."""
-    raw = doc["open_orders"] if "open_orders" in doc else []
+    raw = doc.get("open_orders", [])
     if not isinstance(raw, list) or len(raw) > 1000:
         raise ValueError("malformed existing order inventory")
     buy_notional = 0.0

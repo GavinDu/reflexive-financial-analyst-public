@@ -23,7 +23,7 @@ def _panel(n=1800, seed=0, signal=True):
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range("2012-01-02", periods=n)
     names = np.array(["calm", "stress", "boom"])
-    lab, i = [], 0
+    lab, _i = [], 0
     while len(lab) < n:
         s = rng.choice(3, p=[0.5, 0.2, 0.3])
         lab += [s] * int(rng.integers(40, 120))
@@ -48,7 +48,7 @@ def _panel(n=1800, seed=0, signal=True):
 
 
 def test_transition_rows_sum_to_one_and_forward_probs_valid():
-    close, lab = _panel()
+    _close, lab = _panel()
     A = transition_matrix(lab)
     assert np.allclose(A.sum(axis=1), 1.0)
     p = forward_regime_probs("calm", A, 21)

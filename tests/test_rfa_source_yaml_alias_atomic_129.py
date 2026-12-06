@@ -34,8 +34,10 @@ def _cli(name, option, file):
         (
             "rfa-regime",
             "--file",
-            "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n"
-            "injected: &cycle {self: *cycle}\n",
+            (
+                "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n"
+                "injected: &cycle {self: *cycle}\n"
+            ),
         ),
         (
             "rfa-scenarios",
@@ -156,14 +158,18 @@ def test_unknown_yaml_object_constructor_is_rejected_as_data_only(
         (
             "rfa-regime",
             "--file",
-            "base: &base {trend: 0.7}\n"
-            "<<: *base\nvolatility: 0.2\ncredit_stress: 0.1\n",
+            (
+                "base: &base {trend: 0.7}\n"
+                "<<: *base\nvolatility: 0.2\ncredit_stress: 0.1\n"
+            ),
         ),
         (
             "rfa-book",
             "--portfolio",
-            "defaults: &holding {ticker: SPY, market_value: 5000}\n"
-            "securities:\n  - {<<: *holding}\n",
+            (
+                "defaults: &holding {ticker: SPY, market_value: 5000}\n"
+                "securities:\n  - {<<: *holding}\n"
+            ),
         ),
     ],
 )

@@ -84,7 +84,7 @@ def test_source_bound_facade_passes_real_parsed_frames_not_external_claim(
 
     # A claimed digest from a different "decorative" file must not authorize
     # use of the actual source bytes, even if an in-memory frame attr is forged.
-    other, other_hash = _csv(tmp_path, name="other", value=15.0)
+    _other, other_hash = _csv(tmp_path, name="other", value=15.0)
     assert other_hash != ph
     with pytest.raises(ValueError, match="differ from pinned"):
         engine_comparison.run_consumed_source_engine_comparison(

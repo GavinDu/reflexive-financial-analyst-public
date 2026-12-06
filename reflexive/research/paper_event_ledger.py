@@ -21,7 +21,7 @@ def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("event ledger needs offset-aware clock strings")
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("invalid order event clock") from exc
     if dt.tzinfo is None:

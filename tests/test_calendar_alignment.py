@@ -29,7 +29,7 @@ def test_mixed_panel_breaks_factors_without_alignment():
 
 
 def test_alignment_restores_monday_returns_and_vol():
-    d, c7 = _mixed_panel()
+    _d, c7 = _mixed_panel()
     a = align_to_trading_calendar(c7)
     assert a["SPY"].notna().all()
     assert a["SPY"].pct_change().dropna().shape[0] == len(a) - 1
@@ -43,7 +43,7 @@ def test_alignment_is_noop_on_exchange_only_panel():
 
 
 def test_build_state_handles_mixed_panel():
-    d, c7 = _mixed_panel()
+    _d, c7 = _mixed_panel()
     st = build_state_from_frames(c7, None, None, None)
     vol = st.factors["volatility"]
     assert vol[("SPY", "vol_21d")].notna().sum() > 500

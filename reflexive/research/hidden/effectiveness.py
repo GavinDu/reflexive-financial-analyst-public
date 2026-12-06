@@ -234,10 +234,12 @@ def _render_report(r: dict) -> str:
     lines = [
         "# Hidden news factors -- effectiveness proof",
         "",
-        f"Run at {r['run_at']} | {r['years']}y of data "
-        f"({r['start']}..{r['end']}), {r['n_tickers']} tickers, "
-        f"{r['n_events']} events in library, "
-        f"{r.get('n_news_events', 0)} from news DB.",
+        (
+            f"Run at {r['run_at']} | {r['years']}y of data "
+            f"({r['start']}..{r['end']}), {r['n_tickers']} tickers, "
+            f"{r['n_events']} events in library, "
+            f"{r.get('n_news_events', 0)} from news DB."
+        ),
         "",
         "## Verdict",
         "",
@@ -284,16 +286,24 @@ def _render_report(r: dict) -> str:
         "",
         "## Method notes",
         "",
-        "- Events: price-shock detection on factor-neutral returns; "
-        "news-DB events included when the news agent has written them.",
-        "- Conditioning: kernel-weighted synthetic event by latent-state "
-        "distance; conditional density = event-weighted Gaussian KDE.",
+        (
+            "- Events: price-shock detection on factor-neutral returns; "
+            "news-DB events included when the news agent has written them."
+        ),
+        (
+            "- Conditioning: kernel-weighted synthetic event by latent-state "
+            "distance; conditional density = event-weighted Gaussian KDE."
+        ),
         "- Baseline: unconditional Gaussian KDE over the same history.",
-        "- Score: log-likelihood of the realized forward return under each "
-        "density. News incremental gain = news-augmented score minus price-only "
-        "score on matched fold dates.",
-        "- Approximate intervals are diagnostic; folds/assets are not fully "
-        "independent. This report alone does not authorize production promotion.",
+        (
+            "- Score: log-likelihood of the realized forward return under each "
+            "density. News incremental gain = news-augmented score minus price-only "
+            "score on matched fold dates."
+        ),
+        (
+            "- Approximate intervals are diagnostic; folds/assets are not fully "
+            "independent. This report alone does not authorize production promotion."
+        ),
     ]
     return "\n".join(lines) + "\n"
 

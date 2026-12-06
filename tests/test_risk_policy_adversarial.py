@@ -8,35 +8,35 @@ from reflexive.research.risk_policy import RiskPolicyV1
 
 
 def _policy(**overrides):
-    values = dict(
-        policy_owner="independent-risk",
-        max_quote_age_seconds=60,
-        max_gross_leverage=1.5,
-        max_position_concentration=0.4,
-        max_scenario_cvar_loss=0.05,
-        max_order_participation=0.05,
-        max_turnover=0.2,
-        min_cash=50.0,
-    )
+    values = {
+        "policy_owner": "independent-risk",
+        "max_quote_age_seconds": 60,
+        "max_gross_leverage": 1.5,
+        "max_position_concentration": 0.4,
+        "max_scenario_cvar_loss": 0.05,
+        "max_order_participation": 0.05,
+        "max_turnover": 0.2,
+        "min_cash": 50.0,
+    }
     values.update(overrides)
     return RiskPolicyV1(**values)
 
 
 def _evidence():
-    return dict(
-        reconciled=True,
-        kill_switch_clear=True,
-        calibration_eligible=True,
-        liquidity_verified=True,
-        tail_dependence_reviewed=True,
-        quote_asof="2026-11-12T12:00:00Z",
-        gross_leverage=1.0,
-        position_concentration=0.3,
-        scenario_cvar_loss=0.04,
-        order_participation=0.01,
-        turnover=0.1,
-        cash_after_orders=100.0,
-    )
+    return {
+        "reconciled": True,
+        "kill_switch_clear": True,
+        "calibration_eligible": True,
+        "liquidity_verified": True,
+        "tail_dependence_reviewed": True,
+        "quote_asof": "2026-11-12T12:00:00Z",
+        "gross_leverage": 1.0,
+        "position_concentration": 0.3,
+        "scenario_cvar_loss": 0.04,
+        "order_participation": 0.01,
+        "turnover": 0.1,
+        "cash_after_orders": 100.0,
+    }
 
 
 @pytest.mark.parametrize(

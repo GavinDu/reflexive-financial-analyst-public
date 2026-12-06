@@ -14,21 +14,21 @@ from reflexive.research.matched_fold_evaluation import (
 
 
 def spec(**edits):
-    values = dict(
-        assets=["GLD", "VOO", "TLT", "UUP", "BTC"],
-        source_panel_sha256="a" * 64,
-        horizon_sessions=21,
-        signal_execution_lag_sessions=1,
-        registered_trials=3,
-        commission_bps=2.0,
-        spread_bps=3.0,
-        slippage_bps=3.0,
-        impact_bps=2.0,
-        bootstrap_block_folds=4,
-        bootstrap_resamples=1000,
-        bootstrap_seed=19,
-        min_oos_folds=12,
-    )
+    values = {
+        "assets": ["GLD", "VOO", "TLT", "UUP", "BTC"],
+        "source_panel_sha256": "a" * 64,
+        "horizon_sessions": 21,
+        "signal_execution_lag_sessions": 1,
+        "registered_trials": 3,
+        "commission_bps": 2.0,
+        "spread_bps": 3.0,
+        "slippage_bps": 3.0,
+        "impact_bps": 2.0,
+        "bootstrap_block_folds": 4,
+        "bootstrap_resamples": 1000,
+        "bootstrap_seed": 19,
+        "min_oos_folds": 12,
+    }
     values.update(edits)
     return MatchedFoldExperiment(**values)
 

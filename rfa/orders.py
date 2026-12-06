@@ -38,7 +38,7 @@ def _finite_number(value: object, *, integer: bool = False) -> float | int:
 
 
 def _utc(value: str) -> datetime:
-    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(str(value))
     if dt.tzinfo is None:
         raise ValueError("timestamps must include timezone")
     return dt.astimezone(UTC)
@@ -228,7 +228,7 @@ def apply(doc: dict) -> dict:
     # An explicit malformed order inventory is not the same as NO orders.
     # The independent last-hop screen already enforces this contract, but
     # the standalone planner must not emit optimistic candidate paper plans.
-    pending_inventory = doc["open_orders"] if "open_orders" in doc else []
+    pending_inventory = doc.get("open_orders", [])
     if not isinstance(pending_inventory, list) or len(pending_inventory) > 1000:
         base["reason_code"] = "malformed_existing_open_order"
         out["order_plan"] = base

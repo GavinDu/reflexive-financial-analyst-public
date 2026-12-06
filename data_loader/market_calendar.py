@@ -44,7 +44,7 @@ ALLOWED_VENUE_CALENDARS = frozenset({"XNYS", "XNAS", "ARCX", "CRYPTO_UTC"})
 
 
 def _instant(value: str) -> datetime:
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("calendar data timestamp must contain UTC offset")
     return dt.astimezone(UTC)

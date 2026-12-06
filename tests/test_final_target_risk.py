@@ -14,15 +14,15 @@ from reflexive.research.final_target_risk import (
 
 
 def policy(**overrides):
-    values = dict(
-        min_cash_weight=0.10,
-        max_single_risky_weight=0.80,
-        max_gross_leverage=1.0,
-        max_scenario_cvar_loss=0.10,
-        tail_confidence=0.95,
-        max_quote_age_seconds=60,
-        min_scenarios=20,
-    )
+    values = {
+        "min_cash_weight": 0.10,
+        "max_single_risky_weight": 0.80,
+        "max_gross_leverage": 1.0,
+        "max_scenario_cvar_loss": 0.10,
+        "tail_confidence": 0.95,
+        "max_quote_age_seconds": 60,
+        "min_scenarios": 20,
+    }
     values.update(overrides)
     return FinalTargetRiskPolicy(**values)
 

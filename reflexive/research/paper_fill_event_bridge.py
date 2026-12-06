@@ -27,7 +27,7 @@ def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("modeled bar bridge requires offset-aware event clocks")
     try:
-        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        stamp = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("invalid modeled bar bridge event clock") from exc
     if stamp.tzinfo is None:

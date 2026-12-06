@@ -38,7 +38,7 @@ class FinalTargetRiskPolicy(BaseModel):
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("timestamp must be a string with UTC offset")
-    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
     return timestamp.astimezone(UTC)
@@ -66,7 +66,7 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
     """
     ordered = sorted(losses, reverse=True)
     mass = len(ordered) * (1.0 - confidence)
-    whole = int(math.floor(mass))
+    whole = math.floor(mass)
     remaining = mass - whole
     total = math.fsum(ordered[:whole])
     if remaining:
@@ -171,7 +171,7 @@ def assess_final_target(
                     reasons.append("reported_cvar_mismatch")
             except ValueError:
                 reasons.append("reported_cvar_mismatch")
-        for name, quote in quotes.items():
+        for quote in quotes.values():
             try:
                 if not isinstance(quote, dict) or set(quote) != {
                     "price",

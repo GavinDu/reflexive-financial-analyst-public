@@ -32,14 +32,14 @@ def _orders():
 
 def _policy(orders=None, **overrides):
     orders = _orders() if orders is None else orders
-    kwargs = dict(
-        decision_asof=_time(0),
-        replay_asof=_time(180),
-        order_plan_sha256=order_plan_sha256(orders),
-        minimum_cash_usd=100.0,
-        max_modeled_fee_bps=100.0,
-        max_quote_age_seconds=900,
-    )
+    kwargs = {
+        "decision_asof": _time(0),
+        "replay_asof": _time(180),
+        "order_plan_sha256": order_plan_sha256(orders),
+        "minimum_cash_usd": 100.0,
+        "max_modeled_fee_bps": 100.0,
+        "max_quote_age_seconds": 900,
+    }
     kwargs.update(overrides)
     return PaperLedgerPolicy(**kwargs)
 

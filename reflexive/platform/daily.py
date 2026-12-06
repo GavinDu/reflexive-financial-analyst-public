@@ -403,12 +403,14 @@ def render_briefing(r: dict) -> str:
     L += [
         "",
         "## Portfolio",
-        f"Value **${s.get('total_market_value', 0):,.0f}** "
-        f"across {s.get('n_positions', 0)} positions; "
-        f"unrealized **${s.get('total_unrealized', 0):+,.0f}** "
-        f"({s.get('total_unrealized_pct', float('nan')):+.1%}). "
-        f"Largest: {s.get('largest_position')} "
-        f"({s.get('largest_weight', 0):.0%}).",
+        (
+            f"Value **${s.get('total_market_value', 0):,.0f}** "
+            f"across {s.get('n_positions', 0)} positions; "
+            f"unrealized **${s.get('total_unrealized', 0):+,.0f}** "
+            f"({s.get('total_unrealized_pct', float('nan')):+.1%}). "
+            f"Largest: {s.get('largest_position')} "
+            f"({s.get('largest_weight', 0):.0%})."
+        ),
     ]
     if s.get("missing_prices"):
         L.append(f"Missing prices: {', '.join(s['missing_prices'])}")
@@ -461,9 +463,11 @@ def render_briefing(r: dict) -> str:
         L += [
             "",
             "## Portfolio risk (holdings-mix proxy)",
-            f"VaR95 {pr['var95_daily']:.2%}/day, ES95 {pr['es95_daily']:.2%}/day; "
-            f"max drawdown {pr['max_drawdown']:.2%}; "
-            f"ann. vol {pr['volatility']:.2%}, Sharpe {pr['sharpe']:.2f}.",
+            (
+                f"VaR95 {pr['var95_daily']:.2%}/day, ES95 {pr['es95_daily']:.2%}/day; "
+                f"max drawdown {pr['max_drawdown']:.2%}; "
+                f"ann. vol {pr['volatility']:.2%}, Sharpe {pr['sharpe']:.2f}."
+            ),
         ]
 
     prop = r.get("proposal")
@@ -471,10 +475,12 @@ def render_briefing(r: dict) -> str:
         L += [
             "",
             "## Allocation proposal (research — not a trade)",
-            "CVaR optimizer on vol-scaled monthly scenarios; "
-            f"ES95 budget {prop['es_budget']:.0%}; μ = cash yield for "
-            "every asset (no return tilt — no signal has passed the "
-            "promotion gate).",
+            (
+                "CVaR optimizer on vol-scaled monthly scenarios; "
+                f"ES95 budget {prop['es_budget']:.0%}; μ = cash yield for "
+                "every asset (no return tilt — no signal has passed the "
+                "promotion gate)."
+            ),
         ]
         for a, wc, wp in zip(prop["assets"], prop["w_current"], prop["w_proposed"]):
             if abs(wp - wc) > 0.001 or wc > 0.001:

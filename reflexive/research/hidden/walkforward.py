@@ -144,7 +144,7 @@ def walk_forward_event_score(
     from .synthetic import synthetic_event
 
     assets = [c for c in close.columns if c != "^VIX"]
-    rets = close[assets].pct_change()
+    close[assets].pct_change()
     rows = []
     dates = close.index
     for i in range(252 + horizon, len(dates) - horizon, step):

@@ -45,7 +45,7 @@ def test_grid_search_keeps_defaults(labeled_state):
     """With one labeled case, the grid search should not move the params:
     ties break toward the current defaults."""
     ranked = calibrate.grid_search(labeled_state, verbose=False)
-    best_params, best_res, dist = ranked[0]
+    _best_params, best_res, dist = ranked[0]
     assert best_res["score"] >= 5, f"best score {best_res['score']} < 5"
     assert dist == pytest.approx(0.0), (
         f"grid search moved params (dist {dist}); review before accepting"
@@ -121,7 +121,7 @@ def test_shock_day_term_disabled_in_vol_evidence():
     (727 shock days) showed the opposite sign -- after >4% Brent days VIX
     tends to FALL. The detector (_shock_day_z) still fires (tested
     above), but the term must not enter vol evidence."""
-    est_calm, _, notes_calm = evidence_for_assumption(_vol_state(0.01), "vol")
+    est_calm, _, _notes_calm = evidence_for_assumption(_vol_state(0.01), "vol")
     est_shock, _, notes_shock = evidence_for_assumption(_vol_state(0.055), "vol")
     titles_shock = [t for t, _, _ in notes_shock]
     assert "energy shock day" not in titles_shock

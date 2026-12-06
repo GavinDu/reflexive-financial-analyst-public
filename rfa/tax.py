@@ -149,7 +149,7 @@ def prepare(
         "lot_ready_by_ticker": ready_by_ticker,
         "asset_rates": rates,
         "sell_blocked_tickers": blocked,
-        "inputs_to_confirm": sorted(set(str(x) for x in confirmations)),
+        "inputs_to_confirm": sorted({str(x) for x in confirmations}),
     }
     return out
 

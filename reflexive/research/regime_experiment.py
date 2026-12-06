@@ -9,6 +9,7 @@ Python 3.12; no dynamic broker imports or network/LLM access.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -25,7 +26,7 @@ def _clock(text: str) -> datetime:
     if not isinstance(text, str):
         raise ValueError("missing offset-aware experiment clock")
     try:
-        value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        value = datetime.fromisoformat(text)
     except ValueError as exc:
         raise ValueError("invalid experiment clock") from exc
     if value.tzinfo is None:
@@ -285,18 +286,17 @@ def evaluate_regime_protocol(
         raise ValueError("sessions must have consecutive unique time indices")
     evaluation = _clock(spec.evaluation_asof)
     times = [_clock(row.decision_at) for row in rows]
-    if any(a >= b for a, b in zip(times, times[1:])):
+    if any(a >= b for a, b in itertools.pairwise(times)):
         raise ValueError("market decision session clocks not strictly increasing")
     dim = len(spec.feature_names)
     if any(len(row.features) != dim for row in rows):
         raise ValueError("feature matrix does not match frozen feature ontology")
     for row in rows:
-        if row.label_known_at is not None:
-            if (
-                row.idx + spec.horizon_sessions >= len(rows)
-                or _clock(row.label_known_at) < times[row.idx + spec.horizon_sessions]
-            ):
-                raise ValueError("forward label known before horizon maturity")
+        if row.label_known_at is not None and (
+            row.idx + spec.horizon_sessions >= len(rows)
+            or _clock(row.label_known_at) < times[row.idx + spec.horizon_sessions]
+        ):
+            raise ValueError("forward label known before horizon maturity")
     if any(
         fold.test_end_idx >= len(rows) or times[fold.test_end_idx] > evaluation
         for fold in spec.folds
@@ -354,10 +354,7 @@ def evaluate_regime_protocol(
         }
         if len(training_x) != len(train):
             fold_info["reason_codes"].append("missing_training_features")
-        if (
-            len(known) < spec.min_labeled_train
-            or len(set(r.outcome for r in known)) < 2
-        ):
+        if len(known) < spec.min_labeled_train or len({r.outcome for r in known}) < 2:
             fold_info["reason_codes"].append("insufficient_matured_training_labels")
         if fold_info["reason_codes"]:
             fallback = True

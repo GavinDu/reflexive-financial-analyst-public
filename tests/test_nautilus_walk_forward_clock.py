@@ -82,7 +82,7 @@ def test_native_walk_forward_invalid_train_test_size_fails_before_engine(train, 
 
 
 def test_native_walk_forward_refuses_pre_signal_pnl_and_wrong_sessions(monkeypatch):
-    idx, prices = _fixture()
+    _idx, prices = _fixture()
 
     def stub(close, targets, **kwargs):
         nav = pd.Series([1_000.0] * len(close), index=close.index)

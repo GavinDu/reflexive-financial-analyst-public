@@ -61,15 +61,19 @@ LABELED_Z = [
         "inflation",
         "weekend gold fear (PAXG)",
         -0.5,
-        "PAXG fell 0.04-0.38% on the escalation weekend: the naive fear read "
-        "was negative even as expectations repriced hawkish.",
+        (
+            "PAXG fell 0.04-0.38% on the escalation weekend: the naive fear read "
+            "was negative even as expectations repriced hawkish."
+        ),
     ),
     (
         "inflation",
         "inflation expectation gap",
         2.5,
-        "Brent +5% intraday to $105, $110 high: a textbook oil -> inflation-"
-        "expectations impulse.",
+        (
+            "Brent +5% intraday to $105, $110 high: a textbook oil -> inflation-"
+            "expectations impulse."
+        ),
     ),
     # real_yield assumption
     (
@@ -82,9 +86,11 @@ LABELED_Z = [
         "real_yield",
         "rates-channel pressure",
         2.0,
-        "For gold to fall while tankers burned, the expectations channel "
-        "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
-        "price construction so _channel_pressure_z fires positive.",
+        (
+            "For gold to fall while tankers burned, the expectations channel "
+            "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
+            "price construction so _channel_pressure_z fires positive."
+        ),
     ),
 ]
 
@@ -293,7 +299,7 @@ def run_calibration(write=False) -> dict:
     # verify the synthetic state actually encodes what we claim
     print("labeled-state check (extracted z vs target):")
     for name, term, target, _ in LABELED_Z:
-        est, _, notes = evidence_for_assumption(state, name)
+        _est, _, notes = evidence_for_assumption(state, name)
         got = next((z for t, z, _ in notes if t == term), None)
         flag = "OK " if got is not None and abs(got - target) < 0.6 else "WARN"
         print(

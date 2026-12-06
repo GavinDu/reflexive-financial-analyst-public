@@ -158,7 +158,7 @@ def portfolio_returns(close: pd.DataFrame, holdings: pd.DataFrame) -> pd.Series:
     snap = snapshot(holdings, px)
     w = snap["positions"].set_index("ticker")["weight"]
     w = w.reindex(rets.columns).fillna(0)
-    cash_w = 1.0 - w.sum()
+    1.0 - w.sum()
     return (rets * w).sum(axis=1)  # cash earns 0 in the proxy
 
 

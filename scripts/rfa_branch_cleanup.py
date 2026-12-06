@@ -204,7 +204,7 @@ def inventory_digest(
         "main": main_sha,
         "branches": len(branches),
         "candidates": [
-            dict(name=c.name, sha=c.sha, reason=c.provenance)
+            {"name": c.name, "sha": c.sha, "reason": c.provenance}
             for c in sorted(selections, key=lambda x: x.name)
         ],
     }

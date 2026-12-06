@@ -164,7 +164,7 @@ def _validated_records(records: list[dict]) -> list[tuple]:
         # *descriptive* sample. It must never receive positive OOS eligibility.
         parsed.append((issue, available, score, outcome, regime, case_id))
     parsed.sort(key=lambda x: x[0])
-    if len(set(x[0] for x in parsed)) != len(parsed):
+    if len({x[0] for x in parsed}) != len(parsed):
         raise ValueError(
             "duplicate forecast issue timestamps: define unique forecast cohort"
         )
@@ -259,7 +259,7 @@ def chronological_calibration(
     if not np.isfinite(skill) or skill <= min_brier_skill:
         reasons.append("no_holdout_brier_skill_over_prior_base_rate")
     # Report per-regime sample size; do not label low-coverage groups validated.
-    regimes = sorted(set(x[4] for x in test))
+    regimes = sorted({x[4] for x in test})
     regime_scores = {}
     for state in regimes:
         mask = np.array([x[4] == state for x in test], dtype=bool)
@@ -456,7 +456,7 @@ def rolling_origin_calibration(
     if ci["verdict"] != "BETTER" or not np.isfinite(skill) or skill <= min_brier_skill:
         reasons.append("no_significant_paired_brier_improvement")
     regimes = {}
-    for regime in sorted(set(x[3] for x in predictions)):
+    for regime in sorted({x[3] for x in predictions}):
         mask = np.asarray([x[3] == regime for x in predictions])
         group_brier = float(np.mean((p[mask] - y[mask]) ** 2))
         group_base = float(np.mean((base[mask] - y[mask]) ** 2))

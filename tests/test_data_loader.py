@@ -17,18 +17,18 @@ from reflexive.platform.daily import render_briefing
 
 
 def _ev(**kw):
-    base = dict(
-        published_at=datetime.now(UTC) - timedelta(hours=2),
-        source="Reuters",
-        headline="Brent spikes on Hormuz disruption",
-        summary="Two tankers struck; Brent +5%.",
-        entities=["BZ=F", "SPY"],
-        event_type=EventType.ENERGY,
-        sentiment=-0.6,
-        severity=0.8,
-        reliability=0.9,
-        dedup_key="reuters|2026-10-18|brent-spikes-hormuz",
-    )
+    base = {
+        "published_at": datetime.now(UTC) - timedelta(hours=2),
+        "source": "Reuters",
+        "headline": "Brent spikes on Hormuz disruption",
+        "summary": "Two tankers struck; Brent +5%.",
+        "entities": ["BZ=F", "SPY"],
+        "event_type": EventType.ENERGY,
+        "sentiment": -0.6,
+        "severity": 0.8,
+        "reliability": 0.9,
+        "dedup_key": "reuters|2026-10-18|brent-spikes-hormuz",
+    }
     base.update(kw)
     return NewsEvent(**base)
 
@@ -199,17 +199,17 @@ from data_loader import validate_news_events
 def _raw(**kw):
     from datetime import datetime
 
-    base = dict(
-        published_at=datetime.now(UTC).isoformat(),
-        source="Reuters",
-        headline="Brent spikes on Hormuz disruption",
-        entities=["BZ=F"],
-        event_type="energy",
-        sentiment=-0.6,
-        severity=0.8,
-        reliability=0.9,
-        dedup_key="reuters|2026-10-18|brent-spikes",
-    )
+    base = {
+        "published_at": datetime.now(UTC).isoformat(),
+        "source": "Reuters",
+        "headline": "Brent spikes on Hormuz disruption",
+        "entities": ["BZ=F"],
+        "event_type": "energy",
+        "sentiment": -0.6,
+        "severity": 0.8,
+        "reliability": 0.9,
+        "dedup_key": "reuters|2026-10-18|brent-spikes",
+    }
     base.update(kw)
     return base
 

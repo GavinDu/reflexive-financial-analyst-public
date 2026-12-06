@@ -77,7 +77,7 @@ def test_fd_read_refuses_symlinked_parent_bundle_root(tmp_path):
 
 
 def test_write_refuses_symlinked_archive_member_without_overwriting_target(tmp_path):
-    folder, report, doc = _record(tmp_path)
+    folder, _report, doc = _record(tmp_path)
     outside = tmp_path / "outside"
     data = (folder / "output.json").read_bytes()
     outside.write_bytes(data)

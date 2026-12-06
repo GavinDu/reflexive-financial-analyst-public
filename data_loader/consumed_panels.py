@@ -94,7 +94,7 @@ def read_consumed_eod_csv(
                 if len(row) != len(header):
                     raise ValueError("consumed EOD CSV row length mismatch")
                 try:
-                    dt = datetime.fromisoformat(row[0].replace("Z", "+00:00"))
+                    dt = datetime.fromisoformat(row[0])
                 except ValueError as exc:
                     raise ValueError("consumed EOD CSV invalid asof timestamp") from exc
                 if dt.tzinfo is None or dt.utcoffset() is None:
