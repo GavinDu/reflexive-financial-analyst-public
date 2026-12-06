@@ -114,6 +114,7 @@ def receipt_from_github(run: dict[str, Any], pages: list[dict[str, Any]], *, wor
         "repository": run.get("repository", {}).get("full_name") if isinstance(run.get("repository"), dict) else run.get("repository"),
         "branch": run.get("head_branch"),
         "head_sha": run.get("head_sha"),
+        "checkout_sha": run.get("checkout_sha", run.get("head_sha")),
         "workflow_id": run.get("workflow_id"),
         "run_id": run.get("id"),
         "attempt": run.get("run_attempt"),
