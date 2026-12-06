@@ -25,7 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 nautilus = ["nautilus_trader==2.0.0rc10"]
 vectorbt = ["vectorbt==1.2.2"]
-backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.2"]
 dev = ["pytest==9.2.0", "pytest-cov==7.0.0", "ruff==0.17.6"]
 
 [project.scripts]
