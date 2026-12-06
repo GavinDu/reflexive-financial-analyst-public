@@ -145,7 +145,7 @@ def _validated_news_rows(q: dict) -> list[dict]:
 def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
     q = doc.get("question") or {}
     if not isinstance(q, dict):
-        raise ValueError("invalid untrusted news question shape")
+        raise TypeError("invalid untrusted news question shape")
     kind = q.get("kind")
     # News vendor timestamps and editorial reliability are UNATTESTED.
     # These rows remain *unobserved* VOI, never calibrated posterior updates.
