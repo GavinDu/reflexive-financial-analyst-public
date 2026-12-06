@@ -40,7 +40,7 @@ def _existing_reservations(
     outstanding = False
     for pending in raw:
         if not isinstance(pending, dict):
-            raise ValueError("malformed existing order")
+            raise TypeError("malformed existing order")
         symbol, side = pending.get("symbol"), pending.get("side")
         if (
             type(symbol) is not str
@@ -187,7 +187,7 @@ def apply(doc: dict) -> dict:
     for order in orders:
         try:
             if not isinstance(order, dict):
-                raise ValueError("order must be a mapping")
+                raise TypeError("order must be a mapping")
             symbol, side, order_id = (order["symbol"], order["side"], order["order_id"])
             if (
                 type(symbol) is not str
