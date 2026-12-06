@@ -46,10 +46,10 @@ def load_events() -> pd.DataFrame:
     def parse_entities(value):
         try:
             parsed = json.loads(value or "[]")
-        except Exception:
+        except (json.JSONDecodeError, TypeError):
             try:
                 parsed = ast.literal_eval(value or "[]")
-            except Exception:
+            except (ValueError, SyntaxError, TypeError):
                 parsed = []
         return list(dict.fromkeys(str(x).upper() for x in parsed if str(x).strip()))
 
