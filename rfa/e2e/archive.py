@@ -145,7 +145,7 @@ def verify_archive(
         raise ValueError("unsupported archive manifest")
     records = manifest.get("files")
     if not isinstance(records, list):
-        raise ValueError("archive manifest file list is invalid")
+        raise TypeError("archive manifest file list must be a list")
     expected = {record.get("path"): record for record in records}
     if len(expected) != len(records) or set(expected) != set(contents):
         raise ValueError("archive has missing or unexpected files")
