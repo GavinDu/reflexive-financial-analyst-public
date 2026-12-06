@@ -91,7 +91,7 @@ def _canonical_book_and_proposal(
     values: list[float] = []
     for item in book["positions"]:
         if not isinstance(item, dict):
-            raise ValueError("invalid portfolio position")
+            raise TypeError("invalid portfolio position")
         symbol = item.get("ticker")
         if (
             type(symbol) is not str
@@ -186,7 +186,7 @@ def apply(doc: dict) -> dict:
     execution = (doc.get("policy") or {}).get("execution") or {}
     try:
         if not isinstance(execution, dict):
-            raise ValueError("execution settings must be a mapping")
+            raise TypeError("execution settings must be a mapping")
         windows = execution.get("bars_per_window", (12, 39, 78))
         if (
             not isinstance(windows, (list, tuple))
@@ -238,7 +238,7 @@ def apply(doc: dict) -> dict:
     for pending in pending_inventory:
         try:
             if not isinstance(pending, dict):
-                raise ValueError("open order must be a mapping")
+                raise TypeError("open order must be a mapping")
             qty = _finite_number(pending["remaining_quantity"])
             px = _finite_number(pending["limit_price"])
             side = pending["side"]
