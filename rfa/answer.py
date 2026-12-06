@@ -1,26 +1,51 @@
 """Answer and verification stage for user-driven RFA questions."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
 
 from rfa import bayes
 
 _MAX_NEWS_EVENTS = 50
-_NEWS_ENVELOPE_FIELDS = frozenset({
-    "schema", "db", "decision_asof", "status", "events", "data_only",
-    "not_independent_confirmation", "source_family_policy",
-    "model_evidence_eligible", "tool_execution_allowed",
-    "new_risk_authorized", "broker_execution_allowed",
-})
-_NEWS_EVENT_FIELDS = frozenset({
-    "id", "source", "headline", "entities", "published_at", "fetched_at",
-    "revision_recorded_at", "local_revision_receipt_sha256",
-    "local_payload_sha256", "dedup_key", "sentiment", "severity",
-    "reliability", "data_only", "model_evidence_eligible",
-    "source_family", "independently_corroborated",
-})
+_NEWS_ENVELOPE_FIELDS = frozenset(
+    {
+        "schema",
+        "db",
+        "decision_asof",
+        "status",
+        "events",
+        "data_only",
+        "not_independent_confirmation",
+        "source_family_policy",
+        "model_evidence_eligible",
+        "tool_execution_allowed",
+        "new_risk_authorized",
+        "broker_execution_allowed",
+    }
+)
+_NEWS_EVENT_FIELDS = frozenset(
+    {
+        "id",
+        "source",
+        "headline",
+        "entities",
+        "published_at",
+        "fetched_at",
+        "revision_recorded_at",
+        "local_revision_receipt_sha256",
+        "local_payload_sha256",
+        "dedup_key",
+        "sentiment",
+        "severity",
+        "reliability",
+        "data_only",
+        "model_evidence_eligible",
+        "source_family",
+        "independently_corroborated",
+    }
+)
 
 
 def _news_number(value: object, field: str, lower: float, upper: float) -> float:
@@ -50,14 +75,18 @@ def _validated_news_rows(q: dict) -> list[dict]:
     if not isinstance(news, dict) or set(news) - _NEWS_ENVELOPE_FIELDS:
         raise ValueError("invalid untrusted news envelope fields")
     for key, expected in (
-        ("data_only", True), ("not_independent_confirmation", True),
-        ("model_evidence_eligible", False), ("tool_execution_allowed", False),
-        ("new_risk_authorized", False), ("broker_execution_allowed", False),
+        ("data_only", True),
+        ("not_independent_confirmation", True),
+        ("model_evidence_eligible", False),
+        ("tool_execution_allowed", False),
+        ("new_risk_authorized", False),
+        ("broker_execution_allowed", False),
         ("schema", "rfa/untrusted-news-context/1"),
         ("source_family_policy", "single_unverified_news_family"),
     ):
-        if (key in news and (type(news[key]) is not type(expected)
-                             or news[key] != expected)):
+        if key in news and (
+            type(news[key]) is not type(expected) or news[key] != expected
+        ):
             raise ValueError(f"invalid untrusted news {key} or forged authority")
     if "status" in news and news["status"] not in ("matched", "no_matches", "missing"):
         raise ValueError("invalid untrusted news status")
@@ -71,31 +100,41 @@ def _validated_news_rows(q: dict) -> list[dict]:
     for row in rows:
         if not isinstance(row, dict) or set(row) - _NEWS_EVENT_FIELDS:
             raise ValueError("invalid untrusted news event fields")
-        if not {"source", "headline", "sentiment", "severity",
-                "reliability"}.issubset(row):
+        if not {"source", "headline", "sentiment", "severity", "reliability"}.issubset(
+            row
+        ):
             raise ValueError("invalid untrusted news missing measured context")
         ident = _news_text(row.get("id"), "event id", limit=160)
         if ident in seen:
             raise ValueError("duplicate untrusted news event id")
         seen.add(ident)
-        for field in ("source", "headline", "published_at", "fetched_at",
-                      "revision_recorded_at", "local_revision_receipt_sha256",
-                      "local_payload_sha256", "dedup_key"):
+        for field in (
+            "source",
+            "headline",
+            "published_at",
+            "fetched_at",
+            "revision_recorded_at",
+            "local_revision_receipt_sha256",
+            "local_payload_sha256",
+            "dedup_key",
+        ):
             if field in row:
                 _news_text(row[field], field)
         if "entities" in row:
             entities = row["entities"]
-            if (not isinstance(entities, list) or len(entities) > 100):
+            if not isinstance(entities, list) or len(entities) > 100:
                 raise ValueError("invalid untrusted news entities")
             for item in entities:
                 _news_text(item, "entity", limit=160)
         for key, expected in (
-            ("data_only", True), ("model_evidence_eligible", False),
+            ("data_only", True),
+            ("model_evidence_eligible", False),
             ("source_family", "news_unverified_single_family"),
             ("independently_corroborated", False),
         ):
-            if (key in row and (type(row[key]) is not type(expected)
-                                or row[key] != expected)):
+            if key in row and (
+                type(row[key]) is not type(expected) or row[key] != expected
+            ):
                 raise ValueError(f"invalid untrusted news {key} or forged authority")
         _news_number(row.get("sentiment", 0.0), "sentiment", -1.0, 1.0)
         _news_number(row.get("severity", 0.0), "severity", 0.0, 1.0)
@@ -126,10 +165,29 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
             else:
                 result = {"H1": "unknown", "H2": "unknown", "H3": "unknown"}
         elif kind == "asset_driver_outlook":
-            result = {"H1": "support" if sentiment > 0.1 else "contradict" if sentiment < -0.1 else "unknown", "H2": "unknown", "H3": "unknown"}
+            result = {
+                "H1": "support"
+                if sentiment > 0.1
+                else "contradict"
+                if sentiment < -0.1
+                else "unknown",
+                "H2": "unknown",
+                "H3": "unknown",
+            }
         else:
             result = {"H1": "unknown", "H2": "unknown", "H3": "unknown"}
-        out.append({"id": row["id"], "family": "news_unverified_single_family", "observed": False, "likelihood_ratio": round(1.0 + abs(sentiment) * 2.0, 4), "reliability": reliability * max(severity, 0.25), "hypothesis_results": result, "source_id": row.get("source", "news"), "source_family": "news_unverified_single_family"})
+        out.append(
+            {
+                "id": row["id"],
+                "family": "news_unverified_single_family",
+                "observed": False,
+                "likelihood_ratio": round(1.0 + abs(sentiment) * 2.0, 4),
+                "reliability": reliability * max(severity, 0.25),
+                "hypothesis_results": result,
+                "source_id": row.get("source", "news"),
+                "source_family": "news_unverified_single_family",
+            }
+        )
     return out
 
 
@@ -138,9 +196,33 @@ def _scenario_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
     if q.get("kind") != "market_crash_scenario":
         return []
     return [
-        {"id": "scenario:liquidity-shock", "family": "scenario", "observed": False, "likelihood_ratio": 2.5, "reliability": 0.6, "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"}, "source_id": "scenario-assumption:liquidity-shock"},
-        {"id": "scenario:crypto-leverage", "family": "scenario", "observed": False, "likelihood_ratio": 3.0, "reliability": 0.65, "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"}, "source_id": "scenario-assumption:crypto-leverage"},
-        {"id": "scenario:gold-defense", "family": "scenario", "observed": False, "likelihood_ratio": 1.8, "reliability": 0.5, "hypothesis_results": {"H1": "support", "H2": "unknown", "H3": "support"}, "source_id": "scenario-assumption:gold-defense"},
+        {
+            "id": "scenario:liquidity-shock",
+            "family": "scenario",
+            "observed": False,
+            "likelihood_ratio": 2.5,
+            "reliability": 0.6,
+            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
+            "source_id": "scenario-assumption:liquidity-shock",
+        },
+        {
+            "id": "scenario:crypto-leverage",
+            "family": "scenario",
+            "observed": False,
+            "likelihood_ratio": 3.0,
+            "reliability": 0.65,
+            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
+            "source_id": "scenario-assumption:crypto-leverage",
+        },
+        {
+            "id": "scenario:gold-defense",
+            "family": "scenario",
+            "observed": False,
+            "likelihood_ratio": 1.8,
+            "reliability": 0.5,
+            "hypothesis_results": {"H1": "support", "H2": "unknown", "H3": "support"},
+            "source_id": "scenario-assumption:gold-defense",
+        },
     ]
 
 
@@ -151,7 +233,16 @@ def _book_findings(doc: dict[str, Any]) -> dict[str, Any]:
     for p in positions:
         ticker = str(p.get("ticker", "")).upper()
         if ticker in {"BTC", "BTC-USD", "IAU", "GLD", "SPY", "SPX"}:
-            findings.append({"ticker": ticker, "market_value": p.get("market_value"), "weight": p.get("weight"), "proxy_note": "IAU is used as the gold proxy; SPY is used as the tradable SPX proxy." if ticker in {"IAU", "GLD", "SPY", "SPX"} else "BTC-USD is the spot BTC proxy."})
+            findings.append(
+                {
+                    "ticker": ticker,
+                    "market_value": p.get("market_value"),
+                    "weight": p.get("weight"),
+                    "proxy_note": "IAU is used as the gold proxy; SPY is used as the tradable SPX proxy."
+                    if ticker in {"IAU", "GLD", "SPY", "SPX"}
+                    else "BTC-USD is the spot BTC proxy.",
+                }
+            )
     return {"positions": findings, "status": "matched" if findings else "missing"}
 
 
@@ -171,7 +262,19 @@ def _conclusion(doc: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         headline = "In a generic liquidity crash, BTC is the most vulnerable of the listed assets, SPX is exposed to de-risking, and gold may be relatively defensive but can sell off initially for liquidity."
     else:
         headline = "The question has been decomposed into competing hypotheses and requires more evidence before a strong conclusion."
-    return {"headline": headline, "bayesian_read": f"{winner}: {status}; posterior={winner_data['posterior']:.4f}; margin={b['winner_margin']:.4f}.", "confidence": "low" if b["winner_margin"] < 0.10 or status == "inconclusive" else "research_only", "caveats": ["This is not causal proof.", "Local news evidence is not a substitute for point-in-time prices and macro data.", "No live reallocation is authorized."], "next_evidence": [x for x in b.get("value_of_information", [])[:5]]}
+    return {
+        "headline": headline,
+        "bayesian_read": f"{winner}: {status}; posterior={winner_data['posterior']:.4f}; margin={b['winner_margin']:.4f}.",
+        "confidence": "low"
+        if b["winner_margin"] < 0.10 or status == "inconclusive"
+        else "research_only",
+        "caveats": [
+            "This is not causal proof.",
+            "Local news evidence is not a substitute for point-in-time prices and macro data.",
+            "No live reallocation is authorized.",
+        ],
+        "next_evidence": [x for x in b.get("value_of_information", [])[:5]],
+    }
 
 
 def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -186,5 +289,13 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
             observations.append(item)
     out["evidence"] = {"observations": observations}
     evaluated = bayes.apply(out)
-    evaluated["answer"] = {"schema": "rfa/answer/1", "case_id": (q.get("case_id") or ""), "sources": {"news": q.get("retrieved_news", {}), "book": _book_findings(evaluated)}, "conclusion": _conclusion(evaluated, evaluated)}
+    evaluated["answer"] = {
+        "schema": "rfa/answer/1",
+        "case_id": (q.get("case_id") or ""),
+        "sources": {
+            "news": q.get("retrieved_news", {}),
+            "book": _book_findings(evaluated),
+        },
+        "conclusion": _conclusion(evaluated, evaluated),
+    }
     return evaluated

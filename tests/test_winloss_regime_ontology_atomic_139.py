@@ -1,4 +1,5 @@
 """#139: future-only regime states never contaminate earlier win/loss OOS."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -6,7 +7,9 @@ import pandas as pd
 import pytest
 
 from reflexive.research.winloss import (
-    build_pools, forward_regime_probs, simulate_asset_returns,
+    build_pools,
+    forward_regime_probs,
+    simulate_asset_returns,
     transition_matrix,
 )
 
@@ -15,10 +18,8 @@ def _prices(n=140):
     idx = pd.bdate_range("2025-01-02", periods=n, tz="UTC")
     changes = np.array([0.002 if j % 3 else -0.001 for j in range(n)])
     values = 100 * np.exp(np.cumsum(changes))
-    close = pd.DataFrame({"ETF": values, "SAFE": 100 + np.arange(n)*.01},
-                         index=idx)
-    labels = pd.Series(["growth" if j % 5 else "stagnant"
-                        for j in range(n)], index=idx)
+    close = pd.DataFrame({"ETF": values, "SAFE": 100 + np.arange(n) * 0.01}, index=idx)
+    labels = pd.Series(["growth" if j % 5 else "stagnant" for j in range(n)], index=idx)
     return close, labels
 
 
@@ -53,8 +54,7 @@ def test_future_only_crisis_label_and_prices_do_not_change_earlier_forecast():
     # A forecasting path must derive its transition state space from the
     # source snapshot actually available at asof, not global future labels.
     past_transition = transition_matrix(past_labels, truncated.states)
-    future_transition = transition_matrix(
-        poisoned.loc[:asof], historical.states)
+    future_transition = transition_matrix(poisoned.loc[:asof], historical.states)
     pd.testing.assert_frame_equal(past_transition, future_transition)
     current = str(past_labels.iloc[-1])
     p_past = forward_regime_probs(current, past_transition, horizon=21)
@@ -80,8 +80,7 @@ def test_newly_observed_state_with_no_matured_outcomes_uses_unconditional():
     draws = simulate_asset_returns(pools, p, n_sim=200, seed=71)
     assert draws.shape == (200, 2)
     assert np.isfinite(draws).all()
-    assert all(np.any(np.all(pools.unconditional == x, axis=1))
-               for x in draws)
+    assert all(np.any(np.all(pools.unconditional == x, axis=1)) for x in draws)
 
 
 def test_future_only_states_cannot_satisfy_missing_asof_labels():

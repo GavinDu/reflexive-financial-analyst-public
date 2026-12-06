@@ -22,14 +22,25 @@ This module only PROPOSES. It does not trade, and it is not wired into the
 daily loop: a proposal section there is gated work (counterfactual table,
 human APPROVE via the registry, ledger records forecast + weights).
 """
+
 from __future__ import annotations
 
 import numpy as np
 from scipy.optimize import linprog
 
 
-def cvar_allocate(R, mu, w_prev, cost, es_budget, w_max, alpha=0.95,
-                  turnover_cap=None, sell_cost=None, sell_allowed=None):
+def cvar_allocate(
+    R,
+    mu,
+    w_prev,
+    cost,
+    es_budget,
+    w_max,
+    alpha=0.95,
+    turnover_cap=None,
+    sell_cost=None,
+    sell_allowed=None,
+):
     """Solve the CVaR-budgeted allocation LP. Returns a dict with the
     proposed weights, turnover, realized CVaR and net expected return,
     or None if the LP is infeasible/fails."""
@@ -38,19 +49,26 @@ def cvar_allocate(R, mu, w_prev, cost, es_budget, w_max, alpha=0.95,
     # Every pre-existing constraint row is explicitly zero-padded for them.
     nv = 3 * N + 1 + S
     sell_cost = np.zeros(N) if sell_cost is None else np.asarray(sell_cost, dtype=float)
-    sell_allowed = (np.ones(N, dtype=bool) if sell_allowed is None
-                    else np.asarray(sell_allowed, dtype=bool))
-    c = np.concatenate([-np.asarray(mu), np.asarray(cost), [0.0],
-                        np.zeros(S), sell_cost])
+    sell_allowed = (
+        np.ones(N, dtype=bool)
+        if sell_allowed is None
+        else np.asarray(sell_allowed, dtype=bool)
+    )
+    c = np.concatenate(
+        [-np.asarray(mu), np.asarray(cost), [0.0], np.zeros(S), sell_cost]
+    )
     A, b = [], []
     # u_s + R_s.w + zeta >= 0
-    A.append(np.hstack([-R, np.zeros((S, N)), -np.ones((S, 1)),
-                        -np.eye(S), np.zeros((S, N))]))
+    A.append(
+        np.hstack(
+            [-R, np.zeros((S, N)), -np.ones((S, 1)), -np.eye(S), np.zeros((S, N))]
+        )
+    )
     b.append(np.zeros(S))
     # CVaR budget
     row = np.zeros(nv)
     row[2 * N] = 1.0
-    row[2 * N + 1:2 * N + 1 + S] = 1.0 / ((1 - alpha) * S)
+    row[2 * N + 1 : 2 * N + 1 + S] = 1.0 / ((1 - alpha) * S)
     A.append(row[None, :])
     b.append([es_budget])
     # |w - w_prev| <= t
@@ -61,32 +79,47 @@ def cvar_allocate(R, mu, w_prev, cost, es_budget, w_max, alpha=0.95,
     b.append(-np.asarray(w_prev))
     if turnover_cap is not None:
         row = np.zeros(nv)
-        row[N:2 * N] = 1.0
+        row[N : 2 * N] = 1.0
         A.append(row[None, :])
         b.append([turnover_cap])
     # sell_i >= w_prev_i - w_i, or w_i - sell_i <= w_prev_i
     sell_rows = np.zeros((N, nv))
     sell_rows[:, :N] = I
-    sell_rows[:, 2 * N + 1 + S:] = -I
+    sell_rows[:, 2 * N + 1 + S :] = -I
     A.append(sell_rows)
     b.append(np.asarray(w_prev))
     Aeq = np.zeros((1, nv))
     Aeq[0, :N] = 1.0
     sell_bounds = [(0, None) if allowed else (0, 0) for allowed in sell_allowed]
-    bounds = ([(0, m) for m in w_max] + [(0, None)] * N + [(None, None)]
-              + [(0, None)] * S + sell_bounds)
-    r = linprog(c, A_ub=np.vstack(A),
-                b_ub=np.concatenate([np.atleast_1d(x) for x in b]),
-                A_eq=Aeq, b_eq=[1.0], bounds=bounds, method="highs")
+    bounds = (
+        [(0, m) for m in w_max]
+        + [(0, None)] * N
+        + [(None, None)]
+        + [(0, None)] * S
+        + sell_bounds
+    )
+    r = linprog(
+        c,
+        A_ub=np.vstack(A),
+        b_ub=np.concatenate([np.atleast_1d(x) for x in b]),
+        A_eq=Aeq,
+        b_eq=[1.0],
+        bounds=bounds,
+        method="highs",
+    )
     if not r.success:
         return None
     w = r.x[:N]
-    return {"w": w,
-            "turnover": float(np.abs(w - w_prev).sum()),
-            "cvar": float(r.x[2 * N]
-                          + r.x[2 * N + 1:2 * N + 1 + S].sum() / ((1 - alpha) * S)),
-            "expected_return": float(mu @ w),
-            "trading_cost": float(cost @ np.abs(w - w_prev)),
-            "tax_cost": float(sell_cost @ r.x[2 * N + 1 + S:]),
-            "net_exp_ret": float(mu @ w - cost @ np.abs(w - w_prev)
-                                  - sell_cost @ r.x[2 * N + 1 + S:])}
+    return {
+        "w": w,
+        "turnover": float(np.abs(w - w_prev).sum()),
+        "cvar": float(
+            r.x[2 * N] + r.x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S)
+        ),
+        "expected_return": float(mu @ w),
+        "trading_cost": float(cost @ np.abs(w - w_prev)),
+        "tax_cost": float(sell_cost @ r.x[2 * N + 1 + S :]),
+        "net_exp_ret": float(
+            mu @ w - cost @ np.abs(w - w_prev) - sell_cost @ r.x[2 * N + 1 + S :]
+        ),
+    }

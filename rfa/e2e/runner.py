@@ -1,4 +1,5 @@
 """Clean-room, offline synthetic application E2E runner."""
+
 from __future__ import annotations
 
 import argparse
@@ -25,7 +26,6 @@ from rfa.e2e.fixtures import (
 )
 
 
-
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -37,7 +37,14 @@ def _write_json(path: Path, value: Any) -> None:
     )
 
 
-def _run(command: list[str], *, cwd: Path, env: dict[str, str], input_text: str | None = None, timeout: int = 90) -> subprocess.CompletedProcess[str]:
+def _run(
+    command: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    input_text: str | None = None,
+    timeout: int = 90,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=cwd,
@@ -67,7 +74,13 @@ def _offline_env(guard: Path, root: Path) -> dict[str, str]:
     return env
 
 
-def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_ASOF, timeout: int = 90) -> dict[str, Any]:
+def run_e2e(
+    *,
+    output_dir: Path,
+    seed: int = FIXTURE_SEED,
+    asof: str = DEFAULT_ASOF,
+    timeout: int = 90,
+) -> dict[str, Any]:
     root = Path(__file__).resolve().parents[2]
     output_dir.mkdir(parents=True, exist_ok=True)
     stages: list[dict[str, Any]] = []
@@ -92,11 +105,21 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             try:
                 installed_version = version("reflexive-financial-analyst")
             except PackageNotFoundError as exc:
-                raise RuntimeError("RFA package is not installed; run pip install -e '.[dev]'") from exc
+                raise RuntimeError(
+                    "RFA package is not installed; run pip install -e '.[dev]'"
+                ) from exc
             for command in ("rfa-question", "rfa-answer", "rfa-gate"):
                 if shutil.which(command, path=env.get("PATH")) is None:
-                    raise RuntimeError(f"required installed console entry point is missing: {command}")
-            stages.append({"id": "package-admission", "status": "passed", "version": installed_version})
+                    raise RuntimeError(
+                        f"required installed console entry point is missing: {command}"
+                    )
+            stages.append(
+                {
+                    "id": "package-admission",
+                    "status": "passed",
+                    "version": installed_version,
+                }
+            )
 
             fixture = build_fixture(seed=seed, asof=asof)
             fixture_bytes = canonical_fixture_bytes(fixture)
@@ -115,13 +138,21 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             market = backtest(fixture.close, fixture.weights, cost_bps=0.0)
             returns = market["returns"]
             equity = market["equity"]
-            if not returns.index.equals(fixture.close.index) or not equity.index.equals(fixture.close.index):
-                raise RuntimeError("canonical backtest output timestamps do not match the fixture")
+            if not returns.index.equals(fixture.close.index) or not equity.index.equals(
+                fixture.close.index
+            ):
+                raise RuntimeError(
+                    "canonical backtest output timestamps do not match the fixture"
+                )
             if not returns.map(lambda value: math.isfinite(float(value))).all():
-                raise RuntimeError("canonical backtest returns contain nonfinite values")
+                raise RuntimeError(
+                    "canonical backtest returns contain nonfinite values"
+                )
             assumptions = market.get("execution_assumptions", "")
             if "not a venue fill claim" not in assumptions:
-                raise RuntimeError("canonical research engine did not disclose its non-executable fill assumptions")
+                raise RuntimeError(
+                    "canonical research engine did not disclose its non-executable fill assumptions"
+                )
             market_output = {
                 "schema": "rfa-e2e-market-output/1",
                 "seed": seed,
@@ -132,7 +163,15 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                 "paper_only": True,
             }
             _write_json(evidence / "market-output.json", market_output)
-            stages.append({"id": "portfolio-backtest", "status": "passed", "output_sha256": _sha((evidence / "market-output.json").read_bytes())})
+            stages.append(
+                {
+                    "id": "portfolio-backtest",
+                    "status": "passed",
+                    "output_sha256": _sha(
+                        (evidence / "market-output.json").read_bytes()
+                    ),
+                }
+            )
 
             initial_doc = json.dumps(
                 {
@@ -145,7 +184,12 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                 separators=(",", ":"),
             )
             question = _run(
-                ["rfa-question", "--question", "Explain the synthetic fixture's portfolio risk.", "--no-retrieve"],
+                [
+                    "rfa-question",
+                    "--question",
+                    "Explain the synthetic fixture's portfolio risk.",
+                    "--no-retrieve",
+                ],
                 cwd=root,
                 env=env,
                 input_text=initial_doc,
@@ -153,36 +197,56 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             )
             if question.returncode != 0:
                 raise RuntimeError(f"rfa-question failed: {question.stderr[-4000:]}")
-            answer = _run(["rfa-answer"], cwd=root, env=env, input_text=question.stdout, timeout=timeout)
+            answer = _run(
+                ["rfa-answer"],
+                cwd=root,
+                env=env,
+                input_text=question.stdout,
+                timeout=timeout,
+            )
             if answer.returncode != 0:
                 raise RuntimeError(f"rfa-answer failed: {answer.stderr[-4000:]}")
             document = json.loads(answer.stdout)
             if document.get("schema") != "rfa/1":
-                raise RuntimeError("composed RFA document pipeline returned an invalid schema")
+                raise RuntimeError(
+                    "composed RFA document pipeline returned an invalid schema"
+                )
             (evidence / "rfa-document.json").write_text(
                 json.dumps(document, sort_keys=True, indent=2, allow_nan=False) + "\n",
                 encoding="utf-8",
             )
-            (evidence / "rfa-question.stdout").write_text(question.stdout, encoding="utf-8")
+            (evidence / "rfa-question.stdout").write_text(
+                question.stdout, encoding="utf-8"
+            )
             (evidence / "rfa-answer.stdout").write_text(answer.stdout, encoding="utf-8")
             stages.append({"id": "composed-rfa-document", "status": "passed"})
 
-            gate = _run(["rfa-gate"], cwd=root, env=env, input_text=initial_doc, timeout=timeout)
+            gate = _run(
+                ["rfa-gate"], cwd=root, env=env, input_text=initial_doc, timeout=timeout
+            )
             if gate.returncode != 0:
                 raise RuntimeError(f"rfa-gate failed: {gate.stderr[-4000:]}")
             gate_document = json.loads(gate.stdout)
-            if (gate_document.get("gate", {}).get("act") is not False
-                    or gate_document.get("gate", {}).get("broker_execution_allowed") is not False
-                    or gate_document.get("broker_execution_allowed") is not False):
+            if (
+                gate_document.get("gate", {}).get("act") is not False
+                or gate_document.get("gate", {}).get("broker_execution_allowed")
+                is not False
+                or gate_document.get("broker_execution_allowed") is not False
+            ):
                 raise RuntimeError("paper-only advisory gate did not fail closed")
             (evidence / "paper-only-gate.json").write_text(
-                json.dumps(gate_document, sort_keys=True, indent=2, allow_nan=False) + "\n",
+                json.dumps(gate_document, sort_keys=True, indent=2, allow_nan=False)
+                + "\n",
                 encoding="utf-8",
             )
             stages.append({"id": "paper-only-safety", "status": "passed"})
 
             app = _run(
-                [sys.executable, str(root / "reflexive_macro_strategy.py"), "--synthetic"],
+                [
+                    sys.executable,
+                    str(root / "reflexive_macro_strategy.py"),
+                    "--synthetic",
+                ],
                 cwd=root,
                 env=env,
                 timeout=timeout,
@@ -190,10 +254,23 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             (evidence / "synthetic-app.stdout").write_text(app.stdout, encoding="utf-8")
             (evidence / "synthetic-app.stderr").write_text(app.stderr, encoding="utf-8")
             if app.returncode != 0:
-                raise RuntimeError(f"synthetic application failed: {app.stderr[-6000:]}")
-            if "S5 yearly risk budget" not in app.stdout or "Done. Next:" not in app.stdout:
-                raise RuntimeError("synthetic application did not complete all five strategy stages")
-            stages.append({"id": "synthetic-application", "status": "passed", "stdout_sha256": _sha(app.stdout.encode("utf-8"))})
+                raise RuntimeError(
+                    f"synthetic application failed: {app.stderr[-6000:]}"
+                )
+            if (
+                "S5 yearly risk budget" not in app.stdout
+                or "Done. Next:" not in app.stdout
+            ):
+                raise RuntimeError(
+                    "synthetic application did not complete all five strategy stages"
+                )
+            stages.append(
+                {
+                    "id": "synthetic-application",
+                    "status": "passed",
+                    "stdout_sha256": _sha(app.stdout.encode("utf-8")),
+                }
+            )
 
             execution = {
                 "repository": os.getenv("GITHUB_REPOSITORY", "local"),
@@ -216,11 +293,20 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                 if not isinstance(workflow_evidence, dict):
                     raise RuntimeError("workflow evidence must be a JSON object")
                 if workflow_evidence.get("commit_sha") != execution["commit_sha"]:
-                    raise RuntimeError("workflow evidence commit differs from tested HEAD")
+                    raise RuntimeError(
+                        "workflow evidence commit differs from tested HEAD"
+                    )
                 if workflow_evidence.get("run_id") != execution["workflow_run_id"]:
-                    raise RuntimeError("workflow evidence run ID differs from execution")
-                if workflow_evidence.get("run_attempt") != execution["workflow_attempt"]:
-                    raise RuntimeError("workflow evidence attempt differs from execution")
+                    raise RuntimeError(
+                        "workflow evidence run ID differs from execution"
+                    )
+                if (
+                    workflow_evidence.get("run_attempt")
+                    != execution["workflow_attempt"]
+                ):
+                    raise RuntimeError(
+                        "workflow evidence attempt differs from execution"
+                    )
                 _write_json(evidence / "workflow-evidence.json", workflow_evidence)
             _write_json(evidence / "execution.json", execution)
             result = create_archive(
@@ -231,11 +317,20 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
             verified = verify_archive(result["archive_path"])
             if not verified["verified"]:
                 raise RuntimeError("evidence archive verification did not complete")
-            result.update({"verified": True, "stages": stages, "fixture_sha256": canonical_fixture_sha256(fixture)})
+            result.update(
+                {
+                    "verified": True,
+                    "stages": stages,
+                    "fixture_sha256": canonical_fixture_sha256(fixture),
+                }
+            )
             _write_json(output_dir / "e2e-result.json", result)
             return result
         except Exception as exc:
-            _write_json(output_dir / "e2e-failure.json", {"stages": stages, "error": f"{type(exc).__name__}: {exc}"})
+            _write_json(
+                output_dir / "e2e-failure.json",
+                {"stages": stages, "error": f"{type(exc).__name__}: {exc}"},
+            )
             raise
 
 

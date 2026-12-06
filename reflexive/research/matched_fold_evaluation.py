@@ -4,6 +4,7 @@ No source-vintage authentication, broker-fill reconciliation, alpha promotion,
 or trading authorization is provided. Forecast/return observations must
 already be aligned and independently reconstructed outside this module.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -24,16 +25,18 @@ MAX_SIMPLE_FOLD_GROSS_RETURN = 1_000_000.0
 
 
 def _hash(value: object) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"),
-                         allow_nan=False).encode()
+    payload = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
     return hashlib.sha256(payload).hexdigest()
 
 
 class FoldEngineScore(BaseModel):
     """A single model's registered gross return and two-sided turnover."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
-                              allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
     gross_return: float = Field(ge=-1.0, le=MAX_SIMPLE_FOLD_GROSS_RETURN)
     turnover: float = Field(ge=0.0, le=10.0)
 
@@ -63,8 +66,9 @@ class MatchedFold(BaseModel):
 class MatchedFoldExperiment(BaseModel):
     """Frozen methodological contract; no independently verified observations."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
-                              allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
     schema_version: Literal["rfa/matched-fold-experiment/1"] = (
         "rfa/matched-fold-experiment/1"
     )
@@ -79,18 +83,20 @@ class MatchedFoldExperiment(BaseModel):
     impact_bps: float = Field(ge=0.0, le=1000.0)
     bootstrap_block_folds: int = Field(ge=1, le=100)
     bootstrap_resamples: int = Field(ge=1000, le=100000)
-    bootstrap_seed: int = Field(ge=0, le=2**32-1)
+    bootstrap_seed: int = Field(ge=0, le=2**32 - 1)
     min_oos_folds: int = Field(ge=12, le=10000)
 
     @model_validator(mode="after")
     def validate_spec(self):
         if len(set(self.assets)) != len(self.assets) or any(
-                not x.strip() for x in self.assets):
+            not x.strip() for x in self.assets
+        ):
             raise ValueError("assets must be nonempty unique names")
         if not re.fullmatch(r"[a-f0-9]{64}", self.source_panel_sha256):
             raise ValueError("invalid source panel SHA-256")
-        if (self.commission_bps + self.spread_bps +
-                self.slippage_bps + self.impact_bps) > 1000.0:
+        if (
+            self.commission_bps + self.spread_bps + self.slippage_bps + self.impact_bps
+        ) > 1000.0:
             raise ValueError("unrealistically unconstrained total cost rate")
         return self
 
@@ -105,8 +111,9 @@ def _quantile(sorted_values: list[float], probability: float) -> float:
     return sorted_values[low] * (1 - frac) + sorted_values[high] * frac
 
 
-def _paired_ci(diffs: list[float], *, block: int, n_boot: int,
-               significance: float, seed: int) -> dict:
+def _paired_ci(
+    diffs: list[float], *, block: int, n_boot: int, significance: float, seed: int
+) -> dict:
     """Fixed-seed moving circular block bootstrap of paired fold differences."""
     rng = random.Random(seed)
     n = len(diffs)
@@ -115,8 +122,7 @@ def _paired_ci(diffs: list[float], *, block: int, n_boot: int,
         sample = []
         while len(sample) < n:
             start = rng.randrange(n)
-            sample.extend(diffs[(start + step) % n]
-                          for step in range(block))
+            sample.extend(diffs[(start + step) % n] for step in range(block))
         means.append(math.fsum(sample[:n]) / n)
     means.sort()
     return {
@@ -178,15 +184,20 @@ def evaluate_matched_folds(
     # Python bootstrap loop on an unbounded user-defined work request.
     if len(folds) * spec.bootstrap_resamples > MAX_BOOTSTRAP_FOLD_DRAWS:
         raise ValueError("modeled OOS bootstrap exceeds deterministic work budget")
-    frozen = [MatchedFold.model_validate(x.model_dump()) if isinstance(x, MatchedFold)
-              else MatchedFold.model_validate(x) for x in folds]
+    frozen = [
+        MatchedFold.model_validate(x.model_dump())
+        if isinstance(x, MatchedFold)
+        else MatchedFold.model_validate(x)
+        for x in folds
+    ]
     required = {"candidate", "B0", "B1", "B2"}
     prior_test_end = -1
     prior_ids: set[str] = set()
     gross = {key: [] for key in sorted(required)}
     net = {key: [] for key in sorted(required)}
-    fee_bps = (spec.commission_bps + spec.spread_bps +
-               spec.slippage_bps + spec.impact_bps)
+    fee_bps = (
+        spec.commission_bps + spec.spread_bps + spec.slippage_bps + spec.impact_bps
+    )
     for fold in frozen:
         if fold.fold_id in prior_ids:
             raise ValueError("duplicate fold identifier")
@@ -198,13 +209,14 @@ def evaluate_matched_folds(
         # train_end_idx is the final INCLUDED training decision, therefore
         # maturity must be strictly earlier than the OOS test start.
         if fold.train_end_idx + spec.horizon_sessions >= fold.test_start_idx:
-            raise ValueError(
-                "immature forward training label overlaps OOS test start")
-        if (fold.test_start_idx <= prior_test_end
-                or fold.test_end_idx - fold.test_start_idx + 1 != 21
-                or fold.first_action_idx < fold.test_start_idx
-                or fold.first_action_idx <
-                fold.train_end_idx + spec.signal_execution_lag_sessions):
+            raise ValueError("immature forward training label overlaps OOS test start")
+        if (
+            fold.test_start_idx <= prior_test_end
+            or fold.test_end_idx - fold.test_start_idx + 1 != 21
+            or fold.first_action_idx < fold.test_start_idx
+            or fold.first_action_idx
+            < fold.train_end_idx + spec.signal_execution_lag_sessions
+        ):
             raise ValueError("overlap, wrong horizon or signal/execution leakage")
         prior_test_end = fold.test_end_idx
         if set(fold.model_scores) != required:
@@ -212,13 +224,11 @@ def evaluate_matched_folds(
         for key in sorted(required):
             sample = fold.model_scores[key]
             gross[key].append(sample.gross_return)
-            net[key].append(_net_return(sample.gross_return, sample.turnover,
-                                        fee_bps))
+            net[key].append(_net_return(sample.gross_return, sample.turnover, fee_bps))
     n = len(frozen)
     # Model identity, chosen baseline and score source are all explicit and
     # stable, but the source's claimed SHA is NOT an upstream attestation.
-    baseline = max(("B0", "B1", "B2"),
-                   key=lambda key: (mean(net[key]), key))
+    baseline = max(("B0", "B1", "B2"), key=lambda key: (mean(net[key]), key))
     audit = {
         "spec": spec.model_dump(mode="json"),
         "folds": [f.model_dump(mode="json") for f in frozen],
@@ -260,9 +270,12 @@ def evaluate_matched_folds(
         for index, key in enumerate(("B0", "B1", "B2")):
             differences = [a - b for a, b in zip(net["candidate"], net[key])]
             report["paired_vs_baselines"][key] = _paired_ci(
-                differences, block=spec.bootstrap_block_folds,
-                n_boot=spec.bootstrap_resamples, significance=alpha,
-                seed=spec.bootstrap_seed + index)
+                differences,
+                block=spec.bootstrap_block_folds,
+                n_boot=spec.bootstrap_resamples,
+                significance=alpha,
+                seed=spec.bootstrap_seed + index,
+            )
         results = report["paired_vs_baselines"]
         if all(v["ci_lower"] > 0 for v in results.values()):
             report["modeled_paired_verdict"] = "POSITIVE_MODELED_PAIRED_LIFT"

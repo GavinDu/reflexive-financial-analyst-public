@@ -1,4 +1,5 @@
 """#165: all originally declared OOS dates must survive paired news scoring."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -25,12 +26,15 @@ def test_complete_paired_positive_is_modeled_only_and_deterministic():
     pd.testing.assert_frame_equal(base, expected_base)
     pd.testing.assert_frame_equal(news, expected_news)
     assert result["n_folds"] == 6
-    assert result["mean_ll_gain"] == .1
+    assert result["mean_ll_gain"] == 0.1
     assert result["verdict"] == "EFFECTIVE"
     assert result["ci_assumption"] == "uncorrected_gaussian_iid_research_diagnostic"
-    for key in ("original_market_pit_attested",
-                "fold_scores_independently_attested",
-                "broker_execution_allowed", "promotion_authorized"):
+    for key in (
+        "original_market_pit_attested",
+        "fold_scores_independently_attested",
+        "broker_execution_allowed",
+        "promotion_authorized",
+    ):
         assert result[key] is False
 
 
@@ -67,10 +71,19 @@ def test_duplicate_oos_date_cannot_cartesian_multiply_evidence(side):
         _summarize_incremental(base, news)
 
 
-@pytest.mark.parametrize("kind", [
-    "nan", "infinity", "string", "bool", "unsorted",
-    "na_date", "string_date", "naive_aware_mismatch",
-])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "nan",
+        "infinity",
+        "string",
+        "bool",
+        "unsorted",
+        "na_date",
+        "string_date",
+        "naive_aware_mismatch",
+    ],
+)
 def test_invalid_fold_clock_or_log_score_refused(kind):
     base, news = _pairs()
     if kind == "nan":

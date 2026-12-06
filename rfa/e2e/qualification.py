@@ -1,4 +1,5 @@
 """Exact-HEAD GitHub Actions qualification receipt validation."""
+
 from __future__ import annotations
 
 import argparse
@@ -9,7 +10,16 @@ from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 SUCCESS = {"success"}
-KNOWN_CONCLUSIONS = {"success", "failure", "cancelled", "skipped", "neutral", "timed_out", "action_required", "stale"}
+KNOWN_CONCLUSIONS = {
+    "success",
+    "failure",
+    "cancelled",
+    "skipped",
+    "neutral",
+    "timed_out",
+    "action_required",
+    "stale",
+}
 
 
 def qualify_receipt(
@@ -34,7 +44,10 @@ def qualify_receipt(
     for key in ("workflow_id", "run_id", "attempt"):
         if type(receipt.get(key)) is not int or receipt[key] <= 0:
             failures.append(f"{key} is missing or invalid")
-    if not isinstance(receipt.get("repository"), str) or "/" not in receipt["repository"]:
+    if (
+        not isinstance(receipt.get("repository"), str)
+        or "/" not in receipt["repository"]
+    ):
         failures.append("repository identity is missing")
     if not isinstance(receipt.get("branch"), str) or not receipt["branch"]:
         failures.append("branch identity is missing")
@@ -67,14 +80,18 @@ def qualify_receipt(
             continue
         job = matches[0]
         if job.get("status") != "completed" or job.get("conclusion") not in SUCCESS:
-            failures.append(f"required job did not succeed: {name} ({job.get('conclusion')})")
+            failures.append(
+                f"required job did not succeed: {name} ({job.get('conclusion')})"
+            )
         steps = job.get("steps")
         if not isinstance(steps, list):
             failures.append(f"required job has no step inventory: {name}")
             continue
         step_ids = [step.get("number") for step in steps if isinstance(step, dict)]
         if len(step_ids) != len(steps) or len(step_ids) != len(set(step_ids)):
-            failures.append(f"step inventory contains malformed or duplicate IDs: {name}")
+            failures.append(
+                f"step inventory contains malformed or duplicate IDs: {name}"
+            )
         by_step = {step.get("name"): step for step in steps if isinstance(step, dict)}
         for step_name in required_steps.get(name, ()):
             step = by_step.get(step_name)
@@ -96,7 +113,9 @@ def qualify_receipt(
     }
 
 
-def receipt_from_github(run: dict[str, Any], pages: list[dict[str, Any]], *, workflow_sha: str) -> dict[str, Any]:
+def receipt_from_github(
+    run: dict[str, Any], pages: list[dict[str, Any]], *, workflow_sha: str
+) -> dict[str, Any]:
     """Flatten gh-api paginated job responses and attest pagination completeness."""
     if not isinstance(pages, list) or not pages:
         raise ValueError("GitHub job pages are missing")
@@ -111,7 +130,9 @@ def receipt_from_github(run: dict[str, Any], pages: list[dict[str, Any]], *, wor
     total = next(iter(totals)) if len(totals) == 1 else -1
     complete = total >= 0 and total == len(jobs)
     return {
-        "repository": run.get("repository", {}).get("full_name") if isinstance(run.get("repository"), dict) else run.get("repository"),
+        "repository": run.get("repository", {}).get("full_name")
+        if isinstance(run.get("repository"), dict)
+        else run.get("repository"),
         "branch": run.get("head_branch"),
         "head_sha": run.get("head_sha"),
         "checkout_sha": run.get("checkout_sha", run.get("head_sha")),
@@ -120,7 +141,11 @@ def receipt_from_github(run: dict[str, Any], pages: list[dict[str, Any]], *, wor
         "attempt": run.get("run_attempt"),
         "event": run.get("event"),
         "workflow_sha": workflow_sha,
-        "pagination": {"complete": complete, "reported_total": total, "retrieved_total": len(jobs)},
+        "pagination": {
+            "complete": complete,
+            "reported_total": total,
+            "retrieved_total": len(jobs),
+        },
         "jobs": jobs,
     }
 
@@ -131,7 +156,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--required-job", action="append", default=[])
-    parser.add_argument("--required-step", action="append", default=[], help="Required step as JOB=STEP_NAME")
+    parser.add_argument(
+        "--required-step",
+        action="append",
+        default=[],
+        help="Required step as JOB=STEP_NAME",
+    )
     args = parser.parse_args(argv)
     receipt = json.loads(Path(args.receipt).read_text(encoding="utf-8"))
     step_map: dict[str, list[str]] = {}
@@ -148,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    output.write_text(
+        json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
     print(json.dumps(result, sort_keys=True))
     return 0 if result["qualified"] else 1
 

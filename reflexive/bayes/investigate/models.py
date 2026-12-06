@@ -4,24 +4,24 @@ Everything crossing a boundary (CLI input, proposer output, stored rows) is
 validated here. LLM/proposer output is treated as untrusted input and must
 parse through these models before it touches the store.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class NodeType(str, Enum):
-    ISSUE = "issue"            # the alert / problem under investigation
+    ISSUE = "issue"  # the alert / problem under investigation
     OBSERVATION = "observation"  # something actually observed
-    HYPOTHESIS = "hypothesis"    # a proposed explanation
-    EVIDENCE = "evidence"        # a source backing or challenging a claim
+    HYPOTHESIS = "hypothesis"  # a proposed explanation
+    EVIDENCE = "evidence"  # a source backing or challenging a claim
 
 
 class RelType(str, Enum):
@@ -51,7 +51,7 @@ class Node(BaseModel):
     type: NodeType
     label: str
     description: str = ""
-    occurred_at: Optional[datetime] = None
+    occurred_at: datetime | None = None
     # Set ONLY by an explicit human review of THIS node. Never cascades.
     approved: bool = False
 
@@ -93,7 +93,7 @@ class Review(BaseModel):
 
 
 class AuditEvent(BaseModel):
-    id: Optional[int] = None
+    id: int | None = None
     case_id: str
     ts: datetime = Field(default_factory=utcnow)
     actor: str
@@ -103,6 +103,7 @@ class AuditEvent(BaseModel):
 
 class ProposedLink(BaseModel):
     """Structured output contract for LLM/proposer adapters (untrusted)."""
+
     source_id: str
     target_id: str
     rel_type: RelType

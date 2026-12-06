@@ -1,4 +1,5 @@
 """#182: source inventory consumes pinned bounded regular files only."""
+
 from __future__ import annotations
 
 import os
@@ -8,7 +9,9 @@ import pytest
 
 from rfa import source_files
 from rfa.entrypoint_inventory import (
-    MAX_ROUTE_SOURCE_BYTES, _source_receipt, audit_published_routes,
+    MAX_ROUTE_SOURCE_BYTES,
+    _source_receipt,
+    audit_published_routes,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,9 +64,13 @@ def test_sparse_oversized_module_fails_before_read_or_ast(tmp_path, monkeypatch)
     with path.open("wb") as handle:
         handle.truncate(MAX_ROUTE_SOURCE_BYTES + 1)
     with monkeypatch.context() as p:
-        p.setattr(source_files.os, "read",
-                  lambda *a, **k: (_ for _ in ()).throw(
-                      AssertionError("oversize source must fail before read")))
+        p.setattr(
+            source_files.os,
+            "read",
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("oversize source must fail before read")
+            ),
+        )
         with pytest.raises(ValueError, match="bounded byte limit"):
             _source_receipt(tmp_path, "probe.demo:main")
 

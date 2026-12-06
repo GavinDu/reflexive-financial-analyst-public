@@ -20,6 +20,7 @@ the daily loop appends, a scorer (CLI or cron) grades matured predictions.
 This module measures. It does not tune anything: fitting parameters against
 ledger outcomes is calibrate.py's job, behind the usual gates.
 """
+
 from __future__ import annotations
 
 import os
@@ -85,8 +86,7 @@ class PredictionLedger:
         self.conn.executescript(_SCHEMA)
         self.conn.commit()
 
-    def record(self, date: str, report: pd.DataFrame,
-               regime: str | None = None) -> int:
+    def record(self, date: str, report: pd.DataFrame, regime: str | None = None) -> int:
         """Append one day's mispricing report. Idempotent per (date,
         assumption): re-recording the same day replaces nothing and adds
         nothing. Returns the number of new rows."""
@@ -99,19 +99,25 @@ class PredictionLedger:
                    (date, assumption, implied, posterior, edge_z,
                     repricing_p, bet_score, regime)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (str(date), str(r["assumption"]), float(r["implied"]),
-                 float(r["posterior"]), float(r["edge_z"]),
-                 float(r["repricing_p"]),
-                 float(r["bet_score"]) if pd.notna(r.get("bet_score"))
-                 else None,
-                 regime))
+                (
+                    str(date),
+                    str(r["assumption"]),
+                    float(r["implied"]),
+                    float(r["posterior"]),
+                    float(r["edge_z"]),
+                    float(r["repricing_p"]),
+                    float(r["bet_score"]) if pd.notna(r.get("bet_score")) else None,
+                    regime,
+                ),
+            )
             n += cur.rowcount
         self.conn.commit()
         return n
 
     def predictions(self) -> pd.DataFrame:
-        return pd.read_sql("SELECT * FROM predictions ORDER BY date, "
-                           "assumption", self.conn)
+        return pd.read_sql(
+            "SELECT * FROM predictions ORDER BY date, assumption", self.conn
+        )
 
     def unscored(self, horizon: int) -> pd.DataFrame:
         return pd.read_sql(
@@ -119,20 +125,38 @@ class PredictionLedger:
                LEFT JOIN outcomes o
                  ON o.prediction_id = p.id AND o.horizon = ?
                WHERE o.prediction_id IS NULL
-               ORDER BY p.date""", self.conn, params=(horizon,))
+               ORDER BY p.date""",
+            self.conn,
+            params=(horizon,),
+        )
 
-    def record_outcome(self, prediction_id: int, horizon: int,
-                       target_date: str, realized: float,
-                       direction_hit: bool | None, convergence: float | None,
-                       repricing_event: bool, brier: float) -> None:
+    def record_outcome(
+        self,
+        prediction_id: int,
+        horizon: int,
+        target_date: str,
+        realized: float,
+        direction_hit: bool | None,
+        convergence: float | None,
+        repricing_event: bool,
+        brier: float,
+    ) -> None:
         self.conn.execute(
             """INSERT OR REPLACE INTO outcomes
                (prediction_id, horizon, target_date, realized,
                 direction_hit, convergence, repricing_event, brier)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (prediction_id, horizon, target_date, realized,
-             None if direction_hit is None else int(direction_hit),
-             convergence, int(repricing_event), brier))
+            (
+                prediction_id,
+                horizon,
+                target_date,
+                realized,
+                None if direction_hit is None else int(direction_hit),
+                convergence,
+                int(repricing_event),
+                brier,
+            ),
+        )
         self.conn.commit()
 
     def outcomes(self) -> pd.DataFrame:
@@ -140,16 +164,24 @@ class PredictionLedger:
             """SELECT o.*, p.date AS pred_date, p.assumption,
                       p.implied, p.posterior, p.repricing_p
                FROM outcomes o JOIN predictions p ON p.id = o.prediction_id
-               ORDER BY p.date""", self.conn)
+               ORDER BY p.date""",
+            self.conn,
+        )
 
-    def record_portfolio_forecast(self, date: str, weights: dict,
-                                  samples, regime: str | None = None,
-                                  horizon: int = 21) -> None:
+    def record_portfolio_forecast(
+        self,
+        date: str,
+        weights: dict,
+        samples,
+        regime: str | None = None,
+        horizon: int = 21,
+    ) -> None:
         """Store one day's portfolio return forecast (quantiles only --
         samples are reproducible from the recorded weights + regime).
 
         Idempotent per (date, horizon)."""
         import json
+
         s = np.asarray(samples, float)
         q = np.quantile(s, [0.05, 0.25, 0.5, 0.75, 0.95])
         tail = s[s <= q[0]]
@@ -159,44 +191,54 @@ class PredictionLedger:
                (date, horizon, regime, weights, q05, q25, q50, q75, q95,
                 mean, es95)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (str(date), int(horizon), regime, json.dumps(weights),
-             *(float(x) for x in q), float(s.mean()), es95))
+            (
+                str(date),
+                int(horizon),
+                regime,
+                json.dumps(weights),
+                *(float(x) for x in q),
+                float(s.mean()),
+                es95,
+            ),
+        )
         self.conn.commit()
 
     def portfolio_forecasts(self) -> pd.DataFrame:
-        return pd.read_sql("SELECT * FROM portfolio_forecasts "
-                           "ORDER BY date", self.conn)
+        return pd.read_sql("SELECT * FROM portfolio_forecasts ORDER BY date", self.conn)
 
 
-def _implied_at(close: pd.DataFrame, macro: pd.DataFrame,
-                upto: pd.Timestamp) -> dict:
+def _implied_at(close: pd.DataFrame, macro: pd.DataFrame, upto: pd.Timestamp) -> dict:
     """Implied prior as of `upto`, using the engine's own formulas."""
     from .mispricing import extract_implied_prior
+
     shim = SimpleNamespace(
         close=close.loc[:upto],
-        macro=macro.loc[:upto] if macro is not None else pd.DataFrame())
+        macro=macro.loc[:upto] if macro is not None else pd.DataFrame(),
+    )
     return {k: a.implied for k, a in extract_implied_prior(shim).items()}
 
 
-def score_predictions(ledger: PredictionLedger, close: pd.DataFrame,
-                      macro: pd.DataFrame | None = None,
-                      horizons: tuple[int, ...] = DEFAULT_HORIZONS) -> int:
+def score_predictions(
+    ledger: PredictionLedger,
+    close: pd.DataFrame,
+    macro: pd.DataFrame | None = None,
+    horizons: tuple[int, ...] = DEFAULT_HORIZONS,
+) -> int:
     """Grade every matured prediction. Returns outcomes written.
 
     A prediction dated D is scored at horizon h against the implied read on
     the h-th trading day after the last trading day on/before D. Predictions
     whose horizon has not elapsed yet are left unscored.
     """
-    from data_loader.market import (align_macro_to_daily,
-                                    align_to_trading_calendar)
+    from data_loader.market import align_macro_to_daily, align_to_trading_calendar
+
     # horizons are TRADING days: drop 24/7-asset weekend rows first
     close = align_to_trading_calendar(close)
     if macro is not None and not macro.empty:
         # scoring grades against REALIZED prints (what the series actually
         # showed for that date); point-in-time lags govern live features
         # (state building), not outcome measurement
-        macro = align_macro_to_daily(macro, close.index,
-                                     point_in_time=False)
+        macro = align_macro_to_daily(macro, close.index, point_in_time=False)
     else:
         macro = pd.DataFrame(index=close.index)
     index = close.index
@@ -220,14 +262,22 @@ def score_predictions(ledger: PredictionLedger, close: pd.DataFrame,
                 direction_hit, convergence = None, None
                 event = False
             else:
-                direction_hit = bool(np.sign(moved) == np.sign(gap)
-                                     and abs(moved) > 1e-9)
+                direction_hit = bool(
+                    np.sign(moved) == np.sign(gap) and abs(moved) > 1e-9
+                )
                 convergence = float(moved / gap)
                 event = bool(convergence >= REPRICING_THRESHOLD)
             brier = float((float(p["repricing_p"]) - float(event)) ** 2)
             ledger.record_outcome(
-                int(p["id"]), h, target.strftime("%Y-%m-%d"), realized,
-                direction_hit, convergence, event, brier)
+                int(p["id"]),
+                h,
+                target.strftime("%Y-%m-%d"),
+                realized,
+                direction_hit,
+                convergence,
+                event,
+                brier,
+            )
             written += 1
     return written
 
@@ -250,11 +300,16 @@ def calibration_report(ledger: PredictionLedger) -> dict:
     """Aggregate scored outcomes: is the engine calibrated, and does it
     beat just predicting the base rate?"""
     out = ledger.outcomes()
-    report: dict = {"n_predictions": int(len(ledger.predictions())),
-                    "n_scored": int(len(out)), "by_group": {}}
+    report: dict = {
+        "n_predictions": len(ledger.predictions()),
+        "n_scored": len(out),
+        "by_group": {},
+    }
     if out.empty:
-        report["note"] = ("no matured outcomes yet; the ledger needs "
-                          "predictions older than the shortest horizon")
+        report["note"] = (
+            "no matured outcomes yet; the ledger needs "
+            "predictions older than the shortest horizon"
+        )
         return report
     groups = [("ALL", out)]
     for (assumption, horizon), g in out.groupby(["assumption", "horizon"]):
@@ -267,37 +322,48 @@ def calibration_report(ledger: PredictionLedger) -> dict:
         brier_clim = float(((base_rate - g["repricing_event"]) ** 2).mean())
         hits = g["direction_hit"].dropna()
         report["by_group"][name] = {
-            "n": int(len(g)),
+            "n": len(g),
             "n_raw": int(n_raw),
-            "direction_hit_rate": (float(hits.mean()) if len(hits)
-                                   else None),
-            "mean_convergence": (float(g["convergence"].mean())
-                                 if g["convergence"].notna().any() else None),
+            "direction_hit_rate": (float(hits.mean()) if len(hits) else None),
+            "mean_convergence": (
+                float(g["convergence"].mean())
+                if g["convergence"].notna().any()
+                else None
+            ),
             "event_rate": base_rate,
             "mean_brier": brier,
             "climatology_brier": brier_clim,
-            "brier_skill": (float(1 - brier / brier_clim)
-                            if brier_clim > 0 else None),
+            "brier_skill": (float(1 - brier / brier_clim) if brier_clim > 0 else None),
         }
     # reliability of repricing_p: bucket predictions, compare mean p to the
     # observed event rate in each bucket (non-overlapping rows only)
-    out_eff = pd.concat([_non_overlapping(g) for _, g in
-                         out.groupby(["assumption", "horizon"])]) \
-        if not out.empty else out
+    out_eff = (
+        pd.concat(
+            [_non_overlapping(g) for _, g in out.groupby(["assumption", "horizon"])]
+        )
+        if not out.empty
+        else out
+    )
     bins = pd.cut(out_eff["repricing_p"], bins=[-0.01, 0.25, 0.4, 0.55, 0.7, 1.0])
     rel = out_eff.groupby(bins, observed=True).agg(
         n=("repricing_event", "size"),
         mean_p=("repricing_p", "mean"),
-        event_rate=("repricing_event", "mean"))
+        event_rate=("repricing_event", "mean"),
+    )
     report["reliability"] = {
-        str(k): {"n": int(v["n"]), "mean_p": float(v["mean_p"]),
-                 "event_rate": float(v["event_rate"])}
-        for k, v in rel.iterrows()}
+        str(k): {
+            "n": int(v["n"]),
+            "mean_p": float(v["mean_p"]),
+            "event_rate": float(v["event_rate"]),
+        }
+        for k, v in rel.iterrows()
+    }
     return report
 
 
-def score_portfolio_forecasts(ledger: PredictionLedger,
-                              close: pd.DataFrame) -> pd.DataFrame:
+def score_portfolio_forecasts(
+    ledger: PredictionLedger, close: pd.DataFrame
+) -> pd.DataFrame:
     """Grade matured portfolio forecasts against realized returns.
 
     Returns one row per matured forecast: realized weighted return
@@ -307,6 +373,7 @@ def score_portfolio_forecasts(ledger: PredictionLedger,
     and the 5% VaR breach flag.
     """
     import json
+
     fc = ledger.portfolio_forecasts()
     if fc.empty:
         return fc
@@ -329,65 +396,81 @@ def score_portfolio_forecasts(ledger: PredictionLedger,
             if pd.notna(p0) and pd.notna(p1) and p0 > 0:
                 realized += wt * (p1 / p0 - 1.0)
         qs = np.array([f["q05"], f["q25"], f["q50"], f["q75"], f["q95"]])
-        pit = float(np.interp(realized, qs, taus,
-                              left=0.025, right=0.975))
-        pinball = np.where(realized >= qs, taus * (realized - qs),
-                           (1 - taus) * (qs - realized))
-        rows.append({"date": f["date"], "horizon": int(f["horizon"]),
-                     "regime": f["regime"], "realized": realized,
-                     "pit": pit, "crps_approx": float(2 * pinball.mean()),
-                     "var_breach": bool(realized < f["q05"])})
+        pit = float(np.interp(realized, qs, taus, left=0.025, right=0.975))
+        pinball = np.where(
+            realized >= qs, taus * (realized - qs), (1 - taus) * (qs - realized)
+        )
+        rows.append(
+            {
+                "date": f["date"],
+                "horizon": int(f["horizon"]),
+                "regime": f["regime"],
+                "realized": realized,
+                "pit": pit,
+                "crps_approx": float(2 * pinball.mean()),
+                "var_breach": bool(realized < f["q05"]),
+            }
+        )
     return pd.DataFrame(rows)
 
 
-def portfolio_calibration(ledger: PredictionLedger,
-                          close: pd.DataFrame) -> dict:
+def portfolio_calibration(ledger: PredictionLedger, close: pd.DataFrame) -> dict:
     """Summary of scored portfolio forecasts: 5% VaR breach rate (target
     ~0.05), PIT uniformity (mean ~0.5), mean approximate CRPS."""
     sc = score_portfolio_forecasts(ledger, close)
     if sc.empty:
-        return {"n": 0,
-                "note": "no matured portfolio forecasts yet"}
-    return {"n": int(len(sc)),
-            "var_breach_rate": float(sc["var_breach"].mean()),
-            "pit_mean": float(sc["pit"].mean()),
-            "mean_crps_approx": float(sc["crps_approx"].mean())}
+        return {"n": 0, "note": "no matured portfolio forecasts yet"}
+    return {
+        "n": len(sc),
+        "var_breach_rate": float(sc["var_breach"].mean()),
+        "pit_mean": float(sc["pit"].mean()),
+        "mean_crps_approx": float(sc["crps_approx"].mean()),
+    }
 
 
 def print_report(report: dict) -> None:
-    print(f"predictions recorded: {report['n_predictions']}, "
-          f"outcomes scored: {report['n_scored']}")
+    print(
+        f"predictions recorded: {report['n_predictions']}, "
+        f"outcomes scored: {report['n_scored']}"
+    )
     if "note" in report:
         print(report["note"])
         return
     for name, g in report["by_group"].items():
-        conv = (f"{g['mean_convergence']:+.2f}"
-                if g["mean_convergence"] is not None else "n/a")
-        skill = (f"{g['brier_skill']:+.2f}"
-                 if g["brier_skill"] is not None else "n/a")
-        print(f"  {name:18s} n={g['n']:4d} hit={g['direction_hit_rate']} "
-              f"conv={conv} brier={g['mean_brier']:.3f} "
-              f"(climatology {g['climatology_brier']:.3f}, skill {skill})")
+        conv = (
+            f"{g['mean_convergence']:+.2f}"
+            if g["mean_convergence"] is not None
+            else "n/a"
+        )
+        skill = f"{g['brier_skill']:+.2f}" if g["brier_skill"] is not None else "n/a"
+        print(
+            f"  {name:18s} n={g['n']:4d} hit={g['direction_hit_rate']} "
+            f"conv={conv} brier={g['mean_brier']:.3f} "
+            f"(climatology {g['climatology_brier']:.3f}, skill {skill})"
+        )
     print("reliability (repricing_p bucket -> observed event rate):")
     for bucket, v in report["reliability"].items():
-        print(f"  {bucket}: n={v['n']}, mean p={v['mean_p']:.2f}, "
-              f"observed={v['event_rate']:.2f}")
+        print(
+            f"  {bucket}: n={v['n']}, mean p={v['mean_p']:.2f}, "
+            f"observed={v['event_rate']:.2f}"
+        )
 
 
 def main(argv=None) -> None:
     import argparse
+
     ap = argparse.ArgumentParser(prog="reflexive.bayes.ledger")
     ap.add_argument("cmd", choices=["report", "score"])
     ap.add_argument("--db", default=None)
     args = ap.parse_args(argv)
     ledger = PredictionLedger(args.db)
     if args.cmd == "score":
-        from data_loader.market import (fetch_fred,
-                                        fetch_prices_sequential)
-        from .mispricing import extract_implied_prior  # noqa: F401 (warm)
+        from data_loader.market import fetch_fred, fetch_prices_sequential
+
         from ..core.config import UNIVERSE
-        frames = fetch_prices_sequential(sorted(set(UNIVERSE)),
-                                          period="5y")
+        from .mispricing import extract_implied_prior  # noqa: F401 (warm)
+
+        frames = fetch_prices_sequential(sorted(set(UNIVERSE)), period="5y")
         macro = fetch_fred()
         n = score_predictions(ledger, frames["close"], macro)
         print(f"scored {n} new outcomes")

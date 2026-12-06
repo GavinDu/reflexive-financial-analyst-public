@@ -1,23 +1,30 @@
 """Tests for the Bayesian mispricing layer and its fusion with cases."""
-import numpy as np
-import pandas as pd
 
-from reflexive.bayes.mispricing import (bayesian_update, extract_implied_prior,
-                             mispricing_report, repricing_probability)
-from reflexive.bayes.cases import (approved_edges, approve_edge_case,
-                             open_cases_for_report, open_mispricing_case)
+from data_loader.market import make_synthetic_paxg
+from reflexive.bayes.cases import (
+    approve_edge_case,
+    approved_edges,
+    open_cases_for_report,
+)
 from reflexive.bayes.investigate import graph as graph_mod
 from reflexive.bayes.investigate.rules import errors, validate_case
 from reflexive.bayes.investigate.store import Store
-from reflexive.core.state import build_state_from_frames, make_synthetic_bars
-from data_loader.market import make_synthetic_paxg
-from reflexive.core.state import attach_offhours
+from reflexive.bayes.mispricing import (
+    bayesian_update,
+    extract_implied_prior,
+    mispricing_report,
+    repricing_probability,
+)
+from reflexive.core.state import (
+    attach_offhours,
+    build_state_from_frames,
+    make_synthetic_bars,
+)
 
 
 def _state():
     syn = make_synthetic_bars(["SPY", "TLT", "GLD", "UUP", "HYG", "BZ=F"])
-    st = build_state_from_frames(syn["close"], syn["volume"], syn["ohlc"],
-                                 syn["macro"])
+    st = build_state_from_frames(syn["close"], syn["volume"], syn["ohlc"], syn["macro"])
     return attach_offhours(st, make_synthetic_paxg(syn["close"]["GLD"]))
 
 
@@ -35,8 +42,15 @@ def test_mispricing_report_runs():
     st = _state()
     rep = mispricing_report(st)
     assert not rep.empty
-    for col in ("assumption", "implied", "posterior", "edge_z",
-                "repricing_p", "bet_score", "evidence_notes"):
+    for col in (
+        "assumption",
+        "implied",
+        "posterior",
+        "edge_z",
+        "repricing_p",
+        "bet_score",
+        "evidence_notes",
+    ):
         assert col in rep.columns
     assert rep["edge_z"].notna().all()
     assert ((rep["repricing_p"] >= 0) & (rep["repricing_p"] <= 1)).all()
@@ -60,7 +74,8 @@ def test_edge_opens_validated_case():
     assert store.get_node(f"{cid}-A").approved is True
     assert store.get_node(f"{cid}-B").approved is False
     assert approved_edges(store, cids) == [
-        {"case_id": cid, "title": store.get_case(cid).title}]
+        {"case_id": cid, "title": store.get_case(cid).title}
+    ]
     # trace reaches the evidence behind the edge
     res = graph_mod.trace_backward(store, cid, f"{cid}-A")
     assert res["n_paths"] >= 1

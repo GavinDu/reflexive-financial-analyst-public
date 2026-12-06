@@ -1,4 +1,5 @@
 """Unit tests for deterministic E2E fixtures, archives and qualification receipts."""
+
 from __future__ import annotations
 
 import os
@@ -23,7 +24,9 @@ def _valid_receipt() -> dict:
                 "name": name,
                 "status": "completed",
                 "conclusion": "success",
-                "steps": [{"number": 1, "name": "Run required check", "conclusion": "success"}],
+                "steps": [
+                    {"number": 1, "name": "Run required check", "conclusion": "success"}
+                ],
             }
         )
     return {
@@ -62,14 +65,18 @@ def test_fixture_rejects_misaligned_timestamp_and_invalid_weights() -> None:
         validate_fixture(fixture)
 
 
-def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(tmp_path: Path) -> None:
+def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "source"
     source.mkdir()
     (source / "fixture.json").write_text('{"seed":20261206}\n', encoding="utf-8")
     (source / "execution.json").write_text('{"run_id":1}\n', encoding="utf-8")
     first = create_archive(source, tmp_path / "first.zip", metadata={"seed": 20261206})
     (source / "execution.json").write_text('{"run_id":2}\n', encoding="utf-8")
-    second = create_archive(source, tmp_path / "second.zip", metadata={"seed": 20261206})
+    second = create_archive(
+        source, tmp_path / "second.zip", metadata={"seed": 20261206}
+    )
     assert first["stable_sha256"] == second["stable_sha256"]
     assert first["archive_sha256"] != second["archive_sha256"]
     assert verify_archive(tmp_path / "first.zip")["verified"] is True
@@ -83,7 +90,10 @@ def test_archive_detects_modified_member(tmp_path: Path) -> None:
     archive_path = tmp_path / "evidence.zip"
     create_archive(source, archive_path)
     tampered = tmp_path / "tampered.zip"
-    with zipfile.ZipFile(archive_path) as original, zipfile.ZipFile(tampered, "w") as changed:
+    with (
+        zipfile.ZipFile(archive_path) as original,
+        zipfile.ZipFile(tampered, "w") as changed,
+    ):
         for item in original.infolist():
             payload = original.read(item.filename)
             if item.filename == "output.json":
@@ -131,7 +141,10 @@ def test_exact_head_qualification_requires_all_jobs_and_steps() -> None:
         receipt,
         expected_sha=SHA,
         required_jobs=("core-e2e", "ruff"),
-        required_steps={"core-e2e": ("Run required check",), "ruff": ("Run required check",)},
+        required_steps={
+            "core-e2e": ("Run required check",),
+            "ruff": ("Run required check",),
+        },
     )
     assert result["qualified"] is True
     assert result["failures"] == []

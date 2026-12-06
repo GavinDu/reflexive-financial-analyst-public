@@ -1,45 +1,75 @@
 """Atomic #105: invalid owner CSV/YAML financial measurements are never missing."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import subprocess
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from rfa.book import _number, apply as book
+from rfa.book import _number
+from rfa.book import apply as book
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("bad", [
-    "mispriced", "NaN", "inf", "-Infinity", "1e999",
-    True, False, [], {}, [10], float("nan"),
-    float("inf"), float("-inf"), 10**400,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "mispriced",
+        "NaN",
+        "inf",
+        "-Infinity",
+        "1e999",
+        True,
+        False,
+        [],
+        {},
+        [10],
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        10**400,
+    ],
+)
 def test_invalid_numeric_source_never_becomes_missing_or_infinite(bad):
     with pytest.raises(ValueError, match="book financial"):
         _number(bad)
 
 
-@pytest.mark.parametrize("unknown", [
-    None, "", " ", "TBD", "tbd", " null ", "None",
-])
+@pytest.mark.parametrize(
+    "unknown",
+    [
+        None,
+        "",
+        " ",
+        "TBD",
+        "tbd",
+        " null ",
+        "None",
+    ],
+)
 def test_explicit_missing_source_placeholders_remain_unknown(unknown):
     assert _number(unknown) is None
 
 
-@pytest.mark.parametrize("source,expected", [
-    (" 100.25 ", 100.25), ("-1.5", -1.5), (10, 10.0), (0.0, 0.0),
-])
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        (" 100.25 ", 100.25),
+        ("-1.5", -1.5),
+        (10, 10.0),
+        (0.0, 0.0),
+    ],
+)
 def test_typed_numeric_and_csv_strings_remain_supported(source, expected):
     assert _number(source) == pytest.approx(expected)
 
 
-def _holdings(tmp_path, *, qty="10", cost="400", value="",
-              cash="1000"):
+def _holdings(tmp_path, *, qty="10", cost="400", value="", cash="1000"):
     source = tmp_path / "holdings.csv"
     source.write_text(
         "ticker,quantity,cost_basis,market_value,account,notes\n"
@@ -56,11 +86,18 @@ def _prices(tmp_path, source="SPY: 500\nCASH: 1\n"):
     return path
 
 
-@pytest.mark.parametrize("bad,field", [
-    ("nan", "qty"), ("Infinity", "qty"), ("garbled", "qty"),
-    ("1e999", "value"), ("-2", "qty"), ("-1000", "value"),
-    ("true", "qty"),
-])
+@pytest.mark.parametrize(
+    "bad,field",
+    [
+        ("nan", "qty"),
+        ("Infinity", "qty"),
+        ("garbled", "qty"),
+        ("1e999", "value"),
+        ("-2", "qty"),
+        ("-1000", "value"),
+        ("true", "qty"),
+    ],
+)
 def test_bad_csv_holdings_reject_before_book_emission(tmp_path, bad, field):
     entries = {"qty": "10", "value": ""}
     entries[field] = bad
@@ -69,26 +106,41 @@ def test_bad_csv_holdings_reject_before_book_emission(tmp_path, bad, field):
     with pytest.raises(ValueError, match="book|negative long-only"):
         book(doc, holdings_file=str(source), prices_file=str(_prices(tmp_path)))
     run = subprocess.run(
-        [sys.executable, "scripts/rfa-book", "--holdings", str(source),
-         "--prices", str(tmp_path / "prices.yaml")],
-        cwd=ROOT, input=json.dumps(doc), text=True, capture_output=True,
+        [
+            sys.executable,
+            "scripts/rfa-book",
+            "--holdings",
+            str(source),
+            "--prices",
+            str(tmp_path / "prices.yaml"),
+        ],
+        cwd=ROOT,
+        input=json.dumps(doc),
+        text=True,
+        capture_output=True,
     )
     assert run.returncode != 0
     assert run.stdout == ""
 
 
-@pytest.mark.parametrize("source", [
-    "SPY: .nan\nCASH: 1\n",
-    "SPY: .inf\nCASH: 1\n",
-    "SPY: true\nCASH: 1\n",
-    "SPY: -100\nCASH: 1\n",
-])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "SPY: .nan\nCASH: 1\n",
+        "SPY: .inf\nCASH: 1\n",
+        "SPY: true\nCASH: 1\n",
+        "SPY: -100\nCASH: 1\n",
+    ],
+)
 def test_invalid_yaml_quotes_do_not_produce_inferred_quantities(tmp_path, source):
     holdings = _holdings(tmp_path)
     price_file = _prices(tmp_path, source)
     with pytest.raises(ValueError, match="book|negative long-only"):
-        book({"schema": "rfa/1"}, holdings_file=str(holdings),
-             prices_file=str(price_file))
+        book(
+            {"schema": "rfa/1"},
+            holdings_file=str(holdings),
+            prices_file=str(price_file),
+        )
 
 
 def test_overflowed_position_multiplication_and_total_nav_fail_closed(tmp_path):
@@ -97,8 +149,7 @@ def test_overflowed_position_multiplication_and_total_nav_fail_closed(tmp_path):
     with pytest.raises(ValueError, match="book derived position value overflow"):
         book({"schema": "rfa/1"}, str(holdings), prices_file=str(prices))
     holdings.write_text(
-        "ticker,quantity,cost_basis,market_value\n"
-        "SPY,,0,1e308\nGLD,,0,1e308\n",
+        "ticker,quantity,cost_basis,market_value\nSPY,,0,1e308\nGLD,,0,1e308\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="book total market value overflow"):
@@ -116,8 +167,11 @@ def test_valid_book_cli_direct_parity_and_unattested_quantity_remains_unknown(tm
     assert expected["book"]["positions"][0]["weight"] == pytest.approx(5 / 6)
     run = subprocess.run(
         [sys.executable, "scripts/rfa-book", "--holdings", str(holdings)],
-        cwd=ROOT, input=json.dumps(doc), text=True,
-        capture_output=True, check=True,
+        cwd=ROOT,
+        input=json.dumps(doc),
+        text=True,
+        capture_output=True,
+        check=True,
     )
     assert json.loads(run.stdout) == expected
     assert expected.get("broker_execution_allowed") is not True

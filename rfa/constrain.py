@@ -1,4 +1,5 @@
 """Apply hard portfolio constraints after allocation and before gating."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -15,7 +16,9 @@ def apply(doc: dict) -> dict:
         out["proposal"] = proposal
         return out
     if len(assets) != len(weights):
-        proposal.update({"status": "infeasible", "reason_code": "asset_weight_length_mismatch"})
+        proposal.update(
+            {"status": "infeasible", "reason_code": "asset_weight_length_mismatch"}
+        )
         out["proposal"] = proposal
         return out
     book = {p.get("ticker"): p for p in (doc.get("book") or {}).get("positions", [])}
@@ -35,7 +38,9 @@ def apply(doc: dict) -> dict:
         if cap is not None:
             result[i] = min(result[i], float(cap))
     if fixed_sum > 1.0 + 1e-9:
-        proposal.update({"status": "infeasible", "reason_code": "fixed_weights_exceed_one"})
+        proposal.update(
+            {"status": "infeasible", "reason_code": "fixed_weights_exceed_one"}
+        )
         out["proposal"] = proposal
         return out
     cash_idx = next((i for i, a in enumerate(assets) if a == "CASH"), None)
@@ -53,7 +58,9 @@ def apply(doc: dict) -> dict:
             if excess <= 1e-10:
                 break
         if excess > 1e-8:
-            proposal.update({"status": "infeasible", "reason_code": "floors_exceed_one"})
+            proposal.update(
+                {"status": "infeasible", "reason_code": "floors_exceed_one"}
+            )
             out["proposal"] = proposal
             return out
     elif total < 1.0 - 1e-9:

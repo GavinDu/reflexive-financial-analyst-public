@@ -1,8 +1,10 @@
 """Small numerical utilities."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+
 
 def zscore(s, window=252, min_periods=63):
     mu = s.rolling(window, min_periods=min_periods).mean()
@@ -36,4 +38,3 @@ def _tcol(df, ticker, metric, index):
     if df is not None and not df.empty and (ticker, metric) in df.columns:
         return df[(ticker, metric)]
     return pd.Series(0.0, index=index)
-

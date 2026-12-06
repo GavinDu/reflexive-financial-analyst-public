@@ -4,6 +4,7 @@ Two assets are peers when they respond the same way to the same events
 (similar factor-neutral response vectors), even if their raw correlation
 is modest. Hierarchical clustering on cosine distance of signatures.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -24,9 +25,11 @@ def response_signatures(event_matrix: pd.DataFrame) -> pd.DataFrame:
     return z.fillna(0.0)
 
 
-def group_by_signature(event_matrix: pd.DataFrame,
-                       n_groups: int | None = None,
-                       distance_threshold: float = 0.7) -> dict[str, int]:
+def group_by_signature(
+    event_matrix: pd.DataFrame,
+    n_groups: int | None = None,
+    distance_threshold: float = 0.7,
+) -> dict[str, int]:
     """Cluster assets by response-signature similarity.
 
     Pass n_groups for a fixed count, or a cosine-distance threshold
@@ -45,8 +48,7 @@ def group_by_signature(event_matrix: pd.DataFrame,
     return dict(zip(sig.index, (int(x) - 1 for x in labels)))
 
 
-def group_coherence(event_matrix: pd.DataFrame,
-                    groups: dict[str, int]) -> pd.DataFrame:
+def group_coherence(event_matrix: pd.DataFrame, groups: dict[str, int]) -> pd.DataFrame:
     """Mean within-group signature correlation vs cross-group.
 
     A healthy grouping has high within-group and low cross-group values.
@@ -59,8 +61,15 @@ def group_coherence(event_matrix: pd.DataFrame,
         others = [a for a in sig.index if a not in members]
         within = corr.loc[members, members].values
         within = within[np.triu_indices(len(members), k=1)]
-        cross = corr.loc[members, others].values.ravel() if others else np.array([np.nan])
-        rows.append({"group": g, "members": ",".join(members),
-                     "within_corr": float(np.nanmean(within)),
-                     "cross_corr": float(np.nanmean(cross))})
+        cross = (
+            corr.loc[members, others].values.ravel() if others else np.array([np.nan])
+        )
+        rows.append(
+            {
+                "group": g,
+                "members": ",".join(members),
+                "within_corr": float(np.nanmean(within)),
+                "cross_corr": float(np.nanmean(cross)),
+            }
+        )
     return pd.DataFrame(rows)

@@ -4,12 +4,13 @@ Never submits orders. Requires point-in-time bids/asks and actual holdings;
 unknown quantities are blocked instead of being inferred from stale prices.
 Buy funding is based on existing free cash, *not* anticipated sell proceeds.
 """
+
 from __future__ import annotations
 
-from copy import deepcopy
-from datetime import datetime, timedelta, timezone
-from hashlib import sha256
 import math
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 from reflexive.research.execution import propose_levels
 from reflexive.research.execution.ladder import InvalidTouchHistoryError
@@ -40,16 +41,20 @@ def _utc(value: str) -> datetime:
     dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     if dt.tzinfo is None:
         raise ValueError("timestamps must include timezone")
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
-def _valid_quote(quote: dict, at: datetime, max_age: int, max_spread_bps: float) -> str | None:
+def _valid_quote(
+    quote: dict, at: datetime, max_age: int, max_spread_bps: float
+) -> str | None:
     try:
         t = _utc(quote["asof"])
         # Quote prices are market evidence, not permissive parsing inputs:
         # float(True) and float("100.05") must not become observed quotes.
-        if (type(quote["bid"]) not in (int, float)
-                or type(quote["ask"]) not in (int, float)):
+        if type(quote["bid"]) not in (int, float) or type(quote["ask"]) not in (
+            int,
+            float,
+        ):
             return "invalid_bid_ask"
         bid, ask = _finite_number(quote["bid"]), _finite_number(quote["ask"])
         if t > at or (at - t).total_seconds() > max_age:
@@ -64,7 +69,8 @@ def _valid_quote(quote: dict, at: datetime, max_age: int, max_spread_bps: float)
 
 
 def _canonical_book_and_proposal(
-    book: object, proposal: dict,
+    book: object,
+    proposal: dict,
 ) -> tuple[float, dict[str, dict], list[str], list[float]]:
     """Require a fully typed and reconciled *local* portfolio snapshot.
 
@@ -72,9 +78,11 @@ def _canonical_book_and_proposal(
     a duplicated position or text balance into funded tradable inventory.
     This does NOT attest original broker custody or source first-availability.
     """
-    if (not isinstance(book, dict)
-            or not isinstance(book.get("positions"), list)
-            or not 1 <= len(book["positions"]) <= 1000):
+    if (
+        not isinstance(book, dict)
+        or not isinstance(book.get("positions"), list)
+        or not 1 <= len(book["positions"]) <= 1000
+    ):
         raise ValueError("missing or oversized portfolio position inventory")
     total = _finite_number(book.get("total_market_value"))
     if total <= 0:
@@ -85,8 +93,12 @@ def _canonical_book_and_proposal(
         if not isinstance(item, dict):
             raise ValueError("invalid portfolio position")
         symbol = item.get("ticker")
-        if (type(symbol) is not str or not symbol.strip()
-                or len(symbol) > 64 or symbol in positions):
+        if (
+            type(symbol) is not str
+            or not symbol.strip()
+            or len(symbol) > 64
+            or symbol in positions
+        ):
             raise ValueError("missing or duplicated portfolio symbol")
         value = _finite_number(item.get("market_value"))
         if value < 0:
@@ -103,22 +115,26 @@ def _canonical_book_and_proposal(
     # power. One cent of posted-book tolerance is for currency rounding,
     # not broker inventory attestation.
     actual_total = math.fsum(values)
-    if (not math.isfinite(actual_total)
-            or abs(actual_total - total) > 0.01):
+    if not math.isfinite(actual_total) or abs(actual_total - total) > 0.01:
         raise ValueError("portfolio positions do not reconcile to total NAV")
     assets, raw_weights = proposal.get("assets"), proposal.get("weights")
-    if (not isinstance(assets, list) or not isinstance(raw_weights, list)
-            or not assets or len(assets) != len(raw_weights)
-            or len(assets) > len(positions)
-            or any(type(symbol) is not str or not symbol.strip()
-                   for symbol in assets)
-            or len(set(assets)) != len(assets)
-            or assets.count("CASH") != 1
-            or set(assets) - set(positions)):
+    if (
+        not isinstance(assets, list)
+        or not isinstance(raw_weights, list)
+        or not assets
+        or len(assets) != len(raw_weights)
+        or len(assets) > len(positions)
+        or any(type(symbol) is not str or not symbol.strip() for symbol in assets)
+        or len(set(assets)) != len(assets)
+        or assets.count("CASH") != 1
+        or set(assets) - set(positions)
+    ):
         raise ValueError("invalid candidate asset universe")
     weights = [_finite_number(weight) for weight in raw_weights]
-    if (any(weight < 0 or weight > 1 for weight in weights)
-            or abs(math.fsum(weights) - 1.0) > 1e-9):
+    if (
+        any(weight < 0 or weight > 1 for weight in weights)
+        or abs(math.fsum(weights) - 1.0) > 1e-9
+    ):
         raise ValueError("unfunded or invalid candidate target weights")
     return float(total), positions, assets, weights
 
@@ -126,10 +142,16 @@ def _canonical_book_and_proposal(
 def apply(doc: dict) -> dict:
     out = deepcopy(doc)
     blocked: list[dict] = []
-    base = {"status": "not_ready", "mode": "paper_only", "orders": [], "blocked": blocked,
-            "broker_execution_allowed": False, "new_risk_authorized": False,
-            "order_submission_authorized": False,
-            "reason_code": ""}
+    base = {
+        "status": "not_ready",
+        "mode": "paper_only",
+        "orders": [],
+        "blocked": blocked,
+        "broker_execution_allowed": False,
+        "new_risk_authorized": False,
+        "order_submission_authorized": False,
+        "reason_code": "",
+    }
     proposal = doc.get("proposal")
     # A serialized gate.act=true is attacker-controlled. Always recompute.
     fresh_gate = recompute_advisory_gate(doc)["gate"]
@@ -139,9 +161,11 @@ def apply(doc: dict) -> dict:
     if isinstance(out.get("execution_gate"), dict):
         out["execution_gate"]["broker_execution_allowed"] = False
         out["execution_gate"]["new_risk_authorized"] = False
-    if (not isinstance(proposal, dict)
-            or proposal.get("status") != "candidate"
-            or not fresh_gate["research_risk_screen_passed"]):
+    if (
+        not isinstance(proposal, dict)
+        or proposal.get("status") != "candidate"
+        or not fresh_gate["research_risk_screen_passed"]
+    ):
         base["reason_code"] = "independent_final_target_gate_did_not_pass"
         base["gate_reason_codes"] = fresh_gate["reason_codes"]
         out["order_plan"] = base
@@ -154,8 +178,7 @@ def apply(doc: dict) -> dict:
         return out
     book = doc.get("book")
     try:
-        total, positions, assets, weights = _canonical_book_and_proposal(
-            book, proposal)
+        total, positions, assets, weights = _canonical_book_and_proposal(book, proposal)
     except (ValueError, TypeError, OverflowError):
         base["reason_code"] = "invalid_or_unreconciled_portfolio_snapshot"
         out["order_plan"] = base
@@ -165,23 +188,32 @@ def apply(doc: dict) -> dict:
         if not isinstance(execution, dict):
             raise ValueError("execution settings must be a mapping")
         windows = execution.get("bars_per_window", (12, 39, 78))
-        if (not isinstance(windows, (list, tuple)) or len(windows) != 3
-                or any(type(window) is not int or not 1 <= window <= 500
-                       for window in windows)):
+        if (
+            not isinstance(windows, (list, tuple))
+            or len(windows) != 3
+            or any(
+                type(window) is not int or not 1 <= window <= 500 for window in windows
+            )
+        ):
             raise ValueError("invalid forward bar horizons")
         max_quote_age = _finite_number(
-            execution.get("max_quote_age_seconds", 900), integer=True)
+            execution.get("max_quote_age_seconds", 900), integer=True
+        )
         max_spread = _finite_number(execution.get("max_spread_bps", 80))
         min_trade = _finite_number(execution.get("min_trade_notional", 25))
         max_book_age = _finite_number(execution.get("max_book_age_hours", 36))
         floor = _finite_number(
-            ((doc.get("policy") or {}).get("constraints") or {}).get("cash_floor", 0))
+            ((doc.get("policy") or {}).get("constraints") or {}).get("cash_floor", 0)
+        )
         free_cash = _finite_number((positions.get("CASH") or {}).get("market_value"))
         budget = max(0.0, free_cash - total * floor)
-        if not (0 <= floor <= 1 and min_trade >= 0
-                and 0 < max_quote_age <= MAX_PAPER_QUOTE_AGE_SECONDS
-                and 0 < max_spread <= MAX_PAPER_SPREAD_BPS
-                and 0 < max_book_age <= MAX_PAPER_BOOK_AGE_HOURS):
+        if not (
+            0 <= floor <= 1
+            and min_trade >= 0
+            and 0 < max_quote_age <= MAX_PAPER_QUOTE_AGE_SECONDS
+            and 0 < max_spread <= MAX_PAPER_SPREAD_BPS
+            and 0 < max_book_age <= MAX_PAPER_BOOK_AGE_HOURS
+        ):
             raise ValueError("invalid execution limits")
         book_at = _utc(book["asof"])
         if book_at > at or (at - book_at).total_seconds() > max_book_age * 3600:
@@ -211,15 +243,27 @@ def apply(doc: dict) -> dict:
             px = _finite_number(pending["limit_price"])
             side = pending["side"]
             sym = pending["symbol"]
-            if (type(sym) is not str or not sym.strip() or len(sym) > 64
-                    or sym == "CASH" or sym not in positions
-                    or type(side) is not str or side not in ("BUY", "SELL")
-                    or qty < 0 or px <= 0 or not math.isfinite(qty * px)):
+            if (
+                type(sym) is not str
+                or not sym.strip()
+                or len(sym) > 64
+                or sym == "CASH"
+                or sym not in positions
+                or type(side) is not str
+                or side not in ("BUY", "SELL")
+                or qty < 0
+                or px <= 0
+                or not math.isfinite(qty * px)
+            ):
                 raise ValueError("malformed existing order reservation")
             if "order_id" in pending:
                 order_id = pending["order_id"]
-                if (type(order_id) is not str or not order_id.strip()
-                        or len(order_id) > 128 or order_id in pending_ids):
+                if (
+                    type(order_id) is not str
+                    or not order_id.strip()
+                    or len(order_id) > 128
+                    or order_id in pending_ids
+                ):
                     raise ValueError("missing or duplicated pending order id")
                 pending_ids.add(order_id)
             if qty > 0:
@@ -243,10 +287,16 @@ def apply(doc: dict) -> dict:
             changes.append((asset, delta))
     for asset, delta in sorted(changes, key=lambda row: (row[1] > 0, row[0])):
         if asset in pending_symbols:
-            blocked.append({"symbol": asset, "reason_code": "open_order_requires_reconciliation"})
+            blocked.append(
+                {"symbol": asset, "reason_code": "open_order_requires_reconciliation"}
+            )
             continue
         quote = quotes.get(asset)
-        reason = _valid_quote(quote, at, max_quote_age, max_spread) if isinstance(quote, dict) else "missing_quote"
+        reason = (
+            _valid_quote(quote, at, max_quote_age, max_spread)
+            if isinstance(quote, dict)
+            else "missing_quote"
+        )
         if reason:
             blocked.append({"symbol": asset, "reason_code": reason})
             continue
@@ -262,23 +312,34 @@ def apply(doc: dict) -> dict:
         if side == "SELL":
             available = (positions.get(asset) or {}).get("quantity")
             if available is None:
-                blocked.append({"symbol": asset, "reason_code": "unknown_sellable_quantity"})
+                blocked.append(
+                    {"symbol": asset, "reason_code": "unknown_sellable_quantity"}
+                )
                 continue
             quantity = min(abs(delta) / float(quote["bid"]), float(available))
         else:
             if budget < min_trade:
-                blocked.append({"symbol": asset, "reason_code": "insufficient_uncommitted_cash"})
+                blocked.append(
+                    {"symbol": asset, "reason_code": "insufficient_uncommitted_cash"}
+                )
                 continue
             quantity = min(delta, budget) / float(quote["ask"])
         try:
             candidates, method = propose_levels(
-                symbol=asset, side=side, quantity=quantity, bid=float(quote["bid"]),
-                ask=float(quote["ask"]), lot_size=lot_size, tick_size=tick_size,
+                symbol=asset,
+                side=side,
+                quantity=quantity,
+                bid=float(quote["bid"]),
+                ask=float(quote["ask"]),
+                lot_size=lot_size,
+                tick_size=tick_size,
                 historical_returns=quote.get("historical_returns"),
-                bars_per_window=windows)
+                bars_per_window=windows,
+            )
         except InvalidTouchHistoryError:
-            blocked.append({"symbol": asset,
-                            "reason_code": "invalid_historical_return_evidence"})
+            blocked.append(
+                {"symbol": asset, "reason_code": "invalid_historical_return_evidence"}
+            )
             continue
         except (ValueError, TypeError, OverflowError):
             blocked.append({"symbol": asset, "reason_code": "ladder_generation_failed"})
@@ -290,20 +351,30 @@ def apply(doc: dict) -> dict:
             order["model"] = method
             order["quote_asof"] = quote["asof"]
             order["plan_asof"] = at.isoformat()
-            order["order_id"] = sha256(f"{asset}|{side}|{order['level']}|{at.isoformat()}".encode()).hexdigest()[:20]
+            order["order_id"] = sha256(
+                f"{asset}|{side}|{order['level']}|{at.isoformat()}".encode()
+            ).hexdigest()[:20]
             orders.append(order)
         if side == "BUY":
             budget -= sum(o["max_notional"] for o in candidates)
             # Model-derived buy limits never exceed the ask in normal input;
             # if a quote anomaly produces one, the independent gate rejects it.
-    base.update({"status": "candidate_paper_only" if orders else "not_ready",
-                 "reason_code": "paper_order_proposal" if orders else "no_valid_order_candidates",
-                 "asof": at.isoformat(),
-                 "valid_until": (at + timedelta(hours=72)).isoformat(),
-                 "orders": orders, "reserved_buy_notional": round(sum(
-                     o["max_notional"] for o in orders if o["side"] == "BUY"), 2),
-                 "remaining_free_cash": round(budget, 2),
-                 "open_orders_considered": len(doc.get("open_orders") or []),
-                 "unfilled_targets_are_not_guaranteed": True})
+    base.update(
+        {
+            "status": "candidate_paper_only" if orders else "not_ready",
+            "reason_code": "paper_order_proposal"
+            if orders
+            else "no_valid_order_candidates",
+            "asof": at.isoformat(),
+            "valid_until": (at + timedelta(hours=72)).isoformat(),
+            "orders": orders,
+            "reserved_buy_notional": round(
+                sum(o["max_notional"] for o in orders if o["side"] == "BUY"), 2
+            ),
+            "remaining_free_cash": round(budget, 2),
+            "open_orders_considered": len(doc.get("open_orders") or []),
+            "unfilled_targets_are_not_guaranteed": True,
+        }
+    )
     out["order_plan"] = base
     return out

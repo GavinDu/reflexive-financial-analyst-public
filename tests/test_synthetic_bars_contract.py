@@ -1,4 +1,5 @@
 """Deterministic synthetic market-data contract tests."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -19,9 +20,7 @@ def test_synthetic_bars_are_repeatable_for_fixed_seed_and_asof() -> None:
     pd.testing.assert_frame_equal(first["close"], second["close"])
     pd.testing.assert_frame_equal(first["volume"], second["volume"])
     for field in ("Open", "High", "Low", "Close"):
-        pd.testing.assert_frame_equal(
-            first["ohlc"][field], second["ohlc"][field]
-        )
+        pd.testing.assert_frame_equal(first["ohlc"][field], second["ohlc"][field])
     assert first["close"].index[-1] == pd.Timestamp("2026-12-04")
     assert first["close"].columns.tolist() == ["SYN_EQ_A", "SYN_BOND_B"]
     assert np.isfinite(first["close"].to_numpy(dtype=float)).all()

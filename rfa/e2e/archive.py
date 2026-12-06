@@ -1,4 +1,5 @@
 """Deterministic ZIP evidence archives with fail-closed filesystem checks."""
+
 from __future__ import annotations
 
 import hashlib
@@ -35,7 +36,9 @@ def _safe_regular_files(root: Path) -> list[tuple[str, Path, bytes]]:
             continue
         info = path.stat(follow_symlinks=False)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError(f"evidence entry is not an unlinked regular file: {relative}")
+            raise ValueError(
+                f"evidence entry is not an unlinked regular file: {relative}"
+            )
         if info.st_size > MAX_FILE_BYTES:
             raise ValueError(f"evidence file exceeds size limit: {relative}")
         data = path.read_bytes()
@@ -55,13 +58,19 @@ def create_archive(
     archive_path: str | Path,
     *,
     metadata: dict[str, Any] | None = None,
-    execution_files: tuple[str, ...] = ("execution.json", "jobs.json", "qualification.json"),
+    execution_files: tuple[str, ...] = (
+        "execution.json",
+        "jobs.json",
+        "qualification.json",
+    ),
 ) -> dict[str, str]:
     """Create a byte-stable ZIP and a stable digest excluding volatile receipts."""
     root = Path(source_dir)
     destination = Path(archive_path)
     if destination.resolve().is_relative_to(root.resolve()):
-        raise ValueError("archive destination must be outside evidence source directory")
+        raise ValueError(
+            "archive destination must be outside evidence source directory"
+        )
     entries = _safe_regular_files(root)
     if any(name == MANIFEST_NAME for name, _, _ in entries):
         raise ValueError("manifest.json is reserved for the archive writer")
@@ -69,7 +78,9 @@ def create_archive(
     stable_hash = hashlib.sha256()
     for name, _, data in entries:
         stable = name not in execution_files
-        records.append({"path": name, "size": len(data), "sha256": _sha256(data), "stable": stable})
+        records.append(
+            {"path": name, "size": len(data), "sha256": _sha256(data), "stable": stable}
+        )
         if stable:
             stable_hash.update(name.encode("utf-8") + b"\0" + data + b"\0")
     manifest = {
@@ -79,10 +90,16 @@ def create_archive(
         "stable_sha256": stable_hash.hexdigest(),
     }
     manifest_bytes = json.dumps(
-        manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        manifest,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+        allow_nan=False,
     ).encode("utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    with zipfile.ZipFile(
+        destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+    ) as archive:
         for name, _, data in entries:
             info = zipfile.ZipInfo(name, date_time=_FIXED_ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED

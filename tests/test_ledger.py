@@ -1,17 +1,29 @@
 """Tests for the prediction ledger (record, score, calibration)."""
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from reflexive.bayes.ledger import (PredictionLedger, calibration_report,
-                                    score_predictions)
+from reflexive.bayes.ledger import (
+    PredictionLedger,
+    calibration_report,
+    score_predictions,
+)
 
 
 def _report(implied=2.0, posterior=3.0, p=0.6):
-    return pd.DataFrame([{
-        "assumption": "inflation", "implied": implied,
-        "posterior": posterior, "edge_z": 1.5, "repricing_p": p,
-        "bet_score": 0.9}])
+    return pd.DataFrame(
+        [
+            {
+                "assumption": "inflation",
+                "implied": implied,
+                "posterior": posterior,
+                "edge_z": 1.5,
+                "repricing_p": p,
+                "bet_score": 0.9,
+            }
+        ]
+    )
 
 
 @pytest.fixture()
@@ -22,8 +34,7 @@ def ledger(tmp_path):
 def _macro_panel(values, start="2026-01-05"):
     idx = pd.bdate_range(start, periods=len(values))
     macro = pd.DataFrame({"T10YIE": values}, index=idx)
-    close = pd.DataFrame({"SPY": np.linspace(100, 110, len(values))},
-                         index=idx)
+    close = pd.DataFrame({"SPY": np.linspace(100, 110, len(values))}, index=idx)
     return close, macro
 
 
@@ -58,7 +69,7 @@ def test_score_moved_away(ledger):
     assert out["direction_hit"] == 0
     assert out["convergence"] == pytest.approx(-1.0)
     assert out["repricing_event"] == 0
-    assert out["brier"] == pytest.approx(0.6 ** 2)
+    assert out["brier"] == pytest.approx(0.6**2)
 
 
 def test_immature_prediction_not_scored(ledger):

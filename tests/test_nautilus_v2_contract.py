@@ -3,6 +3,7 @@
 These are mandatory native tests, not importorskip or a mocked v1 adapter.
 The results are simulated EOD research only; never broker execution evidence.
 """
+
 from __future__ import annotations
 
 import sys
@@ -13,7 +14,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-pytest.importorskip("nautilus_trader", reason="native engine is installed in its dedicated CI job")
+pytest.importorskip(
+    "nautilus_trader", reason="native engine is installed in its dedicated CI job"
+)
 
 from reflexive.research.nautilus import (
     _validate_installed_engine,
@@ -40,9 +43,16 @@ def test_native_v2_pinned_package_and_python313_only() -> None:
     from nautilus_trader.execution import MakerTakerFeeModel
     from nautilus_trader.model import Bar, Equity
 
-    assert all(x is not None for x in (
-        BacktestEngine, BacktestEngineConfig, MakerTakerFeeModel, Bar, Equity,
-    ))
+    assert all(
+        x is not None
+        for x in (
+            BacktestEngine,
+            BacktestEngineConfig,
+            MakerTakerFeeModel,
+            Bar,
+            Equity,
+        )
+    )
 
 
 def test_filled_status_cannot_hide_incomplete_order_quantity() -> None:
@@ -51,17 +61,20 @@ def test_filled_status_cannot_hide_incomplete_order_quantity() -> None:
 
     order_id = "O-TEST-PARTIAL"
     report = pd.DataFrame(
-        [{
-            "status": "FILLED",
-            "quantity": "248",
-            "filled_qty": "1",
-            "instrument_id": "SPY.SIM",
-            "liquidity_side": "TAKER",
-        }],
+        [
+            {
+                "status": "FILLED",
+                "quantity": "248",
+                "filled_qty": "1",
+                "instrument_id": "SPY.SIM",
+                "liquidity_side": "TAKER",
+            }
+        ],
         index=pd.Index([order_id], name="client_order_id"),
     )
     exc = NautilusOrderExecutionError(
-        report, volume_mode="explicit_constant_model",
+        report,
+        volume_mode="explicit_constant_model",
         execution_report=pd.DataFrame(),
     )
     assert exc.order_report.equals(report)
@@ -78,19 +91,20 @@ def test_native_v2_typed_equity_and_daily_external_bar() -> None:
     native = make_equity("SPY", cost_bps=5.0)
     unknown = bars_from_frame("SPY", close)
     supplied_zero = bars_from_frame(
-        "SPY", close, volume=pd.Series(0, index=idx, name="SPY"))
-    modeled = bars_from_frame(
-        "SPY", close, assumed_volume_per_bar=10_000)
+        "SPY", close, volume=pd.Series(0, index=idx, name="SPY")
+    )
+    modeled = bars_from_frame("SPY", close, assumed_volume_per_bar=10_000)
     assert isinstance(native, Equity)
     assert len(unknown) == len(supplied_zero) == len(modeled) == len(close)
     assert all(isinstance(bar, Bar) for bar in unknown + supplied_zero + modeled)
-    assert all(str(bar.bar_type) == "SPY.SIM-1-DAY-LAST-EXTERNAL"
-               for bar in unknown + supplied_zero + modeled)
+    assert all(
+        str(bar.bar_type) == "SPY.SIM-1-DAY-LAST-EXTERNAL"
+        for bar in unknown + supplied_zero + modeled
+    )
     assert [int(bar.ts_event) for bar in unknown] == [int(t.value) for t in idx]
     assert [bar.volume.as_double() for bar in unknown] == [0.0, 0.0, 0.0]
     assert [bar.volume.as_double() for bar in supplied_zero] == [0.0, 0.0, 0.0]
-    assert [bar.volume.as_double() for bar in modeled] == [
-        10_000.0, 10_000.0, 10_000.0]
+    assert [bar.volume.as_double() for bar in modeled] == [10_000.0, 10_000.0, 10_000.0]
 
 
 def test_native_v2_run_has_full_final_orders_and_next_session_clock() -> None:
@@ -98,7 +112,10 @@ def test_native_v2_run_has_full_final_orders_and_next_session_clock() -> None:
     prices = pd.DataFrame({"SPY": [100.0, 101.0, 102.0, 103.0, 105.0]}, index=idx)
     signal = pd.DataFrame({"SPY": [0.25]}, index=idx[:1])
     out = run_nautilus_backtest(
-        prices, signal, starting_balance=100_000.0, cost_bps=5.0,
+        prices,
+        signal,
+        starting_balance=100_000.0,
+        cost_bps=5.0,
         assumed_volume_per_bar=1_000_000,
     )
     assert out["engine"] == "nautilus_trader_2.0.0rc10_offline"
@@ -124,7 +141,7 @@ def test_native_v2_run_has_full_final_orders_and_next_session_clock() -> None:
     assert native_execution["commission"] == "12.52 USD"
     assert out["native_account_reconciled"] is True
     assert out["native_cash_snapshot"]["balance_total_usd"] == pytest.approx(74_939.48)
-    assert out["native_positions_snapshot"]["SPY"] == pytest.approx(248.)
+    assert out["native_positions_snapshot"]["SPY"] == pytest.approx(248.0)
     assert out["equity"].index.equals(idx)
     assert out["returns"].iloc[0] == pytest.approx(0.0)
     assert out["returns"].iloc[1] <= 0.0

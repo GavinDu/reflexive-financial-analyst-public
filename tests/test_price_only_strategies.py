@@ -1,16 +1,21 @@
 """Price-only mode (no FRED) must not crash any strategy (README promises it)."""
+
 import pandas as pd
-from reflexive.core.state import make_synthetic_bars, build_state_from_frames
+
 from reflexive.core import strategies as S
+from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 
 
 def test_all_strategies_run_price_only():
     d = make_synthetic_bars(years=3, seed=4)
     st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], None)
-    for fn in (S.strategy_short_term_shock, S.strategy_weekly_trend,
-               S.strategy_monthly_macro_regime,
-               S.strategy_quarterly_accelerator,
-               S.strategy_yearly_risk_budget):
+    for fn in (
+        S.strategy_short_term_shock,
+        S.strategy_weekly_trend,
+        S.strategy_monthly_macro_regime,
+        S.strategy_quarterly_accelerator,
+        S.strategy_yearly_risk_budget,
+    ):
         w = fn(st)
         assert isinstance(w, pd.DataFrame) and len(w) == len(d["close"])
 
@@ -22,8 +27,7 @@ def test_short_term_shock_has_no_constant_short_bias():
     symmetric synthetic data). With vol_shock wired from the liquidity
     factor, longs must occur."""
     d = make_synthetic_bars(years=10, seed=3)
-    st = build_state_from_frames(d["close"], d["volume"], d["ohlc"],
-                                 d["macro"])
+    st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], d["macro"])
     w = S.strategy_short_term_shock(st)["SPY"]
     assert (w > 0).mean() > 0.0, "strategy never goes long: short bias"
     assert (w < 0).mean() < 0.5, "strategy is short most of the time"
@@ -35,8 +39,6 @@ def test_accelerator_all_labels_reachable_with_macro():
     `recovery` never fired in 10y of synthetic data. In trailing-z units
     every label must be reachable."""
     d = make_synthetic_bars(years=10, seed=3)
-    st = build_state_from_frames(d["close"], d["volume"], d["ohlc"],
-                                 d["macro"])
+    st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], d["macro"])
     labels = set(S.strategy_quarterly_accelerator(st)["_state"].unique())
-    assert {"expansion", "late_expansion", "inversion", "recovery",
-            "neutral"} <= labels
+    assert {"expansion", "late_expansion", "inversion", "recovery", "neutral"} <= labels

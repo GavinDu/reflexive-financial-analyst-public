@@ -1,4 +1,5 @@
 """Synthetic adversarial benchmark method, not evidence of actual alpha."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -7,39 +8,51 @@ import pytest
 from pydantic import ValidationError
 
 from reflexive.research.matched_fold_evaluation import (
-    MatchedFoldExperiment, evaluate_matched_folds,
+    MatchedFoldExperiment,
+    evaluate_matched_folds,
 )
 
 
 def spec(**edits):
     values = dict(
         assets=["GLD", "VOO", "TLT", "UUP", "BTC"],
-        source_panel_sha256="a" * 64, horizon_sessions=21,
-        signal_execution_lag_sessions=1, registered_trials=3,
-        commission_bps=2.0, spread_bps=3.0,
-        slippage_bps=3.0, impact_bps=2.0,
-        bootstrap_block_folds=4, bootstrap_resamples=1000,
-        bootstrap_seed=19, min_oos_folds=12,
+        source_panel_sha256="a" * 64,
+        horizon_sessions=21,
+        signal_execution_lag_sessions=1,
+        registered_trials=3,
+        commission_bps=2.0,
+        spread_bps=3.0,
+        slippage_bps=3.0,
+        impact_bps=2.0,
+        bootstrap_block_folds=4,
+        bootstrap_resamples=1000,
+        bootstrap_seed=19,
+        min_oos_folds=12,
     )
     values.update(edits)
     return MatchedFoldExperiment(**values)
 
 
 def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
-    return [{
-        "fold_id": f"synthetic-{i:03d}",
-        # Last included train decision at i*21 uses an h=21 outcome;
-        # its label finishes at i*21+21. The first OOS bar is >=+22.
-        "train_end_idx": i * 21,
-        "test_start_idx": i * 21 + 22,
-        "test_end_idx": i * 21 + 42,
-        "first_action_idx": i * 21 + 22,
-        "model_scores": {
-            "candidate": {"gross_return": candidate, "turnover": turnover},
-            **{b: {"gross_return": baseline, "turnover": turnover}
-               for b in ("B0", "B1", "B2")},
-        },
-    } for i in range(n)]
+    return [
+        {
+            "fold_id": f"synthetic-{i:03d}",
+            # Last included train decision at i*21 uses an h=21 outcome;
+            # its label finishes at i*21+21. The first OOS bar is >=+22.
+            "train_end_idx": i * 21,
+            "test_start_idx": i * 21 + 22,
+            "test_end_idx": i * 21 + 42,
+            "first_action_idx": i * 21 + 22,
+            "model_scores": {
+                "candidate": {"gross_return": candidate, "turnover": turnover},
+                **{
+                    b: {"gross_return": baseline, "turnover": turnover}
+                    for b in ("B0", "B1", "B2")
+                },
+            },
+        }
+        for i in range(n)
+    ]
 
 
 def test_synthetic_frozen_manifest_determinism_and_zero_alpha_no_lift():
@@ -80,9 +93,7 @@ def test_informative_synthetic_fixture_is_descriptive_not_trade_authorization():
 def test_shuffle_control_with_no_mean_paired_edge_remains_inconclusive():
     rows = data()
     for i, fold in enumerate(rows):
-        fold["model_scores"]["candidate"]["gross_return"] = (
-            0.02 if i % 2 else -0.02
-        )
+        fold["model_scores"]["candidate"]["gross_return"] = 0.02 if i % 2 else -0.02
     result = evaluate_matched_folds(spec(), rows)
     assert result["performance_verdict"] == "INCONCLUSIVE"
     assert result["modeled_paired_verdict"] != "POSITIVE_MODELED_PAIRED_LIFT"
@@ -104,15 +115,22 @@ def test_underpowered_fold_count_is_reported_not_positive():
     assert "too_few_matched_oos_folds" in result["reason_codes"]
 
 
-@pytest.mark.parametrize("mutate", [
-    lambda rows: rows[1].__setitem__("fold_id", rows[0]["fold_id"]),
-    lambda rows: rows[1].__setitem__("test_start_idx", rows[0]["test_start_idx"]),
-    lambda rows: rows[1].__setitem__("first_action_idx", rows[1]["train_end_idx"]),
-    lambda rows: rows[1].__setitem__("test_end_idx", rows[1]["test_start_idx"] + 20 - 1),
-    lambda rows: rows[1]["model_scores"].pop("B2"),
-    lambda rows: rows[1]["model_scores"]["candidate"].__setitem__("gross_return", float("nan")),
-    lambda rows: rows[1]["model_scores"]["candidate"].__setitem__("turnover", -1.0),
-])
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda rows: rows[1].__setitem__("fold_id", rows[0]["fold_id"]),
+        lambda rows: rows[1].__setitem__("test_start_idx", rows[0]["test_start_idx"]),
+        lambda rows: rows[1].__setitem__("first_action_idx", rows[1]["train_end_idx"]),
+        lambda rows: rows[1].__setitem__(
+            "test_end_idx", rows[1]["test_start_idx"] + 20 - 1
+        ),
+        lambda rows: rows[1]["model_scores"].pop("B2"),
+        lambda rows: rows[1]["model_scores"]["candidate"].__setitem__(
+            "gross_return", float("nan")
+        ),
+        lambda rows: rows[1]["model_scores"]["candidate"].__setitem__("turnover", -1.0),
+    ],
+)
 def test_bad_fold_or_missing_benchmark_is_not_ignored(mutate):
     rows = data()
     mutate(rows)
@@ -120,17 +138,20 @@ def test_bad_fold_or_missing_benchmark_is_not_ignored(mutate):
         evaluate_matched_folds(spec(), rows)
 
 
-@pytest.mark.parametrize("changes", [
-    {"source_panel_sha256": "not-a-hash"},
-    {"registered_trials": 0},
-    {"registered_trials": "2"},
-    {"bootstrap_resamples": 50},
-    {"commission_bps": -1.0},
-    {"spread_bps": float("nan")},
-    {"horizon_sessions": 5},
-    {"signal_execution_lag_sessions": 0},
-    {"assets": ["GLD", "GLD"]},
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"source_panel_sha256": "not-a-hash"},
+        {"registered_trials": 0},
+        {"registered_trials": "2"},
+        {"bootstrap_resamples": 50},
+        {"commission_bps": -1.0},
+        {"spread_bps": float("nan")},
+        {"horizon_sessions": 5},
+        {"signal_execution_lag_sessions": 0},
+        {"assets": ["GLD", "GLD"]},
+    ],
+)
 def test_experiment_manifest_rejects_unverified_coercions(changes):
     with pytest.raises(ValidationError):
         spec(**changes)
@@ -158,10 +179,13 @@ def test_changed_costs_trial_count_or_panel_receipt_change_manifest_hash():
 
 def test_identical_zero_alpha_with_nonzero_turnover_incur_costs_but_not_lift():
     report = evaluate_matched_folds(
-        spec(), data(candidate=0.0, baseline=0.0, turnover=1.0))
+        spec(), data(candidate=0.0, baseline=0.0, turnover=1.0)
+    )
     assert report["performance_verdict"] == "INCONCLUSIVE"
     assert report["per_model"]["candidate"]["mean_net_fold_return"] < 0
-    assert report["per_model"]["candidate"]["mean_net_fold_return"] == pytest.approx(-0.001)
+    assert report["per_model"]["candidate"]["mean_net_fold_return"] == pytest.approx(
+        -0.001
+    )
     assert report["broker_execution_allowed"] is False
 
 
@@ -174,8 +198,9 @@ def test_forged_huge_synthetic_fold_lift_never_becomes_tradable_alpha(candidate)
     scored = evaluate_matched_folds(spec(), input_rows)
     assert input_rows == before
     assert scored["modeled_paired_verdict"] == "POSITIVE_MODELED_PAIRED_LIFT"
-    assert all(value["ci_lower"] > 0
-               for value in scored["paired_vs_baselines"].values())
+    assert all(
+        value["ci_lower"] > 0 for value in scored["paired_vs_baselines"].values()
+    )
     assert scored["performance_verdict"] == "INCONCLUSIVE"
     assert scored["market_pit_provenance_attested"] is False
     assert scored["economic_lift_verified_on_original_market_data"] is False
@@ -214,8 +239,7 @@ def test_bootstrap_work_budget_refuses_large_expensive_valid_spec(monkeypatch):
 
     monkeypatch.setattr(evaluation, "_paired_ci", never_bootstrap)
     with pytest.raises(ValueError, match="deterministic work budget"):
-        evaluate_matched_folds(
-            spec(bootstrap_resamples=100000), [{}] * 1000)
+        evaluate_matched_folds(spec(bootstrap_resamples=100000), [{}] * 1000)
     assert called is False
 
 
@@ -233,6 +257,7 @@ def test_many_very_large_finite_fold_gains_cannot_overflow_equity_report():
 
 def test_valid_bounded_fold_comparison_remains_finite_deterministic_and_no_trade():
     import math
+
     report = evaluate_matched_folds(spec(), data(n=24, candidate=100.0))
     assert report == evaluate_matched_folds(spec(), data(n=24, candidate=100.0))
     assert report["modeled_paired_verdict"] == "POSITIVE_MODELED_PAIRED_LIFT"
@@ -240,11 +265,13 @@ def test_valid_bounded_fold_comparison_remains_finite_deterministic_and_no_trade
     assert all(
         math.isfinite(metric)
         for model in report["per_model"].values()
-        for metric in model.values())
+        for metric in model.values()
+    )
     assert all(
         math.isfinite(v)
         for paired in report["paired_vs_baselines"].values()
-        for v in paired.values())
+        for v in paired.values()
+    )
     assert report["broker_execution_allowed"] is False
     assert report["promotion_authorized"] is False
 

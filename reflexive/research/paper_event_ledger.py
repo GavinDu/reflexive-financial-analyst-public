@@ -4,6 +4,7 @@ This is an invariant checker for modeled orders/subfills, not a broker,
 execution service, Nautilus native subfill export or venue calendar.
 A successful simulation ALWAYS leaves all order/market authority flags false.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -29,22 +30,26 @@ def _utc(value: str) -> datetime:
 
 
 def _digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(
-        value, sort_keys=True, separators=(",", ":"), allow_nan=False,
-    ).encode("utf-8")).hexdigest()
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
-                              allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
 
 
 class PaperOrder(_Strict):
     schema_version: Literal["rfa/paper-order/1"] = "rfa/paper-order/1"
-    order_id: str = Field(min_length=1, max_length=128,
-                          pattern=r"^[A-Za-z0-9_.:-]+$")
-    symbol: str = Field(min_length=1, max_length=64,
-                        pattern=r"^[A-Za-z0-9_.:-]+$")
+    order_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
     side: Literal["BUY", "SELL"]
     quantity: float = Field(gt=0, le=1e9)
     limit_price: float = Field(gt=0, le=1e9)
@@ -52,9 +57,9 @@ class PaperOrder(_Strict):
 
 class PaperTransition(_Strict):
     """Every fill is scenario-generated; its 'known_at' is self-declared."""
+
     schema_version: Literal["rfa/paper-transition/1"] = "rfa/paper-transition/1"
-    event_id: str = Field(min_length=1, max_length=128,
-                          pattern=r"^[A-Za-z0-9_.:-]+$")
+    event_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
     order_id: str = Field(min_length=1, max_length=128)
     sequence: int = Field(ge=1, le=100000)
     kind: Literal["SUBMIT", "ACK", "PARTIAL_FILL", "FILL", "CANCEL", "REJECT"]
@@ -71,19 +76,21 @@ class PaperTransition(_Strict):
             raise ValueError("receipt clock predates order event")
         fill = self.kind in {"PARTIAL_FILL", "FILL"}
         if fill:
-            if (self.fill_quantity <= 0 or self.fill_price <= 0
-                    or self.quote_at is None):
+            if self.fill_quantity <= 0 or self.fill_price <= 0 or self.quote_at is None:
                 raise ValueError("fill requires priced quantity and quote clock")
             _utc(self.quote_at)
-        elif (self.fill_quantity != 0 or self.fill_price != 0
-              or self.fee_usd != 0 or self.quote_at is not None):
+        elif (
+            self.fill_quantity != 0
+            or self.fill_price != 0
+            or self.fee_usd != 0
+            or self.quote_at is not None
+        ):
             raise ValueError("non-fill event may not contain trade/fee fields")
         return self
 
 
 class PaperLedgerPolicy(_Strict):
-    schema_version: Literal["rfa/paper-ledger-policy/1"] = (
-        "rfa/paper-ledger-policy/1")
+    schema_version: Literal["rfa/paper-ledger-policy/1"] = "rfa/paper-ledger-policy/1"
     decision_asof: str
     replay_asof: str
     order_plan_sha256: str
@@ -110,48 +117,70 @@ def order_plan_sha256(orders: list[PaperOrder]) -> str:
 
 
 def replay_paper_events(
-    *, orders: list[PaperOrder], transitions: list[PaperTransition],
-    initial_cash_usd: float, initial_shares: dict[str, float],
+    *,
+    orders: list[PaperOrder],
+    transitions: list[PaperTransition],
+    initial_cash_usd: float,
+    initial_shares: dict[str, float],
     policy: PaperLedgerPolicy,
 ) -> dict:
     """Replay strictly ordered, offline paper scenarios; no real order sends."""
     if not isinstance(policy, PaperLedgerPolicy):
         raise TypeError("validated paper ledger policy required")
     policy = PaperLedgerPolicy.model_validate(policy.model_dump())
-    if (not isinstance(orders, list) or not orders or len(orders) > 1000
-            or not isinstance(transitions, list)
-            or len(transitions) > 50000
-            or not isinstance(initial_shares, dict)):
+    if (
+        not isinstance(orders, list)
+        or not orders
+        or len(orders) > 1000
+        or not isinstance(transitions, list)
+        or len(transitions) > 50000
+        or not isinstance(initial_shares, dict)
+    ):
         raise ValueError("invalid bounded research order/event inventory")
-    orders = [PaperOrder.model_validate(x.model_dump()) if isinstance(x, PaperOrder)
-              else PaperOrder.model_validate(x) for x in orders]
+    orders = [
+        PaperOrder.model_validate(x.model_dump())
+        if isinstance(x, PaperOrder)
+        else PaperOrder.model_validate(x)
+        for x in orders
+    ]
     events = [
         PaperTransition.model_validate(x.model_dump())
-        if isinstance(x, PaperTransition) else PaperTransition.model_validate(x)
+        if isinstance(x, PaperTransition)
+        else PaperTransition.model_validate(x)
         for x in transitions
     ]
     if order_plan_sha256(orders) != policy.order_plan_sha256:
         raise ValueError("paper plan digest mismatch")
     if len({x.order_id for x in orders}) != len(orders):
         raise ValueError("duplicate paper order identifier")
-    if (type(initial_cash_usd) not in (float, int)
-            or initial_cash_usd > 1e15
-            or not math.isfinite(initial_cash_usd)
-            or initial_cash_usd < policy.minimum_cash_usd):
+    if (
+        type(initial_cash_usd) not in (float, int)
+        or initial_cash_usd > 1e15
+        or not math.isfinite(initial_cash_usd)
+        or initial_cash_usd < policy.minimum_cash_usd
+    ):
         raise ValueError("unfunded or nonfinite paper starting cash")
     for asset, qty in initial_shares.items():
-        if (not isinstance(asset, str) or not asset.strip()
-                or type(qty) not in (int, float)
-                or qty > 1e12
-                or not math.isfinite(qty) or qty < 0):
+        if (
+            not isinstance(asset, str)
+            or not asset.strip()
+            or type(qty) not in (int, float)
+            or qty > 1e12
+            or not math.isfinite(qty)
+            or qty < 0
+        ):
             raise ValueError("nonfinite or negative owned share evidence")
-    owned = {x: float(v) for x,v in initial_shares.items()}
+    owned = {x: float(v) for x, v in initial_shares.items()}
     cash = float(initial_cash_usd)
     by_id = {x.order_id: x for x in orders}
     states = {
-        x.order_id: {"status": "NEW", "sequence": 0,
-                     "filled": 0.0, "remaining": x.quantity,
-                     "modeled_fees": 0.0}
+        x.order_id: {
+            "status": "NEW",
+            "sequence": 0,
+            "filled": 0.0,
+            "remaining": x.quantity,
+            "modeled_fees": 0.0,
+        }
         for x in orders
     }
     fills = []
@@ -178,7 +207,8 @@ def replay_paper_events(
                     buy_cash += state["remaining"] * order.limit_price * (1 + fee_rate)
                 else:
                     sell_shares[order.symbol] = (
-                        sell_shares.get(order.symbol, 0.0) + state["remaining"])
+                        sell_shares.get(order.symbol, 0.0) + state["remaining"]
+                    )
         return buy_cash, sell_shares
 
     for event in events:
@@ -207,12 +237,16 @@ def replay_paper_events(
             if phase != "NEW":
                 raise ValueError("duplicate paper order submission")
             if order.side == "BUY":
-                worst_case = order.quantity * order.limit_price * (1+fee_rate)
-                if cash - pending_at_event - before_cash - worst_case < policy.minimum_cash_usd - 1e-8:
+                worst_case = order.quantity * order.limit_price * (1 + fee_rate)
+                if (
+                    cash - pending_at_event - before_cash - worst_case
+                    < policy.minimum_cash_usd - 1e-8
+                ):
                     raise ValueError("insufficient uncommitted cash for order and fees")
-            elif (owned.get(order.symbol, 0.0)
-                  - before_sells.get(order.symbol, 0.0)
-                  < order.quantity - 1e-8):
+            elif (
+                owned.get(order.symbol, 0.0) - before_sells.get(order.symbol, 0.0)
+                < order.quantity - 1e-8
+            ):
                 raise ValueError("insufficient free owned shares for sell order")
             state["status"] = "SUBMITTED"
         elif event.kind == "ACK":
@@ -233,9 +267,12 @@ def replay_paper_events(
             quote_age = (time - _utc(event.quote_at)).total_seconds()
             if quote_age < 0 or quote_age > policy.max_quote_age_seconds:
                 raise ValueError("stale or future execution quote")
-            if (order.side == "BUY" and event.fill_price > order.limit_price + 1e-9
-                    or order.side == "SELL" and
-                    event.fill_price < order.limit_price - 1e-9):
+            if (
+                order.side == "BUY"
+                and event.fill_price > order.limit_price + 1e-9
+                or order.side == "SELL"
+                and event.fill_price < order.limit_price - 1e-9
+            ):
                 raise ValueError("paper fill violates submitted limit price")
             notional = q * event.fill_price
             if event.fee_usd > notional * fee_rate + 1e-8:
@@ -254,38 +291,42 @@ def replay_paper_events(
                 # was *known* to this replay.
                 try:
                     settled_at = max(
-                        time + timedelta(seconds=policy.sell_proceeds_reuse_delay_seconds),
-                        known)
+                        time
+                        + timedelta(seconds=policy.sell_proceeds_reuse_delay_seconds),
+                        known,
+                    )
                 except OverflowError as exc:
                     raise ValueError("modeled settlement clock overflow") from exc
                 pending_sale_cash.append((settled_at, credited))
             state["filled"] += q
             # Tiny positive float roundoff can be accepted for a terminal
             # FILL, but it must never leave a hidden live reservation.
-            state["remaining"] = (0.0 if event.kind == "FILL"
-                                  else leftover)
+            state["remaining"] = 0.0 if event.kind == "FILL" else leftover
             state["modeled_fees"] += event.fee_usd
-            state["status"] = ("FILLED" if event.kind == "FILL"
-                               else "PARTIALLY_FILLED")
-            fills.append({
-                "event_id": event.event_id, "order_id": event.order_id,
-                "quantity": q, "price": event.fill_price,
-                "modeled_fee_usd": event.fee_usd, "occurred_at": time.isoformat(),
-                "source_truth_attested": False,
-            })
+            state["status"] = "FILLED" if event.kind == "FILL" else "PARTIALLY_FILLED"
+            fills.append(
+                {
+                    "event_id": event.event_id,
+                    "order_id": event.order_id,
+                    "quantity": q,
+                    "price": event.fill_price,
+                    "modeled_fee_usd": event.fee_usd,
+                    "occurred_at": time.isoformat(),
+                    "source_truth_attested": False,
+                }
+            )
         elif event.kind in {"CANCEL", "REJECT"}:
             if phase not in {"SUBMITTED", "ACKNOWLEDGED", "PARTIALLY_FILLED"}:
                 raise ValueError("paper terminal event needs open order")
-            state["status"] = ("CANCELED" if event.kind == "CANCEL"
-                               else "REJECTED")
+            state["status"] = "CANCELED" if event.kind == "CANCEL" else "REJECTED"
         state["sequence"] = event.sequence
         buy_reserve, sells = reserved()
         outstanding_cash, _ = unsettled(time)
-        if (cash - outstanding_cash - buy_reserve
-                < policy.minimum_cash_usd - 1e-7
-                or any(owned.get(sym, 0.0) < qty - 1e-7
-                       for sym, qty in sells.items())
-                or any(v < -1e-8 for v in owned.values())):
+        if (
+            cash - outstanding_cash - buy_reserve < policy.minimum_cash_usd - 1e-7
+            or any(owned.get(sym, 0.0) < qty - 1e-7 for sym, qty in sells.items())
+            or any(v < -1e-8 for v in owned.values())
+        ):
             raise ValueError("paper subfill ledger violates reserved cash or inventory")
     buy_reserve, sell_reserve = reserved()
     unsettled_at_cutoff, pending_releases = unsettled(final_at)
@@ -294,13 +335,15 @@ def replay_paper_events(
     report = {
         "schema": "rfa/paper-event-replay/1",
         "status": "research_only_modeled_event_replay",
-        "source_sha256": _digest({
-            "policy": policy.model_dump(mode="json"),
-            "orders": [x.model_dump(mode="json") for x in orders],
-            "transitions": [x.model_dump(mode="json") for x in events],
-            "initial_cash_usd": initial_cash_usd,
-            "initial_shares": initial_shares,
-        }),
+        "source_sha256": _digest(
+            {
+                "policy": policy.model_dump(mode="json"),
+                "orders": [x.model_dump(mode="json") for x in orders],
+                "transitions": [x.model_dump(mode="json") for x in events],
+                "initial_cash_usd": initial_cash_usd,
+                "initial_shares": initial_shares,
+            }
+        ),
         "event_count_applied": len(seen),
         "input_event_count": len(events),
         "orders": states,
@@ -311,7 +354,8 @@ def replay_paper_events(
         "cash_unsettled_modeled_usd": unsettled_at_cutoff,
         "modeled_sale_settlement_pending_count": pending_releases,
         "sell_proceeds_reuse_delay_seconds_model": (
-            policy.sell_proceeds_reuse_delay_seconds),
+            policy.sell_proceeds_reuse_delay_seconds
+        ),
         "cash_settlement_venue_calendar_verified": False,
         "cash_uncommitted_usd": cash - unsettled_at_cutoff - buy_reserve,
         "sell_reserved_shares": sell_reserve,

@@ -1,4 +1,5 @@
 """Policy loading and recursive merge rules for the RFA document."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -20,8 +21,11 @@ def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def apply(doc: dict[str, Any], policy_file: str | None = None,
-          defaults: dict[str, Any] | None = None) -> dict[str, Any]:
+def apply(
+    doc: dict[str, Any],
+    policy_file: str | None = None,
+    defaults: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     policy = deepcopy(defaults or {})
     if policy_file:
         loaded = yaml.safe_load(Path(policy_file).read_text()) or {}

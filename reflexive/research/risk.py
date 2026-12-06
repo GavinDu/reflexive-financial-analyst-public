@@ -17,6 +17,7 @@ Conventions
   production daily loop recomputes weights every day, so treat walk-forward
   numbers as a lower bound on signal responsiveness.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -54,9 +55,12 @@ def risk_report(returns: pd.Series, freq: int = 252) -> dict:
     es99 = float(r[r <= r.quantile(0.01)].mean())
     wins = r[r > 0]
     losses = r[r < 0]
-    profit_factor = (float(wins.sum() / -losses.sum())
-                     if len(losses) and losses.sum() != 0 else np.nan)
-    ulcer = float(np.sqrt((dd ** 2).mean()) * 100)  # ulcer index, %
+    profit_factor = (
+        float(wins.sum() / -losses.sum())
+        if len(losses) and losses.sum() != 0
+        else np.nan
+    )
+    ulcer = float(np.sqrt((dd**2).mean()) * 100)  # ulcer index, %
 
     return {
         "n_days": n,
@@ -64,7 +68,9 @@ def risk_report(returns: pd.Series, freq: int = 252) -> dict:
         "annualized": float(ann),
         "volatility": float(vol),
         "sharpe": float(ann / vol) if vol else np.nan,
-        "sortino": float(ann / down_vol) if down_vol and not np.isnan(down_vol) else np.nan,
+        "sortino": float(ann / down_vol)
+        if down_vol and not np.isnan(down_vol)
+        else np.nan,
         "calmar": float(ann / -max_dd) if max_dd < 0 else np.nan,
         "var95_daily": var95,
         "var99_daily": var99,
@@ -133,12 +139,18 @@ def benchmark_report(strat: pd.Series, bench: pd.Series, freq: int = 252) -> dic
     }
 
 
-def walk_forward(close: pd.DataFrame, build_state, weight_fn,
-                 train_days: int = 756, test_days: int = 63,
-                 step_days: int | None = None, cost_bps: float = 5,
-                 volume: pd.DataFrame | None = None,
-                 macro: pd.DataFrame | None = None,
-                 freq: int = 252) -> dict:
+def walk_forward(
+    close: pd.DataFrame,
+    build_state,
+    weight_fn,
+    train_days: int = 756,
+    test_days: int = 63,
+    step_days: int | None = None,
+    cost_bps: float = 5,
+    volume: pd.DataFrame | None = None,
+    macro: pd.DataFrame | None = None,
+    freq: int = 252,
+) -> dict:
     """Anchored walk-forward with frozen weights (see module docstring).
 
     build_state(close_slice, volume_slice, macro_slice) -> MarketState
@@ -160,12 +172,15 @@ def walk_forward(close: pd.DataFrame, build_state, weight_fn,
         w = weight_fn(state)
         w = w[[c for c in w.columns if not c.startswith("_")]]
         last = w.iloc[-1]
-        pos = pd.DataFrame([last.values] * test_days,
-                           index=idx[te], columns=w.columns)
-        folds.append({"train_start": str(idx[tr.start]),
-                      "train_end": str(idx[tr.stop - 1]),
-                      "test_start": str(idx[te.start]),
-                      "test_end": str(idx[te.stop - 1])})
+        pos = pd.DataFrame([last.values] * test_days, index=idx[te], columns=w.columns)
+        folds.append(
+            {
+                "train_start": str(idx[tr.start]),
+                "train_end": str(idx[tr.stop - 1]),
+                "test_start": str(idx[te.start]),
+                "test_end": str(idx[te.stop - 1]),
+            }
+        )
         positions.append(pos)
         start += step_days
     if not folds:
@@ -183,22 +198,47 @@ def walk_forward(close: pd.DataFrame, build_state, weight_fn,
     }
 
 
-def promotion_gates(oos_risk: dict, regimes: dict, bench: dict,
-                    thresholds: dict) -> list[dict]:
+def promotion_gates(
+    oos_risk: dict, regimes: dict, bench: dict, thresholds: dict
+) -> list[dict]:
     """Evaluate the promotion gate checklist. Every gate must pass."""
-    worst_regime_sharpe = min((v["sharpe"] for v in regimes.values()
-                               if not np.isnan(v["sharpe"])), default=np.nan)
+    worst_regime_sharpe = min(
+        (v["sharpe"] for v in regimes.values() if not np.isnan(v["sharpe"])),
+        default=np.nan,
+    )
     checks = [
         ("oos_sharpe", oos_risk["sharpe"], thresholds["min_oos_sharpe"], ">="),
-        ("oos_max_drawdown", oos_risk["max_drawdown"], thresholds["max_oos_drawdown"], ">="),
+        (
+            "oos_max_drawdown",
+            oos_risk["max_drawdown"],
+            thresholds["max_oos_drawdown"],
+            ">=",
+        ),
         ("oos_var95_daily", oos_risk["var95_daily"], thresholds["min_oos_var95"], ">="),
-        ("worst_regime_sharpe", worst_regime_sharpe, thresholds["min_regime_sharpe"], ">="),
-        ("information_ratio", bench["information_ratio"], thresholds["min_information_ratio"], ">="),
+        (
+            "worst_regime_sharpe",
+            worst_regime_sharpe,
+            thresholds["min_regime_sharpe"],
+            ">=",
+        ),
+        (
+            "information_ratio",
+            bench["information_ratio"],
+            thresholds["min_information_ratio"],
+            ">=",
+        ),
         ("oos_calmar", oos_risk["calmar"], thresholds["min_oos_calmar"], ">="),
     ]
     out = []
     for name, value, thresh, op in checks:
         passed = bool(value >= thresh) if not np.isnan(value) else False
-        out.append({"gate": name, "value": (None if np.isnan(value) else float(value)),
-                    "threshold": float(thresh), "op": op, "passed": passed})
+        out.append(
+            {
+                "gate": name,
+                "value": (None if np.isnan(value) else float(value)),
+                "threshold": float(thresh),
+                "op": op,
+                "passed": passed,
+            }
+        )
     return out

@@ -1,8 +1,9 @@
 """Build a serializable scenario matrix from supplied returns and stress rows."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
 
 MAX_SCENARIO_ASSETS = 256
@@ -37,8 +38,10 @@ def _matrix(source: object, assets: list[str], *, limit: int) -> list[list[float
 def _validate_assets(assets: object) -> list[str]:
     if not isinstance(assets, list) or len(assets) > MAX_SCENARIO_ASSETS:
         raise ValueError("scenario assets require a bounded symbol list")
-    if any(type(x) is not str or not x.strip() or not x.isprintable()
-           or len(x) > 64 for x in assets) or len(set(assets)) != len(assets):
+    if any(
+        type(x) is not str or not x.strip() or not x.isprintable() or len(x) > 64
+        for x in assets
+    ) or len(set(assets)) != len(assets):
         raise ValueError("scenario assets require unique typed symbol identities")
     # Caller-owned symbols are untrusted; never leave a mutable alias in the
     # produced risk document after validating their exact identities.
@@ -85,27 +88,34 @@ def _stress_rows(assets: list[str], policy: dict[str, Any]) -> list[list[float]]
     return rows
 
 
-def apply(doc: dict, returns: list[list[float]] | None = None,
-          assets: list[str] | None = None) -> dict:
+def apply(
+    doc: dict, returns: list[list[float]] | None = None, assets: list[str] | None = None
+) -> dict:
     if not isinstance(doc, dict):
         raise TypeError("scenario research requires a document mapping")
     out = deepcopy(doc)
     policy = doc.get("policy") or {}
     current = doc.get("scenarios") or {}
     market = doc.get("market") or {}
-    if (not isinstance(policy, dict) or not isinstance(current, dict)
-            or not isinstance(market, dict)):
+    if (
+        not isinstance(policy, dict)
+        or not isinstance(current, dict)
+        or not isinstance(market, dict)
+    ):
         raise ValueError("scenario source and policy must be mappings")
     allocation = policy.get("allocation", policy)
     if not isinstance(allocation, dict):
         raise ValueError("scenario stress policy must be a mapping")
-    source_assets = (assets if assets is not None else
-                     current.get("assets") or _assets(doc))
+    source_assets = (
+        assets if assets is not None else current.get("assets") or _assets(doc)
+    )
     symbols = _validate_assets(source_assets)
     if not symbols:
         raise ValueError("scenario risk requires explicit nonempty asset identities")
     raw = returns if returns is not None else market.get("returns")
-    historical = _matrix(raw, symbols, limit=MAX_HISTORICAL_SCENARIOS) if raw is not None else []
+    historical = (
+        _matrix(raw, symbols, limit=MAX_HISTORICAL_SCENARIOS) if raw is not None else []
+    )
     stress = _stress_rows(symbols, allocation)
     assets = symbols
     matrix = historical + stress
@@ -114,7 +124,9 @@ def apply(doc: dict, returns: list[list[float]] | None = None,
         "returns": matrix,
         "historical_count": len(historical),
         "stress_count": len(stress),
-        "source": "supplied_returns_plus_policy_stress" if historical else "policy_stress_only",
+        "source": "supplied_returns_plus_policy_stress"
+        if historical
+        else "policy_stress_only",
         "reason_codes": (["missing_historical_returns"] if not historical else []),
         "historical_source_first_known_attested": False,
         "stress_rows_are_modeled_hypotheses": True,

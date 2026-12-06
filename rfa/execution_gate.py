@@ -4,10 +4,11 @@ A candidate paper plan is NOT a broker instruction or an authorization.
 Existing outstanding orders are untrusted inventory and must be accounted for
 before describing cash and sellable quantity as available.
 """
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 
 from rfa.gate import apply as recompute_advisory_gate
 from rfa.orders import apply as independently_generate_plan
@@ -27,7 +28,8 @@ def _finite_number(value: object) -> float:
 
 
 def _existing_reservations(
-    doc: dict, positions: dict[str, dict],
+    doc: dict,
+    positions: dict[str, dict],
 ) -> tuple[float, dict[str, float], bool]:
     """Local worst-case reservations; no claims of broker-reconciled inventory."""
     raw = doc["open_orders"] if "open_orders" in doc else []
@@ -40,8 +42,12 @@ def _existing_reservations(
         if not isinstance(pending, dict):
             raise ValueError("malformed existing order")
         symbol, side = pending.get("symbol"), pending.get("side")
-        if (type(symbol) is not str or symbol == "CASH"
-                or symbol not in positions or side not in ("BUY", "SELL")):
+        if (
+            type(symbol) is not str
+            or symbol == "CASH"
+            or symbol not in positions
+            or side not in ("BUY", "SELL")
+        ):
             raise ValueError("existing order instrument/side unsupported")
         qty = _finite_number(pending["remaining_quantity"])
         price = _finite_number(pending["limit_price"])
@@ -86,8 +92,10 @@ def apply(doc: dict) -> dict:
         fresh_gate = recompute_advisory_gate(doc)["gate"]
     except (ValueError, TypeError, KeyError, IndexError, OverflowError, AttributeError):
         fresh_gate = {
-            "act": False, "research_risk_screen_passed": False,
-            "new_risk_authorized": False, "broker_execution_allowed": False,
+            "act": False,
+            "research_risk_screen_passed": False,
+            "new_risk_authorized": False,
+            "broker_execution_allowed": False,
             "reason_codes": ["missing_or_invalid_final_target_evidence"],
         }
         reasons.append("independent_final_target_gate_recomputation_failed")
@@ -102,8 +110,15 @@ def apply(doc: dict) -> dict:
         canonical = independently_generate_plan(doc)["order_plan"]
         if plan != canonical:
             reasons.append("order_intents_not_canonical")
-    except (ValueError, TypeError, KeyError, OverflowError, ZeroDivisionError,
-            AttributeError, IndexError):
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OverflowError,
+        ZeroDivisionError,
+        AttributeError,
+        IndexError,
+    ):
         reasons.append("paper_plan_recomputation_failed")
 
     cash = 0.0
@@ -114,9 +129,11 @@ def apply(doc: dict) -> dict:
         if not isinstance(inventory, list) or not inventory:
             raise ValueError("missing holdings")
         for row in inventory:
-            if (not isinstance(row, dict)
-                    or type(row.get("ticker")) is not str
-                    or row["ticker"] in positions):
+            if (
+                not isinstance(row, dict)
+                or type(row.get("ticker")) is not str
+                or row["ticker"] in positions
+            ):
                 raise ValueError("malformed or duplicate holdings")
             positions[row["ticker"]] = row
         total = _finite_number(book["total_market_value"])
@@ -124,8 +141,13 @@ def apply(doc: dict) -> dict:
         floor = _finite_number((policy.get("constraints") or {}).get("cash_floor", 0))
         actual_cash = _finite_number(positions["CASH"]["market_value"])
         cash = actual_cash - total * floor
-        if (total <= 0 or not 0 <= floor <= 1
-                or actual_cash < 0 or not math.isfinite(cash) or cash < 0):
+        if (
+            total <= 0
+            or not 0 <= floor <= 1
+            or actual_cash < 0
+            or not math.isfinite(cash)
+            or cash < 0
+        ):
             raise ValueError("unfunded cash")
     except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
         reasons.append("invalid_or_negative_uncommitted_cash")
@@ -166,14 +188,20 @@ def apply(doc: dict) -> dict:
         try:
             if not isinstance(order, dict):
                 raise ValueError("order must be a mapping")
-            symbol, side, order_id = (
-                order["symbol"], order["side"], order["order_id"])
-            if (type(symbol) is not str or symbol not in positions
-                    or symbol == "CASH" or side not in ("BUY", "SELL")
-                    or type(order_id) is not str or not order_id):
+            symbol, side, order_id = (order["symbol"], order["side"], order["order_id"])
+            if (
+                type(symbol) is not str
+                or symbol not in positions
+                or symbol == "CASH"
+                or side not in ("BUY", "SELL")
+                or type(order_id) is not str
+                or not order_id
+            ):
                 raise ValueError("unknown order symbol, side or id")
-            qty, px = (_finite_number(order["quantity"]),
-                       _finite_number(order["limit_price"]))
+            qty, px = (
+                _finite_number(order["quantity"]),
+                _finite_number(order["limit_price"]),
+            )
             if order_id in ids:
                 reasons.append("duplicate_order_id")
             ids.add(order_id)
@@ -213,9 +241,11 @@ def apply(doc: dict) -> dict:
         "reason_codes": sorted(set(reasons)) or ["paper_safety_checks_passed"],
         "reserved_buy_notional": round(spent, 2) if math.isfinite(spent) else 0.0,
         "pending_buy_reserved_notional": (
-            None if pending_inventory_invalid else round(pending_buy, 2)),
+            None if pending_inventory_invalid else round(pending_buy, 2)
+        ),
         "pending_sell_reserved_quantity": (
-            None if pending_inventory_invalid else dict(sorted(pending_sell.items()))),
+            None if pending_inventory_invalid else dict(sorted(pending_sell.items()))
+        ),
         "available_uncommitted_cash": round(remaining_cash, 2),
         "original_broker_reservations_attested": False,
     }

@@ -1,4 +1,5 @@
 """Installed-application synthetic E2E contract tests."""
+
 from __future__ import annotations
 
 import os

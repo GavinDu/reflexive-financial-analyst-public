@@ -1,14 +1,25 @@
 """Tests for the latent-factor event model (synthetic market with known structure)."""
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from reflexive.research.hidden import (
-    extract_latent_factors, estimate_betas, factor_neutral_returns,
-    detect_price_shocks, make_events, build_event_matrix,
-    group_by_signature, kl_divergence, conditional_distributions,
-    scenario_mixture, synthetic_event, current_pressures, detect_conflicts,
-    walk_forward_event_score, summarize_walk_forward, run_mvp,
+    build_event_matrix,
+    conditional_distributions,
+    detect_conflicts,
+    detect_price_shocks,
+    estimate_betas,
+    extract_latent_factors,
+    factor_neutral_returns,
+    group_by_signature,
+    kl_divergence,
+    make_events,
+    run_mvp,
+    scenario_mixture,
+    summarize_walk_forward,
+    synthetic_event,
+    walk_forward_event_score,
 )
 
 GOLD = ["GLD", "SLV", "GDX"]
@@ -45,8 +56,9 @@ def _synth(n_days=800, seed=7):
             if kind == "eq" and a in GOLD:
                 r[i] += 0.008
         rets[a] = r
-    return pd.DataFrame({a: 100 * np.exp(np.cumsum(r))
-                         for a, r in rets.items()}, index=idx)
+    return pd.DataFrame(
+        {a: 100 * np.exp(np.cumsum(r)) for a, r in rets.items()}, index=idx
+    )
 
 
 def _pipeline(close):
@@ -61,8 +73,7 @@ def _pipeline(close):
 
 def test_pca_factors():
     close = _synth()
-    fac, loadings, expl = extract_latent_factors(
-        close.pct_change().fillna(0.0), 3)
+    fac, loadings, expl = extract_latent_factors(close.pct_change().fillna(0.0), 3)
     assert fac.shape == (800, 3)
     assert abs(fac.std().mean() - 1.0) < 0.05
     assert expl.sum() <= 1.0 + 1e-9
@@ -100,13 +111,18 @@ def test_groups_recover_true_clusters():
     # the grouping principle: within-true-group signature distance <
     # cross-group distance (not a brittle fixed-k cluster assertion)
     from scipy.spatial.distance import pdist, squareform
+
     from reflexive.research.hidden import response_signatures
+
     close = _synth()
     _, _, _, _, events = _pipeline(close)
     mat = build_event_matrix(events, ASSETS)
     sig = response_signatures(mat)
-    d = pd.DataFrame(squareform(pdist(sig.values, metric="cosine")),
-                     index=sig.index, columns=sig.index)
+    d = pd.DataFrame(
+        squareform(pdist(sig.values, metric="cosine")),
+        index=sig.index,
+        columns=sig.index,
+    )
     iu = np.triu_indices(len(GOLD), k=1)
     within_gold = d.loc[GOLD, GOLD].values[iu].mean()
     within_eq = d.loc[EQ, EQ].values[iu].mean()
@@ -133,8 +149,9 @@ def test_synthetic_event_weights():
     assert abs(syn["weights"].sum() - 1.0) < 1e-9
     assert syn["ess"] > 1.0
     # nearest event gets the top weight
-    assert syn["contributors"].iloc[0]["weight"] >= \
-        syn["contributors"].iloc[-1]["weight"]
+    assert (
+        syn["contributors"].iloc[0]["weight"] >= syn["contributors"].iloc[-1]["weight"]
+    )
 
 
 def test_conditional_distributions():
@@ -145,7 +162,7 @@ def test_conditional_distributions():
     w = pd.Series(0.0, index=fwd.index)
     for f in (0.19, 0.50, 0.81):
         d = close.index[int(len(close) * f)]
-        w.loc[d - pd.tseries.offsets.BDay(10):d - pd.tseries.offsets.BDay(1)] = 1.0
+        w.loc[d - pd.tseries.offsets.BDay(10) : d - pd.tseries.offsets.BDay(1)] = 1.0
     w = w / w.sum()
     rep = conditional_distributions(pd.DataFrame({"GLD": fwd}), w)
     assert rep.loc[0, "kl_cond_vs_uncond"] > 0.05
@@ -165,9 +182,10 @@ def test_conflict_detection():
     # geopolitical risk bullish for gold, but a concurrent risk-on equity
     # bid bearish for gold -> genuine conflict on GLD, none on VOO
     pressures = pd.Series({"gold": 0.9, "equities": 0.8, "rates": -0.2})
-    betas = pd.DataFrame({"gold": [0.8, 0.1], "equities": [-0.4, 0.9],
-                          "rates": [-0.6, 0.5]},
-                         index=["GLD", "VOO"])
+    betas = pd.DataFrame(
+        {"gold": [0.8, 0.1], "equities": [-0.4, 0.9], "rates": [-0.6, 0.5]},
+        index=["GLD", "VOO"],
+    )
     out = detect_conflicts(pressures, betas, ["GLD", "VOO"])
     gld = out.set_index("asset").loc["GLD"]
     voo = out.set_index("asset").loc["VOO"]
@@ -178,8 +196,9 @@ def test_conflict_detection():
 
 def test_walk_forward_runs():
     close = _synth(n_days=650)
-    df = walk_forward_event_score(close, "GLD", horizon=5, step=126,
-                                  min_events=3, z_thresh=2.5, min_assets=2)
+    df = walk_forward_event_score(
+        close, "GLD", horizon=5, step=126, min_events=3, z_thresh=2.5, min_assets=2
+    )
     assert not df.empty
     assert df["ll_gain"].notna().all()
     s = summarize_walk_forward(df)
@@ -198,8 +217,7 @@ def test_walk_forward_shrinkage_dampens():
 
 def test_mvp_end_to_end():
     close = _synth(n_days=600)
-    res = run_mvp(close=close, assets=ASSETS, news_events=[],
-                  n_factors=3)
+    res = run_mvp(close=close, assets=ASSETS, news_events=[], n_factors=3)
     assert res["n_events"] > 0
     assert set(res["scenarios"]) == {"GLD", "VOO"}
     assert "GLD" in res["groups"] and "VOO" in res["groups"]

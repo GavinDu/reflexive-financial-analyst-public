@@ -8,6 +8,7 @@ Local hashes are NOT an external signature or WORM archive. The expected
 manifest SHA-256 must come from a separately pinned source. A replay proves
 reproducibility of *this* pipeline, not that market data were genuinely PIT.
 """
+
 from __future__ import annotations
 
 import json
@@ -34,8 +35,13 @@ _MAX_ATTACHMENTS = 32
 
 
 def _encoded(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf8")
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf8")
 
 
 def _sha(value: bytes) -> str:
@@ -75,9 +81,14 @@ def _runtime() -> dict:
 
 
 def _steps(steps: list[str] | tuple[str, ...]) -> tuple[str, ...]:
-    if (not steps or len(set(steps)) != len(steps)
-            or any(step not in _ALLOWED_STEPS for step in steps)):
-        raise ValueError("only distinct, allowlisted deterministic steps can be replayed")
+    if (
+        not steps
+        or len(set(steps)) != len(steps)
+        or any(step not in _ALLOWED_STEPS for step in steps)
+    ):
+        raise ValueError(
+            "only distinct, allowlisted deterministic steps can be replayed"
+        )
     return tuple(steps)
 
 
@@ -87,16 +98,33 @@ def _reject_replay_authority(doc: dict) -> None:
     This is a syntactic deny check, NOT confirmation of any owner/custodian.
     """
     surfaces = (
-        (doc, ("act", "broker_execution_allowed", "new_risk_authorized",
-               "order_submission_authorized", "tool_execution_allowed")),
-        (doc.get("gate"), ("act", "broker_execution_allowed",
-                           "new_risk_authorized")),
-        (doc.get("execution_gate"), ("broker_execution_allowed",
-                                     "new_risk_authorized",
-                                     "order_submission_authorized")),
-        (doc.get("order_plan"), ("broker_execution_allowed",
-                                 "new_risk_authorized",
-                                 "order_submission_authorized")),
+        (
+            doc,
+            (
+                "act",
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+                "tool_execution_allowed",
+            ),
+        ),
+        (doc.get("gate"), ("act", "broker_execution_allowed", "new_risk_authorized")),
+        (
+            doc.get("execution_gate"),
+            (
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+            ),
+        ),
+        (
+            doc.get("order_plan"),
+            (
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+            ),
+        ),
     )
     for node, keys in surfaces:
         if node is None:
@@ -106,14 +134,20 @@ def _reject_replay_authority(doc: dict) -> None:
         for key in keys:
             if key in node and node[key] is not False:
                 raise ValueError(
-                    "live broker permission is not a replayable capability")
+                    "live broker permission is not a replayable capability"
+                )
 
 
-def run_pipeline(doc: dict, steps: list[str] | tuple[str, ...]) -> tuple[dict, list[dict]]:
+def run_pipeline(
+    doc: dict, steps: list[str] | tuple[str, ...]
+) -> tuple[dict, list[dict]]:
     """Run recorded pure transforms; never call a broker or network loader."""
     _steps(steps)
-    if (not isinstance(doc, dict) or doc.get("schema") != "rfa/1"
-            or not isinstance(doc.get("asof"), str)):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("schema") != "rfa/1"
+        or not isinstance(doc.get("asof"), str)
+    ):
         raise ValueError("replay requires an rfa/1 document with decision asof")
     _utc(doc["asof"])
     _reject_replay_authority(doc)
@@ -147,8 +181,9 @@ def _child_directory(parent_fd: int, name: str) -> int:
     if name in ("", ".", "..") or "/" in name:
         raise ValueError("invalid replay archive child directory")
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                     dir_fd=parent_fd)
+        fd = os.open(
+            name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd
+        )
     except OSError as exc:
         raise ValueError("linked or missing replay archive directory") from exc
     return fd
@@ -159,24 +194,38 @@ def _archive_bytes(dir_fd: int, name: str) -> bytes:
     if name in ("", ".", "..") or "/" in name:
         raise ValueError("invalid replay artifact name")
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                     dir_fd=dir_fd)
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
     except OSError as exc:
         raise ValueError("linked or missing replay archive artifact") from exc
     try:
         first = os.fstat(fd)
-        if (not stat.S_ISREG(first.st_mode) or first.st_nlink != 1
-                or first.st_size > _MAX_INPUT_BYTES):
+        if (
+            not stat.S_ISREG(first.st_mode)
+            or first.st_nlink != 1
+            or first.st_size > _MAX_INPUT_BYTES
+        ):
             raise ValueError("linked or oversized replay archive artifact")
         with os.fdopen(fd, "rb", closefd=False) as source:
             body = source.read(_MAX_INPUT_BYTES + 1)
         last = os.fstat(fd)
-        if (len(body) > _MAX_INPUT_BYTES
-                or (first.st_dev, first.st_ino, first.st_size, first.st_mtime_ns,
-                    first.st_ctime_ns)
-                != (last.st_dev, last.st_ino, last.st_size, last.st_mtime_ns,
-                    last.st_ctime_ns)
-                or len(body) != last.st_size):
+        if (
+            len(body) > _MAX_INPUT_BYTES
+            or (
+                first.st_dev,
+                first.st_ino,
+                first.st_size,
+                first.st_mtime_ns,
+                first.st_ctime_ns,
+            )
+            != (
+                last.st_dev,
+                last.st_ino,
+                last.st_size,
+                last.st_mtime_ns,
+                last.st_ctime_ns,
+            )
+            or len(body) != last.st_size
+        ):
             raise ValueError("replay archive artifact changed during read")
         return body
     finally:
@@ -207,16 +256,18 @@ def _read_archive_snapshot(folder: Path, expected_sha256: str) -> tuple:
             if not isinstance(parsed, dict):
                 raise TypeError("invalid replay manifest document")
             inventory = parsed.get("attachments")
-            if (not isinstance(inventory, dict)
-                    or len(inventory) > _MAX_ATTACHMENTS
-                    or any(not isinstance(k, str) or not k
-                           for k in inventory)):
+            if (
+                not isinstance(inventory, dict)
+                or len(inventory) > _MAX_ATTACHMENTS
+                or any(not isinstance(k, str) or not k for k in inventory)
+            ):
                 raise ValueError("invalid replay archive attachment inventory")
             blobs: dict[str, bytes] = {}
             names = set()
             for digest in inventory.values():
-                if (not isinstance(digest, str)
-                        or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                if not isinstance(digest, str) or not re.fullmatch(
+                    r"[0-9a-f]{64}", digest
+                ):
                     raise ValueError("invalid recorded attachment digest")
                 names.add(digest + ".bin")
             expected_root = {"manifest.json", "input.json", "output.json"}
@@ -250,9 +301,12 @@ def _write_unchanged(path: Path, body: bytes) -> None:
     directory_fd = _archive_directory(path.parent)
     try:
         try:
-            fd = os.open(path.name, os.O_WRONLY | os.O_CREAT |
-                         os.O_EXCL | os.O_NOFOLLOW, 0o600,
-                         dir_fd=directory_fd)
+            fd = os.open(
+                path.name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                0o600,
+                dir_fd=directory_fd,
+            )
         except FileExistsError:
             if _archive_bytes(directory_fd, path.name) != body:
                 raise ValueError("immutable replay artifact changed")
@@ -265,9 +319,13 @@ def _write_unchanged(path: Path, body: bytes) -> None:
         os.close(directory_fd)
 
 
-def record_bundle(doc: dict, *, directory: str | Path,
-                  steps: list[str] | tuple[str, ...],
-                  attachments: dict[str, str | Path] | None = None) -> dict:
+def record_bundle(
+    doc: dict,
+    *,
+    directory: str | Path,
+    steps: list[str] | tuple[str, ...],
+    attachments: dict[str, str | Path] | None = None,
+) -> dict:
     """Record a deterministic replay archive; no live or paper order action."""
     steps = _steps(steps)
     result, stage_hashes = run_pipeline(doc, steps)
@@ -281,9 +339,11 @@ def record_bundle(doc: dict, *, directory: str | Path,
         raise ValueError("too many replay source attachments")
     total_bytes = 0
     for name, path in sorted((attachments or {}).items()):
-        if (not isinstance(name, str)
-                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name)
-                or ".." in name):
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name)
+            or ".." in name
+        ):
             raise ValueError("invalid replay attachment label")
         file = Path(path)
         # The previous path-check-then-read_bytes sequence allowed a source
@@ -306,8 +366,7 @@ def record_bundle(doc: dict, *, directory: str | Path,
     # Require a predeclared digest of each source in the exact input doc.
     receipt_map = doc.get("replay_source_receipts", {})
     hashes = {name: _sha(body) for name, body in attachment_blobs.items()}
-    if (not isinstance(receipt_map, dict)
-            or receipt_map != hashes):
+    if not isinstance(receipt_map, dict) or receipt_map != hashes:
         raise ValueError("decision-attached source receipts must exactly match files")
     pinned = {
         "schema": "rfa/replay-bundle/2",
@@ -318,8 +377,10 @@ def record_bundle(doc: dict, *, directory: str | Path,
         "stage_hashes": stage_hashes,
         "attachments": hashes,
         "decision_source_binding": (
-            "self_declared_source_digest_match_only" if hashes
-            else "no_external_source_attached"),
+            "self_declared_source_digest_match_only"
+            if hashes
+            else "no_external_source_attached"
+        ),
         "runtime": _runtime(),
         "scope": "deterministic_research_stages_only",
         "market_source_truth_attested": False,
@@ -351,8 +412,9 @@ def verify_bundle(bundle_path: str | Path, *, expected_sha256: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
         raise ValueError("expected replay SHA-256 must be externally pinned")
     folder = Path(bundle_path)
-    (manifest_bytes, raw_input, raw_output,
-     archived_blobs) = _read_archive_snapshot(folder, expected_sha256)
+    (manifest_bytes, raw_input, raw_output, archived_blobs) = _read_archive_snapshot(
+        folder, expected_sha256
+    )
     manifest = json.loads(manifest_bytes)
     recorded = manifest.pop("manifest_sha256", None)
     if recorded != expected_sha256 or _sha(_encoded(manifest)) != expected_sha256:
@@ -361,8 +423,10 @@ def verify_bundle(bundle_path: str | Path, *, expected_sha256: str) -> dict:
         raise ValueError("unbound or unsupported replay manifest format")
     if manifest["runtime"] != _runtime():
         raise ValueError("source implementation or runtime versions changed")
-    if (_sha(raw_input) != manifest["input_sha256"]
-            or _sha(raw_output) != manifest["output_sha256"]):
+    if (
+        _sha(raw_input) != manifest["input_sha256"]
+        or _sha(raw_output) != manifest["output_sha256"]
+    ):
         raise ValueError("recorded replay input or output was changed")
     attachments = manifest["attachments"]
     for digest in attachments.values():
@@ -372,11 +436,16 @@ def verify_bundle(bundle_path: str | Path, *, expected_sha256: str) -> dict:
     # A historical bundle without source-to-input linkage cannot be used
     # to claim full source reconstruction. The SHA of each archived file
     # must already exist in the actual input document of this decision.
-    if (not isinstance(doc, dict)
-            or doc.get("replay_source_receipts", {}) != manifest["attachments"]
-            or manifest["decision_source_binding"] != (
-                "self_declared_source_digest_match_only"
-                if manifest["attachments"] else "no_external_source_attached")):
+    if (
+        not isinstance(doc, dict)
+        or doc.get("replay_source_receipts", {}) != manifest["attachments"]
+        or manifest["decision_source_binding"]
+        != (
+            "self_declared_source_digest_match_only"
+            if manifest["attachments"]
+            else "no_external_source_attached"
+        )
+    ):
         raise ValueError("replay source attachment binding mismatch")
     output, stages = run_pipeline(doc, manifest["steps"])
     if stages != manifest["stage_hashes"] or _encoded(output) != raw_output:
@@ -384,7 +453,8 @@ def verify_bundle(bundle_path: str | Path, *, expected_sha256: str) -> dict:
     return {
         "status": "verified_deterministic_local_replay",
         "manifest_sha256": expected_sha256,
-        "steps": stages, "n_attachments": len(manifest["attachments"]),
+        "steps": stages,
+        "n_attachments": len(manifest["attachments"]),
         "decision_source_binding_verified": True,
         "source_bytes_used_in_calculation_attested": False,
         "externally_attested": False,

@@ -1,4 +1,5 @@
 """P42 challenger: replay bundles must not trust same-byte linked archives."""
+
 from hashlib import sha256
 from pathlib import Path
 
@@ -11,7 +12,8 @@ def _doc(source=None):
     doc = {"schema": "rfa/1", "asof": "2026-11-11T14:00:00Z"}
     if source is not None:
         doc["replay_source_receipts"] = {
-            "prices": sha256(source.read_bytes()).hexdigest()}
+            "prices": sha256(source.read_bytes()).hexdigest()
+        }
     return doc
 
 
@@ -20,21 +22,29 @@ def _bundle(tmp_path, *, with_source=False):
         source = tmp_path / "quotes.csv"
         source.write_text("time,SPY\n2026-11-11T14:00:00Z,100\n")
         doc = _doc(source)
-        saved = record_bundle(doc, directory=tmp_path / "records",
-                              steps=["brief"], attachments={"prices": source})
+        saved = record_bundle(
+            doc,
+            directory=tmp_path / "records",
+            steps=["brief"],
+            attachments={"prices": source},
+        )
     else:
         doc = _doc()
-        saved = record_bundle(doc, directory=tmp_path / "records",
-                              steps=["brief"])
+        saved = record_bundle(doc, directory=tmp_path / "records", steps=["brief"])
     return Path(saved["bundle_path"]), saved["manifest_sha256"], doc
 
 
 def test_original_content_addressed_bundle_remains_replayable(tmp_path):
     folder, expected, doc = _bundle(tmp_path)
     assert verify_bundle(folder, expected_sha256=expected)["status"] == (
-        "verified_deterministic_local_replay")
-    assert record_bundle(doc, directory=tmp_path / "records",
-                         steps=["brief"])["manifest_sha256"] == expected
+        "verified_deterministic_local_replay"
+    )
+    assert (
+        record_bundle(doc, directory=tmp_path / "records", steps=["brief"])[
+            "manifest_sha256"
+        ]
+        == expected
+    )
 
 
 def test_symlinked_input_is_rejected_even_if_bytes_are_identical(tmp_path):

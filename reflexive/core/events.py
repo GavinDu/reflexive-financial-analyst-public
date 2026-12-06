@@ -1,13 +1,16 @@
 """Shock/decay event studies and channel decomposition."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from ..utils import rolling_beta, zscore
+from ..utils import rolling_beta
 
-def shock_decay_study(close, ticker="SPY", thresh=2.5, vol_window=63,
-                      horizons=(1, 3, 5, 10, 20)):
+
+def shock_decay_study(
+    close, ticker="SPY", thresh=2.5, vol_window=63, horizons=(1, 3, 5, 10, 20)
+):
     """Classify every large shock by what happens *after* it.
 
     decay_n = |cumulative return over n days| / |shock day return|
@@ -27,8 +30,12 @@ def shock_decay_study(close, ticker="SPY", thresh=2.5, vol_window=63,
         shock_ret = ret.iloc[i]
         if pd.isna(shock_ret) or shock_ret == 0:
             continue
-        row = {"date": dt, "shock": shock_ret, "shock_z": z.iloc[i],
-               "dir": int(np.sign(shock_ret))}
+        row = {
+            "date": dt,
+            "shock": shock_ret,
+            "shock_z": z.iloc[i],
+            "dir": int(np.sign(shock_ret)),
+        }
         for h in horizons:
             if i + h < len(px):
                 cum = px.iloc[i + h] / px.iloc[i] - 1
@@ -53,13 +60,20 @@ def shock_decay_study(close, ticker="SPY", thresh=2.5, vol_window=63,
     return ev
 
 
-
 # ---------------------------------------------------------------------------
 # Channel-conflict decomposition: which force won?
 # ---------------------------------------------------------------------------
 
-def decompose_gold_move(gold_ret, d_real_yield=None, d_dxy=None, d_vix=None,
-                        d_oil=None, window=126, min_periods=63):
+
+def decompose_gold_move(
+    gold_ret,
+    d_real_yield=None,
+    d_dxy=None,
+    d_vix=None,
+    d_oil=None,
+    window=126,
+    min_periods=63,
+):
     """Attribute gold's daily moves to competing channels.
 
     Channels: rates (real yield + USD), haven (VIX), energy (oil).
@@ -87,16 +101,18 @@ def decompose_gold_move(gold_ret, d_real_yield=None, d_dxy=None, d_vix=None,
     contrib = pd.DataFrame({k: betas[k] * X[k] for k in X.columns}, index=X.index)
     contrib["residual"] = y - contrib.sum(axis=1)
     chan = pd.DataFrame(index=X.index)
-    chan["rates"] = contrib[[c for c in ("real_yield", "usd")
-                             if c in contrib]].abs().sum(axis=1)
+    chan["rates"] = (
+        contrib[[c for c in ("real_yield", "usd") if c in contrib]].abs().sum(axis=1)
+    )
     chan["haven"] = contrib["vix"].abs() if "vix" in contrib else 0.0
     chan["energy"] = contrib["oil"].abs() if "oil" in contrib else 0.0
     dominant = chan.idxmax(axis=1).rename("dominant_channel")
     return contrib, dominant
 
 
-def liquidation_signature(oil_ret, gold_ret, gold_volshock=None, d_hy=None,
-                          oil_z_window=63):
+def liquidation_signature(
+    oil_ret, gold_ret, gold_volshock=None, d_hy=None, oil_z_window=63
+):
     """Forced-selling flag: oil shock + gold *down* + volume spike (+ wider spreads).
 
     Distinguishes margin-call liquidation (fast reversal -> 'absorb' in the

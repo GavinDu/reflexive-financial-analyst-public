@@ -10,6 +10,7 @@ human APPROVE review (see registry.finalize_promotion).
 - hidden: hidden news-factor research (latent-factor event model) --
   effectiveness must be PROVEN (hidden.effectiveness) before promotion.
 """
+
 from .registry import Registry
 
 __all__ = ["Registry"]

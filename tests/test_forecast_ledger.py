@@ -1,13 +1,16 @@
 """Challenger: immutable PIT evidence is not an as-of backfilled label."""
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import sqlite3
+from datetime import datetime
 
 import pytest
 
 from reflexive.research.forecast_ledger import (
-    ForecastEvidence, ForecastEvidenceLedger, OutcomeEvidence,
+    ForecastEvidence,
+    ForecastEvidenceLedger,
+    OutcomeEvidence,
 )
 from reflexive.research.probability_calibration import chronological_calibration
 
@@ -18,28 +21,38 @@ def _date(iso):
 
 def _forecast(i=1, issued="2026-11-03T14:00:00Z", event="event-1"):
     return ForecastEvidence(
-        forecast_id=f"forecast-{i}", event_id=event, issued_at=issued,
-        horizon_sessions=21, outcome_definition="GLD-positive-21-sessions",
+        forecast_id=f"forecast-{i}",
+        event_id=event,
+        issued_at=issued,
+        horizon_sessions=21,
+        outcome_definition="GLD-positive-21-sessions",
         model_version="research-model/1",
         feature_snapshot_sha256="a" * 64,
-        score=0.8, regime="research-test")
+        score=0.8,
+        regime="research-test",
+    )
 
 
 def _outcome(i=1, event="event-1", outcome=1, available="2026-12-03T14:00:00Z"):
     return OutcomeEvidence(
-        forecast_id=f"forecast-{i}", event_id=event,
+        forecast_id=f"forecast-{i}",
+        event_id=event,
         outcome_definition="GLD-positive-21-sessions",
         outcome_at="2026-12-02T21:00:00Z",
         label_available_at=available,
         label_source_id="unverified-fixture-export",
         label_source_sha256="b" * 64,
-        outcome=outcome)
+        outcome=outcome,
+    )
 
 
-def test_immutable_prediction_and_late_ingested_label_cannot_rewrite_prior_asof(tmp_path):
+def test_immutable_prediction_and_late_ingested_label_cannot_rewrite_prior_asof(
+    tmp_path,
+):
     now = ["2026-11-03T14:01:00Z"]
     ledger = ForecastEvidenceLedger(
-        tmp_path / "predictions.sqlite3", clock=lambda: _date(now[0]))
+        tmp_path / "predictions.sqlite3", clock=lambda: _date(now[0])
+    )
     assert ledger.append_forecast(_forecast())
     assert not ledger.append_forecast(_forecast())
     assert ledger.calibration_records("2026-11-04T15:00:00Z")["n_outcomes"] == 0
@@ -66,39 +79,47 @@ def test_immutable_prediction_and_late_ingested_label_cannot_rewrite_prior_asof(
 
 def test_outcome_requires_matured_independent_timed_evidence(tmp_path):
     ledger = ForecastEvidenceLedger(
-        tmp_path / "predictions.sqlite3",
-        clock=lambda: _date("2026-12-05T14:00:00Z"))
+        tmp_path / "predictions.sqlite3", clock=lambda: _date("2026-12-05T14:00:00Z")
+    )
     with pytest.raises(ValueError, match="without previously recorded"):
         ledger.append_outcome(_outcome())
     ledger.append_forecast(_forecast())
     with pytest.raises(ValueError, match="disagrees"):
         ledger.append_outcome(_outcome(event="different-event"))
     with pytest.raises(ValueError, match="before event"):
-        _outcome().model_copy(update={
-            "label_available_at": _date("2026-12-01T00:00:00Z")})
+        _outcome().model_copy(
+            update={"label_available_at": _date("2026-12-01T00:00:00Z")}
+        )
         OutcomeEvidence(
-            forecast_id="forecast-1", event_id="event-1",
+            forecast_id="forecast-1",
+            event_id="event-1",
             outcome_definition="GLD-positive-21-sessions",
             outcome_at="2026-12-02T21:00:00Z",
             label_available_at="2026-12-01T00:00:00Z",
-            label_source_id="test", label_source_sha256="b"*64, outcome=1)
+            label_source_id="test",
+            label_source_sha256="b" * 64,
+            outcome=1,
+        )
     with pytest.raises(ValueError, match="before its asserted"):
         ledger.append_outcome(_outcome(available="2026-12-06T00:00:00Z"))
     with pytest.raises(ValueError, match="binary|Input should"):
         OutcomeEvidence(
-            forecast_id="forecast-1", event_id="event-1",
+            forecast_id="forecast-1",
+            event_id="event-1",
             outcome_definition="GLD-positive-21-sessions",
             outcome_at="2026-12-02T21:00:00Z",
             label_available_at="2026-12-03T00:00:00Z",
-            label_source_id="test", label_source_sha256="b"*64,
-            outcome=0.3)
+            label_source_id="test",
+            label_source_sha256="b" * 64,
+            outcome=0.3,
+        )
     ledger.close()
 
 
 def test_distinct_forecast_ids_reusing_same_event_are_not_independent_folds(tmp_path):
     ledger = ForecastEvidenceLedger(
-        tmp_path / "predictions.sqlite3",
-        clock=lambda: _date("2027-01-01T14:00:00Z"))
+        tmp_path / "predictions.sqlite3", clock=lambda: _date("2027-01-01T14:00:00Z")
+    )
     ledger.append_forecast(_forecast(1, issued="2026-11-03T14:00:00Z"))
     ledger.append_forecast(_forecast(2, issued="2026-11-04T14:00:00Z"))
     ledger.append_outcome(_outcome(1))
@@ -110,8 +131,8 @@ def test_distinct_forecast_ids_reusing_same_event_are_not_independent_folds(tmp_
 
 def test_backfilled_forecasts_not_visible_to_past_training(tmp_path):
     ledger = ForecastEvidenceLedger(
-        tmp_path / "predictions.sqlite3",
-        clock=lambda: _date("2026-12-05T14:00:00Z"))
+        tmp_path / "predictions.sqlite3", clock=lambda: _date("2026-12-05T14:00:00Z")
+    )
     ledger.append_forecast(_forecast())
     ledger.append_outcome(_outcome())
     assert ledger.calibration_records("2026-11-06T14:00:00Z")["records"] == []
@@ -120,15 +141,15 @@ def test_backfilled_forecasts_not_visible_to_past_training(tmp_path):
     # A backfilled prediction first observed after the outcome must be
     # rejected, rather than quietly entering an underpowered holdout.
     with pytest.raises(ValueError, match="retrospective forecast evidence"):
-        chronological_calibration(
-            present["records"], min_train=10, min_test=10)
+        chronological_calibration(present["records"], min_train=10, min_test=10)
     ledger.close()
 
 
 def test_clock_rollback_rejected_for_future_appends(tmp_path):
     now = ["2026-11-03T14:01:00Z"]
     ledger = ForecastEvidenceLedger(
-        tmp_path / "predictions.sqlite3", clock=lambda: _date(now[0]))
+        tmp_path / "predictions.sqlite3", clock=lambda: _date(now[0])
+    )
     ledger.append_forecast(_forecast())
     now[0] = "2026-11-03T14:00:30Z"
     with pytest.raises(ValueError, match="clock moved backward"):
@@ -139,7 +160,8 @@ def test_clock_rollback_rejected_for_future_appends(tmp_path):
 def test_typed_model_copy_does_not_bypass_boundary_validation(tmp_path):
     now = "2026-12-05T14:00:00Z"
     ledger = ForecastEvidenceLedger(
-        tmp_path / "typed.sqlite3", clock=lambda: _date(now))
+        tmp_path / "typed.sqlite3", clock=lambda: _date(now)
+    )
     forged = _forecast().model_copy(update={"score": float("nan")})
     with pytest.raises(ValueError, match="finite"):
         ledger.append_forecast(forged)
@@ -153,11 +175,12 @@ def test_typed_model_copy_does_not_bypass_boundary_validation(tmp_path):
 
 def test_cross_horizon_same_event_not_counted_twice(tmp_path):
     ledger = ForecastEvidenceLedger(
-        tmp_path / "horizons.sqlite3",
-        clock=lambda: _date("2027-01-01T14:00:00Z"))
+        tmp_path / "horizons.sqlite3", clock=lambda: _date("2027-01-01T14:00:00Z")
+    )
     ledger.append_forecast(_forecast(1))
     second = _forecast(2, issued="2026-11-04T14:00:00Z").model_copy(
-        update={"horizon_sessions": 5})
+        update={"horizon_sessions": 5}
+    )
     ledger.append_forecast(second)
     ledger.append_outcome(_outcome(1))
     ledger.append_outcome(_outcome(2))

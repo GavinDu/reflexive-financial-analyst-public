@@ -4,6 +4,7 @@ This module is planning-only. It does not provide tax advice and never submits
 orders. Tax-law inputs are versioned data files; the code only normalizes and
 applies the selected rates to a hypothetical proposal.
 """
+
 from __future__ import annotations
 
 import csv
@@ -34,7 +35,9 @@ def _num(value: Any) -> float | None:
         return None
 
 
-def load_law(year: int | str | None = None, law_dir: str | Path = DEFAULT_LAW_DIR) -> dict[str, Any]:
+def load_law(
+    year: int | str | None = None, law_dir: str | Path = DEFAULT_LAW_DIR
+) -> dict[str, Any]:
     directory = Path(law_dir)
     requested = str(year or "2026")
     path = directory / f"{requested}.yaml"
@@ -56,19 +59,25 @@ def load_lots(path: str | Path = DEFAULT_LOTS) -> list[dict[str, Any]]:
         ticker = str(row.get("ticker", "")).strip().upper()
         if not ticker:
             continue
-        out.append({
-            "ticker": ticker,
-            "quantity": _num(row.get("quantity")),
-            "cost_basis_per_unit": _num(row.get("cost_basis_per_unit")),
-            "acquired_at": row.get("acquired_at") or None,
-            "account": row.get("account") or None,
-            "tax_character": row.get("tax_character") or None,
-        })
+        out.append(
+            {
+                "ticker": ticker,
+                "quantity": _num(row.get("quantity")),
+                "cost_basis_per_unit": _num(row.get("cost_basis_per_unit")),
+                "acquired_at": row.get("acquired_at") or None,
+                "account": row.get("account") or None,
+                "tax_character": row.get("tax_character") or None,
+            }
+        )
     return out
 
 
 def _lot_ready(lot: dict[str, Any]) -> bool:
-    return lot.get("quantity") is not None and lot.get("cost_basis_per_unit") is not None and lot.get("acquired_at")
+    return (
+        lot.get("quantity") is not None
+        and lot.get("cost_basis_per_unit") is not None
+        and lot.get("acquired_at")
+    )
 
 
 def _asset_rates(law: dict[str, Any]) -> dict[str, float]:
@@ -88,25 +97,46 @@ def _asset_rates(law: dict[str, Any]) -> dict[str, float]:
     return out
 
 
-def prepare(doc: dict[str, Any], *, profile_path: str | Path = DEFAULT_PROFILE,
-            lots_path: str | Path = DEFAULT_LOTS, law_dir: str | Path = DEFAULT_LAW_DIR,
-            year: int | str | None = None) -> dict[str, Any]:
+def prepare(
+    doc: dict[str, Any],
+    *,
+    profile_path: str | Path = DEFAULT_PROFILE,
+    lots_path: str | Path = DEFAULT_LOTS,
+    law_dir: str | Path = DEFAULT_LAW_DIR,
+    year: int | str | None = None,
+) -> dict[str, Any]:
     out = deepcopy(doc)
-    profile = _read_yaml(profile_path) if Path(profile_path).exists() else {"status": "missing"}
+    profile = (
+        _read_yaml(profile_path)
+        if Path(profile_path).exists()
+        else {"status": "missing"}
+    )
     law = load_law(year or profile.get("tax_year", "2026"), law_dir)
     lots = load_lots(lots_path)
     rates = _asset_rates(law)
 
-    book_tickers = {str(p.get("ticker", "")).upper() for p in (doc.get("book") or {}).get("positions", [])}
+    book_tickers = {
+        str(p.get("ticker", "")).upper()
+        for p in (doc.get("book") or {}).get("positions", [])
+    }
     ready_by_ticker: dict[str, bool] = {}
     for ticker in book_tickers:
         relevant = [x for x in lots if x["ticker"] == ticker]
-        ready_by_ticker[ticker] = bool(relevant) and all(_lot_ready(x) for x in relevant)
-    blocked = sorted(t for t in book_tickers if t not in {"CASH", "SPY", "QQQ"} and not ready_by_ticker.get(t, False))
+        ready_by_ticker[ticker] = bool(relevant) and all(
+            _lot_ready(x) for x in relevant
+        )
+    blocked = sorted(
+        t
+        for t in book_tickers
+        if t not in {"CASH", "SPY", "QQQ"} and not ready_by_ticker.get(t, False)
+    )
     confirmations = list(law.get("inputs_to_confirm", []))
     confirmations.extend(profile.get("inputs_to_confirm", []) or [])
     if blocked:
-        confirmations.append("Fill portfolio/lots.csv cost basis and acquisition dates before selling: " + ", ".join(blocked))
+        confirmations.append(
+            "Fill portfolio/lots.csv cost basis and acquisition dates before selling: "
+            + ", ".join(blocked)
+        )
     out["tax_costs"] = {
         "schema": "rfa/tax-costs/1",
         "stage": "prepared",
@@ -125,8 +155,10 @@ def prepare(doc: dict[str, Any], *, profile_path: str | Path = DEFAULT_PROFILE,
 
 
 def _position_value_map(doc: dict[str, Any]) -> dict[str, float]:
-    return {str(p.get("ticker", "")).upper(): float(p.get("market_value") or 0.0)
-            for p in (doc.get("book") or {}).get("positions", [])}
+    return {
+        str(p.get("ticker", "")).upper(): float(p.get("market_value") or 0.0)
+        for p in (doc.get("book") or {}).get("positions", [])
+    }
 
 
 def evaluate(doc: dict[str, Any]) -> dict[str, Any]:
@@ -141,8 +173,10 @@ def evaluate(doc: dict[str, Any]) -> dict[str, Any]:
 
     assets = list(proposal["assets"])
     new_weights = [float(x) for x in proposal.get("weights", [])]
-    previous = {str(p.get("ticker", "")).upper(): float(p.get("weight") or 0.0)
-                for p in book.get("positions", [])}
+    previous = {
+        str(p.get("ticker", "")).upper(): float(p.get("weight") or 0.0)
+        for p in book.get("positions", [])
+    }
     total = float(book.get("total_market_value") or 0.0)
     rates = tax.get("asset_rates") or {}
     blocked = set(tax.get("sell_blocked_tickers") or [])
@@ -159,10 +193,16 @@ def evaluate(doc: dict[str, Any]) -> dict[str, Any]:
             estimated_tax = None
         else:
             total_tax += estimated_tax
-        rows.append({"ticker": ticker, "sell_weight": sell_weight,
-                     "sell_value": sell_value, "rate": rate,
-                     "estimated_tax": estimated_tax,
-                     "blocked": ticker in blocked and sell_value > 1e-9})
+        rows.append(
+            {
+                "ticker": ticker,
+                "sell_weight": sell_weight,
+                "sell_value": sell_value,
+                "rate": rate,
+                "estimated_tax": estimated_tax,
+                "blocked": ticker in blocked and sell_value > 1e-9,
+            }
+        )
     blocked_sales = [r["ticker"] for r in rows if r["blocked"]]
     tax["stage"] = "evaluated"
     tax["evaluation_status"] = "blocked" if blocked_sales else "complete"

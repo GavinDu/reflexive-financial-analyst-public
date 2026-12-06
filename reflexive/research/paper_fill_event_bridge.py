@@ -4,17 +4,22 @@ A modeled order SUBMIT/ACK/FILL is *fabricated for local conservation tests*.
 No broker, venue, native NautilusTrader event, custody or external authorization
 is ever observed or implied by this bridge.
 """
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy, PaperOrder, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 from reflexive.research.paper_fills import (
-    FillAssumptions, simulate_limit_fill,
+    FillAssumptions,
+    simulate_limit_fill,
 )
 
 
@@ -31,11 +36,15 @@ def _utc(value: str) -> datetime:
 
 
 def replay_single_modeled_bar_fill(
-    *, order: PaperOrder, bar: dict[str, Any],
-    submitted_at: str, evaluated_at: str,
+    *,
+    order: PaperOrder,
+    bar: dict[str, Any],
+    submitted_at: str,
+    evaluated_at: str,
     assumptions: FillAssumptions,
     policy: PaperLedgerPolicy,
-    initial_cash_usd: float, initial_shares: dict[str, float],
+    initial_cash_usd: float,
+    initial_shares: dict[str, float],
     lot_size: float = 1.0,
 ) -> dict:
     """Validate ONE bar fill against canonical funded cash/inventory replay.
@@ -44,10 +53,12 @@ def replay_single_modeled_bar_fill(
     preliminary modeled transitions are explicitly synthetic, so consumers
     cannot treat their event receipts as original broker confirmations.
     """
-    if (not isinstance(order, PaperOrder)
-            or not isinstance(policy, PaperLedgerPolicy)
-            or not isinstance(assumptions, FillAssumptions)
-            or not isinstance(bar, dict)):
+    if (
+        not isinstance(order, PaperOrder)
+        or not isinstance(policy, PaperLedgerPolicy)
+        or not isinstance(assumptions, FillAssumptions)
+        or not isinstance(bar, dict)
+    ):
         raise TypeError("typed modeled bar and paper ledger inputs required")
     order = PaperOrder.model_validate(order.model_dump())
     policy = PaperLedgerPolicy.model_validate(policy.model_dump())
@@ -55,9 +66,11 @@ def replay_single_modeled_bar_fill(
         raise ValueError("modeled bar paper plan SHA differs from pinned order")
     submitted = _utc(submitted_at)
     evaluated = _utc(evaluated_at)
-    if (submitted < _utc(policy.decision_asof)
-            or evaluated > _utc(policy.replay_asof)
-            or evaluated < submitted):
+    if (
+        submitted < _utc(policy.decision_asof)
+        or evaluated > _utc(policy.replay_asof)
+        or evaluated < submitted
+    ):
         raise ValueError("modeled bar clocks outside pinned paper replay window")
     if isinstance(lot_size, bool) or type(lot_size) not in (int, float):
         raise ValueError("modeled bar lot size must be typed numeric")
@@ -66,42 +79,56 @@ def replay_single_modeled_bar_fill(
     # No caller-provided second copy may override it between simulation and
     # the final funded/reconciled cash+owned-share ledger.
     ticket = {
-        "order_id": order.order_id, "symbol": order.symbol,
-        "side": order.side, "quantity": order.quantity,
+        "order_id": order.order_id,
+        "symbol": order.symbol,
+        "side": order.side,
+        "quantity": order.quantity,
         "limit_price": order.limit_price,
-        "lot_size": lot_size, "submitted_at": submitted_at,
+        "lot_size": lot_size,
+        "submitted_at": submitted_at,
     }
     modeled = simulate_limit_fill(
-        ticket, bar, assumptions=assumptions,
+        ticket,
+        bar,
+        assumptions=assumptions,
         evaluated_at=evaluated_at,
     )
     # No speculative ACK or fake zero-fill receipt if the bar is halted,
     # still open, unfunded, late or otherwise not executable in this model.
-    if modeled["status"] not in ("paper_simulated_partial",
-                                  "paper_simulated_full"):
-        raise ValueError(
-            "modeled bar has no eligible fill: " + modeled["reason_code"])
+    if modeled["status"] not in ("paper_simulated_partial", "paper_simulated_full"):
+        raise ValueError("modeled bar has no eligible fill: " + modeled["reason_code"])
 
-    if (_utc(bar["end_at"]) > evaluated
-            or _utc(bar["quote_asof"]) > _utc(bar["start_at"])):
+    if _utc(bar["end_at"]) > evaluated or _utc(bar["quote_asof"]) > _utc(
+        bar["start_at"]
+    ):
         raise ValueError("modeled fill event or quote clock out of order")
-    fill_kind = ("FILL" if modeled["status"] == "paper_simulated_full"
-                 else "PARTIAL_FILL")
+    fill_kind = (
+        "FILL" if modeled["status"] == "paper_simulated_full" else "PARTIAL_FILL"
+    )
     transitions = [
         PaperTransition(
             event_id=order.order_id + ":synthetic-submit",
-            order_id=order.order_id, sequence=1, kind="SUBMIT",
-            occurred_at=submitted_at, known_at=submitted_at,
+            order_id=order.order_id,
+            sequence=1,
+            kind="SUBMIT",
+            occurred_at=submitted_at,
+            known_at=submitted_at,
         ),
         PaperTransition(
             event_id=order.order_id + ":synthetic-ack",
-            order_id=order.order_id, sequence=2, kind="ACK",
-            occurred_at=submitted_at, known_at=submitted_at,
+            order_id=order.order_id,
+            sequence=2,
+            kind="ACK",
+            occurred_at=submitted_at,
+            known_at=submitted_at,
         ),
         PaperTransition(
             event_id=order.order_id + ":synthetic-bar-fill",
-            order_id=order.order_id, sequence=3, kind=fill_kind,
-            occurred_at=bar["end_at"], known_at=evaluated_at,
+            order_id=order.order_id,
+            sequence=3,
+            kind=fill_kind,
+            occurred_at=bar["end_at"],
+            known_at=evaluated_at,
             fill_quantity=modeled["filled_quantity"],
             fill_price=modeled["fill_price"],
             fee_usd=modeled["commission"],
@@ -109,23 +136,25 @@ def replay_single_modeled_bar_fill(
         ),
     ]
     ledger = replay_paper_events(
-        orders=[order], transitions=transitions,
+        orders=[order],
+        transitions=transitions,
         initial_cash_usd=initial_cash_usd,
         initial_shares=initial_shares,
         policy=policy,
     )
-    if (len(ledger["fills"]) != 1
-            or ledger["fills"][0]["quantity"] != modeled["filled_quantity"]
-            or ledger["fills"][0]["price"] != modeled["fill_price"]
-            or ledger["fills"][0]["modeled_fee_usd"] != modeled["commission"]
-            or ledger["broker_execution_allowed"] is not False):
+    if (
+        len(ledger["fills"]) != 1
+        or ledger["fills"][0]["quantity"] != modeled["filled_quantity"]
+        or ledger["fills"][0]["price"] != modeled["fill_price"]
+        or ledger["fills"][0]["modeled_fee_usd"] != modeled["commission"]
+        or ledger["broker_execution_allowed"] is not False
+    ):
         raise ValueError("modeled fill and funded paper inventory differ")
     return {
         "schema": "rfa/single-bar-paper-reconciliation/1",
         "status": "research_only_modeled_single_bar",
         "model_receipt": modeled,
-        "modeled_transitions": [entry.model_dump(mode="json")
-                                for entry in transitions],
+        "modeled_transitions": [entry.model_dump(mode="json") for entry in transitions],
         "paper_replay": ledger,
         "event_origin": "fabricated_for_deterministic_scenario_replay",
         "source_bar_first_known_attested": False,

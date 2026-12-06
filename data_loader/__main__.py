@@ -1,4 +1,5 @@
 """Command-line entry point for the shared data loader package."""
+
 from __future__ import annotations
 
 import sys

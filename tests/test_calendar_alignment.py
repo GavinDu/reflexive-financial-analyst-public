@@ -1,4 +1,5 @@
 """Regression: 24/7 crypto in the same panel as exchange-traded assets."""
+
 import numpy as np
 import pandas as pd
 
@@ -8,12 +9,13 @@ from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 
 
 def _mixed_panel():
-    d = make_synthetic_bars(tickers=["SPY", "TLT", "GLD", "UUP", "HYG",
-                                     "BTC-USD"], years=3, seed=5)
+    d = make_synthetic_bars(
+        tickers=["SPY", "TLT", "GLD", "UUP", "HYG", "BTC-USD"], years=3, seed=5
+    )
     full = pd.date_range(d["close"].index[0], d["close"].index[-1], freq="D")
     c7 = d["close"].reindex(full)
     eq = [c for c in c7.columns if c != "BTC-USD"]
-    c7.loc[c7.index.dayofweek >= 5, eq] = np.nan   # exchanges closed
+    c7.loc[c7.index.dayofweek >= 5, eq] = np.nan  # exchanges closed
     # 24/7 asset trades through the weekend
     c7["BTC-USD"] = c7["BTC-USD"].ffill()
     return d, c7
@@ -23,7 +25,7 @@ def test_mixed_panel_breaks_factors_without_alignment():
     """Documents the failure the helper prevents."""
     _, c7 = _mixed_panel()
     v = factor_volatility(c7)[("SPY", "vol_21d")].dropna()
-    assert len(v) == 0   # 21-row windows never fill across weekend NaNs
+    assert len(v) == 0  # 21-row windows never fill across weekend NaNs
 
 
 def test_alignment_restores_monday_returns_and_vol():

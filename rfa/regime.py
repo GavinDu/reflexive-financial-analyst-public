@@ -3,10 +3,11 @@
 Never infer absent macro inputs to be observed zero. An unknown regime must not
 generate an implicit positive sizing governor. This is NOT a calibrated regime.
 """
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
+from copy import deepcopy
 from typing import Any
 
 _REQUIRED = ("trend", "volatility", "credit_stress")
@@ -15,8 +16,11 @@ _OPTIONAL = ("real_yield_change",)
 
 def _unknown(indicators: dict[str, Any], reason: str) -> dict[str, Any]:
     return {
-        "label": "unknown", "scalar": 0.0, "confidence": 0.0,
-        "reason_codes": [reason], "inputs": deepcopy(indicators),
+        "label": "unknown",
+        "scalar": 0.0,
+        "confidence": 0.0,
+        "reason_codes": [reason],
+        "inputs": deepcopy(indicators),
         "forecast_calibrated": False,
         "source_first_available_attested": False,
     }
@@ -43,13 +47,9 @@ def classify(indicators: dict[str, Any]) -> dict[str, Any]:
         return _unknown(indicators, "missing_regime_inputs")
     if any(name not in indicators or indicators[name] is None for name in _REQUIRED):
         return _unknown(indicators, "missing_core_regime_indicators")
-    parsed = {
-        name: _finite_indicator(indicators, name)
-        for name in _REQUIRED
-    }
+    parsed = {name: _finite_indicator(indicators, name) for name in _REQUIRED}
     if "real_yield_change" in indicators:
-        parsed["real_yield_change"] = _finite_indicator(
-            indicators, "real_yield_change")
+        parsed["real_yield_change"] = _finite_indicator(indicators, "real_yield_change")
     trend = parsed["trend"]
     volatility = parsed["volatility"]
     credit = parsed["credit_stress"]
@@ -76,8 +76,11 @@ def classify(indicators: dict[str, Any]) -> dict[str, Any]:
     # Unknown caller metadata is not one extra corroborating indicator.
     confidence = min(1.0, 0.25 + 0.15 * len(parsed))
     return {
-        "label": label, "scalar": scalar, "confidence": confidence,
-        "reason_codes": reasons, "inputs": deepcopy(indicators),
+        "label": label,
+        "scalar": scalar,
+        "confidence": confidence,
+        "reason_codes": reasons,
+        "inputs": deepcopy(indicators),
         "forecast_calibrated": False,
         "source_first_available_attested": False,
     }

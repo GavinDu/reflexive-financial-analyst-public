@@ -1,4 +1,5 @@
 """Canonical deterministic, fictional market-data fixtures for offline E2E."""
+
 from __future__ import annotations
 
 import hashlib
@@ -63,7 +64,9 @@ def build_fixture(
     returns = close.pct_change().fillna(0.0)
     factors = pd.DataFrame(index=index)
     factors["momentum_5d"] = close.pct_change(5).fillna(0.0).mean(axis=1)
-    factors["volatility_20d"] = returns.rolling(20, min_periods=1).std().fillna(0.0).mean(axis=1)
+    factors["volatility_20d"] = (
+        returns.rolling(20, min_periods=1).std().fillna(0.0).mean(axis=1)
+    )
     factors["drawdown"] = (close.div(close.cummax()).sub(1.0)).min(axis=1)
     weights = pd.DataFrame(
         np.tile(np.array([0.40, 0.35, 0.25]), (periods, 1)),
@@ -108,7 +111,9 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
         or not index.is_unique
         or not index.is_monotonic_increasing
     ):
-        raise ValueError("synthetic timestamps must be unique, ordered and timezone-aware")
+        raise ValueError(
+            "synthetic timestamps must be unique, ordered and timezone-aware"
+        )
     for name, frame in (
         ("close", fixture.close),
         ("volume", fixture.volume),
@@ -117,10 +122,15 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
     ):
         if not isinstance(frame, pd.DataFrame) or not frame.index.equals(index):
             raise ValueError(f"{name} timestamps do not match the canonical calendar")
-        if not frame.columns.is_unique or not np.isfinite(frame.to_numpy(dtype=float)).all():
+        if (
+            not frame.columns.is_unique
+            or not np.isfinite(frame.to_numpy(dtype=float)).all()
+        ):
             raise ValueError(f"{name} contains duplicate columns or nonfinite values")
     if tuple(fixture.close.columns) != SYNTHETIC_SYMBOLS:
-        raise ValueError("synthetic symbol ordering differs from the canonical contract")
+        raise ValueError(
+            "synthetic symbol ordering differs from the canonical contract"
+        )
     if not set(REQUIRED_FACTORS).issubset(fixture.factors.columns):
         raise ValueError("required synthetic factors are missing")
     if (fixture.close.to_numpy(dtype=float) <= 0).any():

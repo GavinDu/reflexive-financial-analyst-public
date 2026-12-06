@@ -29,6 +29,7 @@ Graph -> Bayesian network mapping (documented heuristics, v1):
   * LEADS_TO edges are treated as weak support (weight x 0.3): they carry
     investigative structure, not causal force.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -42,6 +43,7 @@ try:
     from pgmpy.factors.discrete import TabularCPD
     from pgmpy.inference import CausalInference, VariableElimination
     from pgmpy.models import DiscreteBayesianNetwork
+
     _PGMPY = True
 except ImportError:  # pragma: no cover
     _PGMPY = False
@@ -62,8 +64,12 @@ def _edge_weights(store: Store, case_id: str):
     for r in store.list_relationships(case_id):
         if r.source_id == r.target_id:
             continue  # self-loops carry no causal information
-        if r.rel_type not in (RelType.SUPPORTS, RelType.CONTRADICTS,
-                              RelType.LEADS_TO, RelType.CAUSES):
+        if r.rel_type not in (
+            RelType.SUPPORTS,
+            RelType.CONTRADICTS,
+            RelType.LEADS_TO,
+            RelType.CAUSES,
+        ):
             continue
         rels = [rel_by_ev.get(eid, 0.5) for eid in r.evidence_ids] or [0.5]
         w = r.confidence * (sum(rels) / len(rels))
@@ -71,8 +77,7 @@ def _edge_weights(store: Store, case_id: str):
             w *= 0.3  # structural, not causal
         key = (r.source_id, r.target_id)
         slot = acc.setdefault(key, {"support": [], "contradict": []})
-        slot["contradict" if r.rel_type == RelType.CONTRADICTS
-             else "support"].append(w)
+        slot["contradict" if r.rel_type == RelType.CONTRADICTS else "support"].append(w)
 
     def noisy_or(ws):
         p = 1.0
@@ -80,17 +85,23 @@ def _edge_weights(store: Store, case_id: str):
             p *= 1.0 - min(max(w, 0.0), 0.99)
         return 1.0 - p
 
-    return {k: {"support": noisy_or(v["support"]),
-                "contradict": noisy_or(v["contradict"])}
-            for k, v in acc.items()}
+    return {
+        k: {"support": noisy_or(v["support"]), "contradict": noisy_or(v["contradict"])}
+        for k, v in acc.items()
+    }
 
 
 def _to_dag(weights: dict):
     """Break cycles by dropping the lowest-weight edge per cycle."""
     g = nx.DiGraph()
     for (u, v), w in weights.items():
-        g.add_edge(u, v, support=w["support"], contradict=w["contradict"],
-                   weight=max(w["support"], w["contradict"]))
+        g.add_edge(
+            u,
+            v,
+            support=w["support"],
+            contradict=w["contradict"],
+            weight=max(w["support"], w["contradict"]),
+        )
     dropped = []
     while True:
         try:
@@ -99,22 +110,21 @@ def _to_dag(weights: dict):
             break
         # cyc: list of (u, v, dir); drop the weakest link
         u, v, _ = min(cyc, key=lambda e: g.edges[e[0], e[1]]["weight"])
-        dropped.append({"source": u, "target": v,
-                        "weight": g.edges[u, v]["weight"]})
+        dropped.append({"source": u, "target": v, "weight": g.edges[u, v]["weight"]})
         g.remove_edge(u, v)
     return g, dropped
 
 
-def to_bayesian_network(store: Store, case_id: str, leak: float = LEAK,
-                        max_parents: int = MAX_PARENTS):
+def to_bayesian_network(
+    store: Store, case_id: str, leak: float = LEAK, max_parents: int = MAX_PARENTS
+):
     """Build a pgmpy DiscreteBayesianNetwork from the case graph.
 
     Returns (model, info); info holds dropped_cycle_edges, variables and any
     parent-pruning warnings. Raises if the case has no hypothesis nodes.
     """
     _require_pgmpy()
-    nodes = [n for n in store.list_nodes(case_id)
-             if n.type != NodeType.ISSUE]
+    nodes = [n for n in store.list_nodes(case_id) if n.type != NodeType.ISSUE]
     if not nodes:
         raise ValueError(f"case {case_id} has no modelable nodes")
     hyps = [n.id for n in nodes if n.type == NodeType.HYPOTHESIS]
@@ -123,14 +133,19 @@ def to_bayesian_network(store: Store, case_id: str, leak: float = LEAK,
 
     weights = _edge_weights(store, case_id)
     var_index = {n.id: n for n in nodes}
-    weights = {(u, v): w for (u, v), w in weights.items()
-               if u in var_index and v in var_index}
+    weights = {
+        (u, v): w for (u, v), w in weights.items() if u in var_index and v in var_index
+    }
     dag, dropped = _to_dag(weights)
     dag.add_nodes_from(n.id for n in nodes)  # keep isolated nodes as roots
 
     model = DiscreteBayesianNetwork()
-    info = {"variables": sorted(var_index), "hypotheses": sorted(hyps),
-            "dropped_cycle_edges": dropped, "warnings": []}
+    info = {
+        "variables": sorted(var_index),
+        "hypotheses": sorted(hyps),
+        "dropped_cycle_edges": dropped,
+        "warnings": [],
+    }
 
     for var in sorted(var_index):
         model.add_node(var)
@@ -140,14 +155,15 @@ def to_bayesian_network(store: Store, case_id: str, leak: float = LEAK,
     for var in sorted(var_index):
         parents = sorted(dag.predecessors(var))
         if len(parents) > max_parents:
-            scored = sorted(parents,
-                            key=lambda p: dag.edges[p, var]["weight"],
-                            reverse=True)
+            scored = sorted(
+                parents, key=lambda p: dag.edges[p, var]["weight"], reverse=True
+            )
             pruned = scored[max_parents:]
             parents = sorted(scored[:max_parents])
             info["warnings"].append(
                 f"{var}: pruned {len(pruned)} weakest parents "
-                f"({', '.join(pruned)}) to bound CPT size")
+                f"({', '.join(pruned)}) to bound CPT size"
+            )
         if not parents:
             cpd = TabularCPD(var, 2, [[0.5], [0.5]])
         else:
@@ -163,9 +179,9 @@ def to_bayesian_network(store: Store, case_id: str, leak: float = LEAK,
                     p *= 1.0 - e["contradict"] * b
                 col1.append(min(max(p, 0.0), 1.0))
             col0 = [1.0 - v for v in col1]
-            cpd = TabularCPD(var, 2, [col0, col1],
-                             evidence=parents,
-                             evidence_card=[2] * len(parents))
+            cpd = TabularCPD(
+                var, 2, [col0, col1], evidence=parents, evidence_card=[2] * len(parents)
+            )
         model.add_cpds(cpd)
     if not model.check_model():
         raise RuntimeError("pgmpy model failed validation")
@@ -181,8 +197,9 @@ def _as_evidence(model, observations: dict) -> dict:
     return ev
 
 
-def belief_state(store: Store, case_id: str, observations: dict,
-                 actor: str = "bayes") -> dict:
+def belief_state(
+    store: Store, case_id: str, observations: dict, actor: str = "bayes"
+) -> dict:
     """P(hypothesis) prior vs P(hypothesis | observations).
 
     Records a belief snapshot per hypothesis in the store's audit-adjacent
@@ -197,17 +214,21 @@ def belief_state(store: Store, case_id: str, observations: dict,
     for h in hyps:
         prior = float(ve.query([h]).values[1])
         post = float(ve.query([h], evidence=ev).values[1]) if ev else prior
-        out[h] = {"prior": round(prior, 4), "posterior": round(post, 4),
-                  "shift": round(post - prior, 4)}
-        store.record_belief_snapshot(case_id, h, prior, post, observations,
-                                     {}, actor)
-    return {"hypotheses": out, "observed": ev,
-            "dropped_cycle_edges": info["dropped_cycle_edges"],
-            "warnings": info["warnings"]}
+        out[h] = {
+            "prior": round(prior, 4),
+            "posterior": round(post, 4),
+            "shift": round(post - prior, 4),
+        }
+        store.record_belief_snapshot(case_id, h, prior, post, observations, {}, actor)
+    return {
+        "hypotheses": out,
+        "observed": ev,
+        "dropped_cycle_edges": info["dropped_cycle_edges"],
+        "warnings": info["warnings"],
+    }
 
 
-def counterfactual(store: Store, case_id: str, observations: dict,
-                    do: dict) -> dict:
+def counterfactual(store: Store, case_id: str, observations: dict, do: dict) -> dict:
     """P(hypothesis | do(X = x)): interventional counterfactual.
 
     Answers "what would we believe if this evidence were (in)validated?",
@@ -227,8 +248,9 @@ def counterfactual(store: Store, case_id: str, observations: dict,
     return {"hypotheses": out, "do": do_ev, "observed": ev}
 
 
-def value_of_information(store: Store, case_id: str, observations: dict,
-                         top_k: int = 5) -> list[dict]:
+def value_of_information(
+    store: Store, case_id: str, observations: dict, top_k: int = 5
+) -> list[dict]:
     """Rank unobserved variables by max belief shift they'd induce.
 
     Drives the multi-step loop: investigate the highest-VOI evidence next.
@@ -238,10 +260,13 @@ def value_of_information(store: Store, case_id: str, observations: dict,
     hyps = info["hypotheses"]
     ev = _as_evidence(model, observations)
     ve = VariableElimination(model)
-    base = {h: float(ve.query([h], evidence=ev).values[1]) if ev
-            else float(ve.query([h]).values[1]) for h in hyps}
-    cands = [v for v in info["variables"]
-             if v not in ev and v not in hyps]
+    base = {
+        h: float(ve.query([h], evidence=ev).values[1])
+        if ev
+        else float(ve.query([h]).values[1])
+        for h in hyps
+    }
+    cands = [v for v in info["variables"] if v not in ev and v not in hyps]
     scored = []
     for x in cands:
         best = 0.0
