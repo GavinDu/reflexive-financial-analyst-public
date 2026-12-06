@@ -72,7 +72,8 @@ def _cli(path: Path):
         text=True,
         cwd=ROOT,
         timeout=12,
-    )
+    
+        check=False,)
 
 
 def _source(tmp_path) -> Path:
