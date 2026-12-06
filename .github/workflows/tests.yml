@@ -59,6 +59,8 @@ jobs:
       - name: Verify dependency metadata
         run: python -m pip check
       - name: Run complete test suite with coverage
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           pytest -q --cov=reflexive --cov=data_loader --cov=rfa \
             --cov-report=term-missing --cov-report=xml:coverage.xml
@@ -106,6 +108,8 @@ jobs:
             echo "::endgroup::"
           done
       - name: Offline synthetic application smoke test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
         run: python reflexive_macro_strategy.py --synthetic
 
   native-nautilus:
