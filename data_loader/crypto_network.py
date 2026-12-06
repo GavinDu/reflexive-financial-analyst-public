@@ -280,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(json.dumps(result, sort_keys=True))
         return 0
-    except Exception as exc:
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
         return 2
 
