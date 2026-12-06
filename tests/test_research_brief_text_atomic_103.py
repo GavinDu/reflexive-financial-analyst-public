@@ -183,7 +183,8 @@ def test_installed_brief_cli_does_not_emit_forged_decision_on_injection():
         input=json.dumps(doc),
         capture_output=True,
         text=True,
-    )
+    
+        check=False,)
     assert run.returncode != 0
     assert "invalid RFA brief tax confirmation" in run.stderr
     assert run.stdout == ""
