@@ -16,8 +16,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: rfa-e2e-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: rfa-e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.13.18"
