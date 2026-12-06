@@ -96,7 +96,7 @@ Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete ru
 
 - **Interpreter setup:** verify CPython 3.13.18 and Ubuntu 24.04; do not fall back to 3.13.11.
 - **Dependency installation:** inspect the complete pip output and exact wheel availability; do not infer native compatibility from import success.
-- **Ruff:** the strict full-repository gate is authoritative. Safe autofixes are proposed on the same-repository PR branch, but remaining findings must be reviewed and resolved; the autofix job is not a qualification pass.
+- **Ruff:** the strict full-repository gate is authoritative. Review and resolve every finding; no automatic lint bypass is permitted.
 - **Native engines:** verify the exact installed version and execute native integration tests. Missing required engines must fail their dedicated job.
 - **E2E:** inspect `e2e-failure.json`, stage receipts, stdout/stderr, and the archive verification result.
 - **Qualification:** reject mismatched SHAs, attempts, incomplete job/step receipts, unknown conclusions, or missing artifacts.
