@@ -118,7 +118,7 @@ class VenueCalendar:
             )
         rows = manifest.get("sessions")
         if not isinstance(rows, list):
-            raise ValueError("venue calendar requires explicit sessions array")
+            raise TypeError("venue calendar requires explicit sessions array")
         schedule = {}
         venue_zones = {}
         for row in rows:
@@ -186,7 +186,7 @@ class VenueCalendar:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid venue calendar JSON source") from exc
         if not isinstance(parsed, dict):
-            raise ValueError("venue calendar JSON source must be an object")
+            raise TypeError("venue calendar JSON source must be an object")
         return cls(parsed)
 
     def close_at(
