@@ -25,7 +25,8 @@ def _cli(name: str, option: str, path: Path):
         text=True,
         cwd=ROOT,
         timeout=12,
-    )
+    
+        check=False,)
 
 
 @pytest.mark.parametrize(
