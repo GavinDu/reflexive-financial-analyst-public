@@ -92,8 +92,9 @@ from __future__ import annotations
 
 import os
 
-from reflexive import *
 from reflexive import build_state, build_state_from_frames, make_synthetic_bars
+from reflexive import *
+
 
 def main():
     import argparse
