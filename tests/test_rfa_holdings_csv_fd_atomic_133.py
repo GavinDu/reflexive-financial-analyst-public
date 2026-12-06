@@ -31,7 +31,8 @@ def _cli(path: Path):
         capture_output=True,
         cwd=ROOT,
         timeout=15,
-    )
+    
+        check=False,)
 
 
 def _source(tmp_path, content="ticker,quantity,market_value\nSPY,10,5000\n"):
