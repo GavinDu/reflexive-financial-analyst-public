@@ -174,7 +174,7 @@ def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_A
                     or gate_document.get("broker_execution_allowed") is not False):
                 raise RuntimeError("paper-only advisory gate did not fail closed")
             (evidence / "paper-only-gate.json").write_text(
-                json.dumps(gate_document, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+                json.dumps(gate_document, sort_keys=True, indent=2, allow_nan=False) + "\n",
                 encoding="utf-8",
             )
             stages.append({"id": "paper-only-safety", "status": "passed"})
