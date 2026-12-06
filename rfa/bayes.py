@@ -71,7 +71,7 @@ def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
     block = doc.get("evidence") or {}
     values = block.get("observations", []) if isinstance(block, dict) else []
     if not isinstance(values, list):
-        raise ValueError("evidence.observations must be a list")
+        raise TypeError("evidence.observations must be a list")
     return values
 
 
@@ -96,7 +96,7 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
     }
     for item in items:
         if not isinstance(item, dict):
-            raise ValueError("evidence observation must be a data object")
+            raise TypeError("evidence observation must be a data object")
         if set(item) - safe:
             raise ValueError("executable or unknown observation fields forbidden")
         obs_id = item.get("id")
@@ -110,7 +110,7 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
         _source_family(item)
         result_map = item.get("hypothesis_results", {})
         if not isinstance(result_map, dict):
-            raise ValueError(f"{obs_id}.hypothesis_results must be an object")
+            raise TypeError(f"{obs_id}.hypothesis_results must be an object")
         unknown = set(result_map) - hyp_ids
         if unknown:
             raise ValueError(
