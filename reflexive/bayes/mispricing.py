@@ -301,7 +301,7 @@ def _shock_day_z(state) -> pd.Series:
                 val = 2.0 if abs(today) > 0.04 else 0.0
                 return pd.Series(val, index=idx)
         return pd.Series(0.0, index=idx)
-    except Exception:
+    except (ValueError, TypeError, KeyError, IndexError, np.linalg.LinAlgError):
         return pd.Series(0.0, index=idx)
 
 
@@ -326,7 +326,7 @@ def _channel_pressure_z(state) -> pd.Series:
         _, dom = decompose_gold_move(gold_ret, d_real_yield=d_ry)
         share = (dom.tail(20) == "rates").mean()
         return pd.Series((share - 0.33) * 3.0, index=idx)
-    except Exception:
+    except (ValueError, TypeError, KeyError, IndexError, np.linalg.LinAlgError):
         return pd.Series(0.0, index=idx)
 
 
