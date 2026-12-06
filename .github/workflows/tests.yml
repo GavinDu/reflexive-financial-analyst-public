@@ -77,7 +77,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
-      - run: python -m pip install --upgrade pip "ruff>=0.8,<1"
+      - run: python -m pip install --upgrade pip "ruff==0.17.6"
       - name: Enforce full repository lint
         run: ruff check .
       - name: Enforce full repository formatting
@@ -129,7 +129,7 @@ jobs:
       - name: Install application and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]" pytest-cov
+          python -m pip install -e ".[dev]"
           python -m pip check
       - name: Run complete test suite without warning suppression
         run: pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml
@@ -191,7 +191,7 @@ jobs:
           python -m pip install -e ".[dev,vectorbt]"
           python -m pip check
       - name: Verify exact native engine version
-        run: python -c "from importlib.metadata import version; assert version('vectorbt') == '1.2.1', version('vectorbt')"
+        run: python -c "from importlib.metadata import version; assert version('vectorbt') == '1.2.2', version('vectorbt')"
       - name: Execute actual VectorBT order and fill path
         run: pytest -W error -q tests/test_tri_engine_atomic.py::test_vectorbt_next_bar_order_refuses_immediate_pre_entry_profit
 
