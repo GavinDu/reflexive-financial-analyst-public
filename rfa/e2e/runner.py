@@ -168,6 +168,29 @@ def run_e2e(
                 "broker_execution_allowed": False,
                 "paper_only": True,
             }
+            if fixture.expected_outputs is None:
+                raise RuntimeError("canonical synthetic fixture has no golden outputs")
+            for metric, expected_value in fixture.expected_outputs.items():
+                if not math.isclose(
+                    market_output[metric],
+                    expected_value,
+                    rel_tol=0.0,
+                    abs_tol=fixture.numerical_tolerances[metric],
+                ):
+                    raise RuntimeError(
+                        f"synthetic output {metric}={market_output[metric]} "
+                        f"does not match expected {expected_value}"
+                    )
+            market_output["expected_outputs_verified"] = True
+            _write_json(
+                evidence / "expected-output.json",
+                {
+                    "schema": "rfa-e2e-expected-output/1",
+                    "seed": seed,
+                    "expected": fixture.expected_outputs,
+                    "absolute_tolerances": fixture.numerical_tolerances,
+                },
+            )
             _write_json(evidence / "market-output.json", market_output)
             stages.append(
                 {
