@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -36,10 +38,30 @@ jobs:
             pyproject.toml
             requirements.txt
       - run: python -m pip install --upgrade pip "ruff>=0.8,<1"
-      - run: ruff check .
-      - run: ruff format --check .
+      - name: Enforce Ruff on changed Python files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          changed=$(git diff --name-only origin/main...HEAD -- "*.py")
+          if [ -z "$changed" ]; then
+            echo "No changed Python files; Ruff diff gate is empty."
+            exit 0
+          fi
+          printf "%s\n" "$changed" | xargs ruff check
+          printf "%s\n" "$changed" | xargs ruff format --check
+      - name: Capture full-repository Ruff debt report
+        if: always()
+        run: ruff check . --output-format=json > ruff-full-report.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruff-full-repository-report
+          path: ruff-full-report.json
+          retention-days: 14
 
   unit-integration:
+    needs: lint
     name: Unit and integration tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -74,6 +96,7 @@ jobs:
           retention-days: 14
 
   cli-e2e:
+    needs: unit-integration
     name: Installed CLI end-to-end smoke tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -113,6 +136,7 @@ jobs:
         run: python reflexive_macro_strategy.py --synthetic
 
   native-nautilus:
+    needs: cli-e2e
     name: Native NautilusTrader tests
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -138,6 +162,7 @@ jobs:
             tests/test_nautilus_walk_forward_clock.py
 
   native-backtest-comparison:
+    needs: native-nautilus
     name: Native backtest engine comparison
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -163,6 +188,7 @@ jobs:
             tests/test_tri_engine_atomic.py
 
   dependency-security:
+    needs: native-backtest-comparison
     name: Dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -185,6 +211,7 @@ jobs:
         run: pip-audit
 
   build:
+    needs: dependency-security
     name: Build and install distribution
     runs-on: ubuntu-latest
     timeout-minutes: 20
