@@ -91,12 +91,8 @@ Honest limitations of v1
 from __future__ import annotations
 
 import os
-import warnings
-
 import numpy as np
 import pandas as pd
-
-warnings.filterwarnings("ignore")
 
 from reflexive import *
 from reflexive import (build_state, build_state_from_frames,
