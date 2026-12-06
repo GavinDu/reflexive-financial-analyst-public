@@ -16,7 +16,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: rfa-e2e-${{ github.workflow }}-${{ github.ref }}
+  group: rfa-e2e-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
