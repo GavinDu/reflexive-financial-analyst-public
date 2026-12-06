@@ -104,7 +104,7 @@ def receipt_from_github(run: dict[str, Any], pages: list[dict[str, Any]], *, wor
     totals = set()
     for page in pages:
         if not isinstance(page, dict) or not isinstance(page.get("jobs"), list):
-            raise ValueError("malformed GitHub jobs page")
+            raise TypeError("GitHub jobs page must be an object with a jobs list")
         if type(page.get("total_count")) is int:
             totals.add(page["total_count"])
         jobs.extend(page["jobs"])
