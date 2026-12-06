@@ -11,6 +11,8 @@ Output is distributions and conflicts, not point forecasts.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import logging
+import sqlite3
 
 import pandas as pd
 
@@ -63,13 +65,17 @@ def run_mvp(
     if news_events is None:
         try:
             db = NewsDB(default_db_path())
-            # Descriptive present-time model, not historical fold replay.
-            raw += events_from_newsdb(
-                db, close[assets], available_asof=datetime.now(UTC)
+            try:
+                # Descriptive present-time model, not historical fold replay.
+                raw += events_from_newsdb(
+                    db, close[assets], available_asof=datetime.now(UTC)
+                )
+            finally:
+                db.close()
+        except (OSError, RuntimeError, ValueError, TypeError, sqlite3.Error) as exc:
+            logging.getLogger(__name__).debug(
+                "Optional NewsDB event augmentation unavailable: %s", exc
             )
-            db.close()
-        except Exception:
-            pass
     else:
         raw += [
             {
