@@ -11,6 +11,7 @@ The authoritative CI workflow is `.github/workflows/tests.yml` (RFA Offline E2E 
 - CPython **3.13.18** on Ubuntu 24.04 in the current workflow. Python 3.12 and 3.13.11 are prohibited.
 - VectorBT **1.2.1** (`.[vectorbt]`).
 - NautilusTrader **2.0.0rc10** (`.[nautilus]`). This is a 2.x release candidate, not a stable 2.0 release.
+- pgmpy **0.1.26** with google-generativeai **0.8.5** as a compatibility pin for pgmpy's import-time optional integration; the synthetic workflow makes no LLM calls.
 - The combined native-engine extra is `.[backtest_engines]`.
 
 The package metadata excludes Python 3.13.11. Recheck the exact interpreter and dependency versions in every qualification job before treating a run as valid.
@@ -53,6 +54,8 @@ python -m rfa.e2e.runner --output-dir artifacts/e2e --timeout 90
 ```
 
 The runner creates a clean temporary workspace, checks the installed package and CLI entry points, builds canonical synthetic fixtures, executes the research backtest, exercises the composed `rfa-question -> rfa-answer` document pipeline, executes the synthetic strategy application, and validates the fail-closed paper-only gate. It records stage-level evidence and creates a SHA-256-manifested archive, then verifies that archive before returning success.
+
+The cross-engine comparison supplies an explicit deterministic synthetic per-bar volume assumption to the Nautilus adapter. This is a test fill-capacity input, not observed exchange liquidity or a claim about real-world execution.
 
 The current Python-level offline guard blocks common socket, urllib, and HTTPConnection access in the child-process environment. It is a defense-in-depth test guard, not a substitute for operating-system network isolation; native extensions or uninstrumented transports require separate scrutiny.
 
