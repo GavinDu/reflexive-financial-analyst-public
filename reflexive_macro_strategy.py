@@ -224,8 +224,12 @@ def main():
     print_stats("S4 quarterly financial accelerator (3-12m)",
                 backtest(px, w4))
     w5 = strategy_yearly_risk_budget(state)
+    # The strategy returns diagnostic columns alongside executable targets.
+    # Keep those diagnostics in `w5`, but pass only the declared price universe
+    # to the strict backtester; underscore-prefixed metadata is not an asset.
+    w5_targets = w5.reindex(columns=px.columns, fill_value=0.0)
     print_stats("S5 yearly risk budget (governor)",
-                backtest(px, w5))
+                backtest(px, w5_targets))
 
     print("\nDone. Next: Phase 2 — add CFTC/ETF/options feeds at EXTENSION POINTs, "
           "then Phase 3 regime HMM on the gain series.")
