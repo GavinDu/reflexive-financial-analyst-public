@@ -1,0 +1,230 @@
+"""Clean-room, offline synthetic application E2E runner."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Any
+
+from rfa.e2e.archive import create_archive, verify_archive
+from rfa.e2e.fixtures import (
+    DEFAULT_ASOF,
+    FIXTURE_SEED,
+    build_fixture,
+    canonical_fixture_bytes,
+    canonical_fixture_sha256,
+)
+from reflexive.research.backtest import backtest
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.write_text(
+        json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _run(command: list[str], *, cwd: Path, env: dict[str, str], input_text: str | None = None, timeout: int = 90) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        cwd=cwd,
+        env=env,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _offline_env(guard: Path, root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(guard), str(root), env.get("PYTHONPATH", "")) if part
+    )
+    env.update(
+        {
+            "RFA_OFFLINE": "1",
+            "RFA_E2E": "1",
+            "RFA_LIVE_DATA_DISABLED": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONWARNINGS": "error",
+        }
+    )
+    return env
+
+
+def run_e2e(*, output_dir: Path, seed: int = FIXTURE_SEED, asof: str = DEFAULT_ASOF, timeout: int = 90) -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[2]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stages: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
+        workspace = Path(temporary)
+        guard = workspace / "offline_guard"
+        guard.mkdir()
+        (guard / "sitecustomize.py").write_text(
+            "import http.client, socket, urllib.request\n"
+            "def _deny(*args, **kwargs):\n"
+            "    raise RuntimeError('RFA offline E2E blocked network access')\n"
+            "socket.socket.connect = _deny\n"
+            "socket.create_connection = _deny\n"
+            "http.client.HTTPConnection.connect = _deny\n"
+            "urllib.request.urlopen = _deny\n",
+            encoding="utf-8",
+        )
+        env = _offline_env(guard, root)
+        evidence = workspace / "evidence"
+        evidence.mkdir()
+        try:
+            try:
+                installed_version = version("reflexive-financial-analyst")
+            except PackageNotFoundError as exc:
+                raise RuntimeError("RFA package is not installed; run pip install -e '.[dev]'") from exc
+            for command in ("rfa-question", "rfa-answer", "rfa-gate"):
+                if shutil.which(command, path=env.get("PATH")) is None:
+                    raise RuntimeError(f"required installed console entry point is missing: {command}")
+            stages.append({"id": "package-admission", "status": "passed", "version": installed_version})
+
+            fixture = build_fixture(seed=seed, asof=asof)
+            fixture_bytes = canonical_fixture_bytes(fixture)
+            (evidence / "fixture.json").write_bytes(fixture_bytes)
+            stages.append(
+                {
+                    "id": "synthetic-fixture",
+                    "status": "passed",
+                    "seed": seed,
+                    "sha256": canonical_fixture_sha256(fixture),
+                    "rows": len(fixture.close),
+                    "symbols": list(fixture.close.columns),
+                }
+            )
+
+            market = backtest(fixture.close, fixture.weights, cost_bps=0.0)
+            returns = market["returns"]
+            equity = market["equity"]
+            if not returns.index.equals(fixture.close.index) or not equity.index.equals(fixture.close.index):
+                raise RuntimeError("canonical backtest output timestamps do not match the fixture")
+            if not returns.map(lambda value: value == value and abs(value) != float("inf")).all():
+                raise RuntimeError("canonical backtest returns contain nonfinite values")
+            if not (market.get("broker_execution_allowed") is False):
+                raise RuntimeError("canonical research engine did not preserve paper-only execution policy")
+            market_output = {
+                "schema": "rfa-e2e-market-output/1",
+                "seed": seed,
+                "final_equity": float(equity.iloc[-1]),
+                "total_return": float(equity.iloc[-1] - 1.0),
+                "max_gross_weight": float(fixture.weights.abs().sum(axis=1).max()),
+                "broker_execution_allowed": False,
+                "paper_only": True,
+            }
+            _write_json(evidence / "market-output.json", market_output)
+            stages.append({"id": "portfolio-backtest", "status": "passed", "output_sha256": _sha((evidence / "market-output.json").read_bytes())})
+
+            initial_doc = json.dumps(
+                {
+                    "schema": "rfa/1",
+                    "asof": asof,
+                    "context": {"case_id": "SYNTHETIC-E2E-001"},
+                    "evidence": {"observations": []},
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            question = _run(
+                ["rfa-question", "--question", "Explain the synthetic fixture's portfolio risk.", "--no-retrieve"],
+                cwd=root,
+                env=env,
+                input_text=initial_doc,
+                timeout=timeout,
+            )
+            if question.returncode != 0:
+                raise RuntimeError(f"rfa-question failed: {question.stderr[-4000:]}")
+            answer = _run(["rfa-answer"], cwd=root, env=env, input_text=question.stdout, timeout=timeout)
+            if answer.returncode != 0:
+                raise RuntimeError(f"rfa-answer failed: {answer.stderr[-4000:]}")
+            document = json.loads(answer.stdout)
+            if document.get("schema") != "rfa/1":
+                raise RuntimeError("composed RFA document pipeline returned an invalid schema")
+            (evidence / "rfa-document.json").write_text(
+                json.dumps(document, sort_keys=True, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+            (evidence / "rfa-question.stdout").write_text(question.stdout, encoding="utf-8")
+            (evidence / "rfa-answer.stdout").write_text(answer.stdout, encoding="utf-8")
+            stages.append({"id": "composed-rfa-document", "status": "passed"})
+
+            app = _run(
+                [sys.executable, str(root / "reflexive_macro_strategy.py"), "--synthetic"],
+                cwd=root,
+                env=env,
+                timeout=timeout,
+            )
+            (evidence / "synthetic-app.stdout").write_text(app.stdout, encoding="utf-8")
+            (evidence / "synthetic-app.stderr").write_text(app.stderr, encoding="utf-8")
+            if app.returncode != 0:
+                raise RuntimeError(f"synthetic application failed: {app.stderr[-6000:]}")
+            if "S5 yearly risk budget" not in app.stdout or "Done. Next:" not in app.stdout:
+                raise RuntimeError("synthetic application did not complete all five strategy stages")
+            stages.append({"id": "synthetic-application", "status": "passed", "stdout_sha256": _sha(app.stdout.encode("utf-8"))})
+
+            execution = {
+                "repository": os.getenv("GITHUB_REPOSITORY", "local"),
+                "branch": os.getenv("GITHUB_REF_NAME", "local"),
+                "commit_sha": os.getenv("GITHUB_SHA", "local"),
+                "workflow_run_id": os.getenv("GITHUB_RUN_ID"),
+                "workflow_attempt": os.getenv("GITHUB_RUN_ATTEMPT"),
+                "seed": seed,
+                "asof": asof,
+                "stages": stages,
+            }
+            _write_json(evidence / "execution.json", execution)
+            result = create_archive(
+                evidence,
+                output_dir / "rfa-e2e-evidence.zip",
+                metadata={"schema": "rfa-e2e-archive/1", "seed": seed, "asof": asof},
+            )
+            verified = verify_archive(result["archive_path"])
+            if not verified["verified"]:
+                raise RuntimeError("evidence archive verification did not complete")
+            result.update({"verified": True, "stages": stages, "fixture_sha256": canonical_fixture_sha256(fixture)})
+            _write_json(output_dir / "e2e-result.json", result)
+            return result
+        except Exception as exc:
+            _write_json(output_dir / "e2e-failure.json", {"stages": stages, "error": f"{type(exc).__name__}: {exc}"})
+            raise
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", default="artifacts/e2e")
+    parser.add_argument("--seed", type=int, default=FIXTURE_SEED)
+    parser.add_argument("--asof", default=DEFAULT_ASOF)
+    parser.add_argument("--timeout", type=int, default=90)
+    args = parser.parse_args(argv)
+    try:
+        result = run_e2e(
+            output_dir=Path(args.output_dir),
+            seed=args.seed,
+            asof=args.asof,
+            timeout=args.timeout,
+        )
+    except Exception as exc:
+        print(f"RFA E2E FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
