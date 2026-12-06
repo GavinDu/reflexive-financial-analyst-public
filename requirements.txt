@@ -6,6 +6,8 @@ numpy==2.5.4
 pandas==3.1.0
 pydantic==2.14.1
 pgmpy==0.1.26
+# pgmpy imports this SDK; 0.8.6 emits a deprecation warning at import.
+google-generativeai==0.8.5
 networkx==3.7
 scipy==1.18.1
 yfinance==1.7.0
