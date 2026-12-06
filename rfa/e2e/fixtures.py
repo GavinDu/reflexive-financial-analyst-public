@@ -15,6 +15,16 @@ FIXTURE_SEED = 20261206
 DEFAULT_ASOF = "2026-12-04T21:00:00Z"
 SYNTHETIC_SYMBOLS = ("SYN_EQ_A", "SYN_BOND_B", "SYN_GOLD_C")
 REQUIRED_FACTORS = ("momentum_5d", "volatility_20d", "drawdown")
+EXPECTED_OUTPUTS = {
+    "final_equity": 1.0620356624161615,
+    "total_return": 0.06203566241616154,
+    "max_gross_weight": 1.0,
+}
+NUMERICAL_TOLERANCES = {
+    "final_equity": 1e-9,
+    "total_return": 1e-9,
+    "max_gross_weight": 1e-12,
+}
 
 
 @dataclass(frozen=True)
@@ -27,6 +37,8 @@ class SyntheticFixture:
     factors: pd.DataFrame
     weights: pd.DataFrame
     events: tuple[dict[str, Any], ...]
+    expected_outputs: dict[str, float] | None
+    numerical_tolerances: dict[str, float]
 
 
 def build_fixture(
@@ -93,6 +105,12 @@ def build_fixture(
         factors=factors,
         weights=weights,
         events=events,
+        expected_outputs=(
+            dict(EXPECTED_OUTPUTS)
+            if seed == FIXTURE_SEED and periods == 64
+            else None
+        ),
+        numerical_tolerances=dict(NUMERICAL_TOLERANCES),
     )
     validate_fixture(fixture)
     return fixture
@@ -148,6 +166,16 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
         raise ValueError("synthetic portfolio weights must be long-only and unlevered")
     if (weights.sum(axis=1) > 1.0 + 1e-12).any():
         raise ValueError("synthetic portfolio weights exceed fully funded capital")
+    if fixture.expected_outputs is not None:
+        if set(fixture.expected_outputs) != set(EXPECTED_OUTPUTS) or not np.isfinite(
+            list(fixture.expected_outputs.values())
+        ).all():
+            raise ValueError("synthetic expected outputs are malformed")
+    if set(fixture.numerical_tolerances) != set(NUMERICAL_TOLERANCES) or any(
+        not np.isfinite(value) or value <= 0
+        for value in fixture.numerical_tolerances.values()
+    ):
+        raise ValueError("synthetic numerical tolerances are invalid")
     previous = None
     for event in fixture.events:
         observed = pd.Timestamp(event["observed_at"])
@@ -182,6 +210,8 @@ def canonical_fixture_payload(fixture: SyntheticFixture) -> dict[str, Any]:
         "weight_names": list(fixture.weights.columns),
         "weights": frame_values(fixture.weights),
         "events": list(fixture.events),
+        "expected_outputs": fixture.expected_outputs,
+        "numerical_tolerances": fixture.numerical_tolerances,
     }
 
 
