@@ -31,6 +31,7 @@ def _valid_receipt() -> dict:
         "repository": "example/rfa",
         "branch": "main",
         "head_sha": SHA,
+        "checkout_sha": SHA,
         "workflow_id": 12,
         "run_id": 34,
         "attempt": 1,
