@@ -70,7 +70,8 @@ def test_installed_regime_cli_blocks_ambiguous_shared_stdin(payload):
         input=payload,
         text=True,
         capture_output=True,
-    )
+    
+        check=False,)
     assert result.returncode != 0
     assert "RFA JSON" in result.stderr
     assert not result.stdout.strip()
@@ -146,7 +147,8 @@ def test_installed_regime_cli_enforces_stdin_byte_limit():
         input=payload,
         text=True,
         capture_output=True,
-    )
+    
+        check=False,)
     assert result.returncode != 0
     assert "input byte limit" in result.stderr
 
