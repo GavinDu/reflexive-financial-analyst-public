@@ -295,7 +295,11 @@ def _modeled_session_divergences(
 
 
 def run_engine_comparison(
-    close: pd.DataFrame, targets: pd.DataFrame, *, cost_bps: float = 5.0
+    close: pd.DataFrame,
+    targets: pd.DataFrame,
+    *,
+    cost_bps: float = 5.0,
+    assumed_volume_per_bar: int | None = None,
 ) -> dict:
     """Run all three engines; never substitute the canonical fallback."""
     from reflexive.research.backtest import backtest
@@ -309,6 +313,20 @@ def run_engine_comparison(
     if not isinstance(close, pd.DataFrame) or not isinstance(targets, pd.DataFrame):
         raise TypeError("multi-engine run requires pandas source panels")
     frozen_close, frozen_targets = deepcopy(close), deepcopy(targets)
+    if assumed_volume_per_bar is not None and (
+        type(assumed_volume_per_bar) is not int or assumed_volume_per_bar <= 0
+    ):
+        raise ValueError("synthetic per-bar volume must be a positive integer")
+    synthetic_volume = (
+        pd.DataFrame(
+            assumed_volume_per_bar,
+            index=frozen_close.index,
+            columns=frozen_close.columns,
+            dtype="int64",
+        )
+        if assumed_volume_per_bar is not None
+        else None
+    )
 
     def assert_identical(
         actual: pd.DataFrame, expected: pd.DataFrame, name: str
@@ -324,12 +342,22 @@ def run_engine_comparison(
                 f"multi-engine source snapshot changed during {name}"
             ) from exc
 
-    def isolated_run(name: str, runner):
+    def isolated_run(name: str, runner, *, volume_snapshot=None):
         assert_identical(close, frozen_close, name)
         assert_identical(targets, frozen_targets, name)
         source_close = deepcopy(frozen_close)
         source_targets = deepcopy(frozen_targets)
-        report = runner(source_close, source_targets, cost_bps=cost_bps)
+        if volume_snapshot is None:
+            report = runner(source_close, source_targets, cost_bps=cost_bps)
+        else:
+            source_volume = deepcopy(volume_snapshot)
+            report = runner(
+                source_close,
+                source_targets,
+                volume=source_volume,
+                cost_bps=cost_bps,
+            )
+            assert_identical(source_volume, volume_snapshot, name)
         assert_identical(source_close, frozen_close, name)
         assert_identical(source_targets, frozen_targets, name)
         assert_identical(close, frozen_close, name)
@@ -340,7 +368,9 @@ def run_engine_comparison(
     # canonical fallback with misleading comparison metadata.
     canonical = isolated_run("canonical", backtest)
     vectorbt = isolated_run("vectorbt", run_vectorbt_backtest)
-    nautilus = isolated_run("nautilus", run_nautilus_backtest)
+    nautilus = isolated_run(
+        "nautilus", run_nautilus_backtest, volume_snapshot=synthetic_volume
+    )
     compare = paired_engine_audit(
         frozen_close.index,
         {
@@ -367,6 +397,16 @@ def run_engine_comparison(
     compare["modeled_session_ledger_comparison"] = _modeled_session_divergences(
         frozen_close.index, model_reports, frozen_close.columns
     )
+    compare["nautilus_liquidity_model"] = {
+        "kind": (
+            "synthetic_constant_volume_per_bar"
+            if assumed_volume_per_bar is not None
+            else "missing_unknown_no_liquidity"
+        ),
+        "assumed_volume_per_bar": assumed_volume_per_bar,
+        "observed_venue_liquidity_verified": False,
+        "broker_execution_allowed": False,
+    }
     compare["same_in_memory_eod_inputs_verified"] = True
     compare["separate_engine_input_snapshots_verified"] = True
     compare["local_input_hashes_from_unattested_csv_only"] = {
@@ -392,6 +432,7 @@ def run_consumed_source_engine_comparison(
     expected_prices_sha256: str,
     expected_targets_sha256: str,
     cost_bps: float = 5.0,
+    assumed_volume_per_bar: int | None = None,
 ) -> dict:
     """Run all three actual models on local byte-bound CSV observations.
 
@@ -420,13 +461,21 @@ def run_consumed_source_engine_comparison(
     from reflexive.research.nautilus import _validate_inputs
 
     _validate_inputs(prices, targets, starting_balance=1_000_000.0, cost_bps=cost_bps)
-    result = run_engine_comparison(prices, targets, cost_bps=cost_bps)
+    result = run_engine_comparison(
+        prices,
+        targets,
+        cost_bps=cost_bps,
+        assumed_volume_per_bar=assumed_volume_per_bar,
+    )
     comparison = result["comparison"]
     comparison["source_consumption_receipts"] = {
         "prices": price_receipt,
         "targets": target_receipt,
     }
     comparison["local_parser_to_engine_input_bytes_bound"] = True
+    comparison["synthetic_volume_is_not_source_liquidity"] = (
+        assumed_volume_per_bar is not None
+    )
     comparison["actual_vendor_pit_publication_attested"] = False
     comparison["broker_execution_allowed"] = False
     comparison["promotion_authorized"] = False
