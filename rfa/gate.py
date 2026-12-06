@@ -33,7 +33,7 @@ def _number(value: object) -> float:
 
 def _time(value: object) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be an offset-aware string")
+        raise TypeError("timestamp must be an offset-aware string")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamp must have an offset")
@@ -71,7 +71,7 @@ def _quotes(raw: object, assets: list[str]) -> dict:
 def _book_prior(doc: dict, assets: list[str], cutoff: datetime) -> list[float]:
     book = doc.get("book") or {}
     if not isinstance(book, dict) or not isinstance(book.get("positions"), list):
-        raise ValueError("missing book positions")
+        raise TypeError("missing book positions")
     if _number(book["total_market_value"]) <= 0:
         raise ValueError("missing/invalid book value")
     at = _time(book["asof"])
