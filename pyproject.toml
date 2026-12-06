@@ -22,9 +22,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-nautilus = ["nautilus_trader==2.0.0rc9"]
+nautilus = ["nautilus_trader==2.0.0rc10"]
 vectorbt = ["vectorbt==1.2.1"]
-backtest_engines = ["nautilus_trader==2.0.0rc9", "vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.1"]
 dev = ["pytest>=8.0", "ruff>=0.8,<1"]
 
 [project.scripts]
