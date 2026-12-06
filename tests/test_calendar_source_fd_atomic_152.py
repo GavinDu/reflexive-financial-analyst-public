@@ -63,7 +63,8 @@ def _cli(path):
         text=True,
         cwd=ROOT,
         timeout=15,
-    )
+    
+        check=False,)
 
 
 def test_valid_regular_calendar_source_domain_and_cli_parity(tmp_path):
