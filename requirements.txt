@@ -1,16 +1,14 @@
-# Base runtime pins for CPython 3.13 (excluding 3.13.11).
-# Native engines are installed from pyproject optional extras:
-#   python -m pip install -e '.[nautilus,vectorbt]'
-# NautilusTrader 2.x is pinned to 2.0.0rc10; VectorBT is pinned to 1.2.1.
-numpy==2.5.4
-pandas==3.1.0
-pydantic==2.14.1
-pgmpy==0.1.26
-# pgmpy imports this SDK; 0.8.6 emits a deprecation warning at import.
-google-generativeai==0.8.5
+# Direct runtime dependencies qualified on CPython 3.13.18.
+# Native engines are also declared in pyproject optional extras.
+# Keep this file synchronized with [project.dependencies].
+numpy==2.5.5
+pandas==3.1.2
+pydantic==2.14.4
+pgmpy==1.1.2
+google-genai==3.7.0
 networkx==3.7
 scipy==1.18.1
-yfinance==1.7.0
-pyyaml
-fredapi>=0.5.0
-pytest==9.1.1
+yfinance==1.8.0
+fredapi==0.5.2
+PyYAML==6.0.4
+openai==3.65.0
