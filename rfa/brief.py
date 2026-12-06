@@ -16,7 +16,7 @@ def _section(doc: dict, name: str) -> dict:
         return {}
     value = doc[name]
     if not isinstance(value, dict):
-        raise ValueError(f"invalid RFA brief {name} section")
+        raise TypeError(f"invalid RFA brief {name} section")
     return value
 
 
@@ -187,7 +187,7 @@ def apply(doc: dict) -> dict:
             raise ValueError("invalid RFA brief blocked orders collection")
         for item in blocked_orders:
             if not isinstance(item, dict):
-                raise ValueError("invalid RFA brief blocked order entry")
+                raise TypeError("invalid RFA brief blocked order entry")
             lines.append(
                 f"- BLOCKED {_display(item.get('symbol'), 'blocked symbol', limit=128)}: "
                 f"{_display(item.get('reason_code'), 'blocked reason')}"
