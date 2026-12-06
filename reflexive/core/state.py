@@ -31,16 +31,21 @@ class MarketState:
 
 # Synthetic data (offline testing / demo when network is unavailable)
 
-def make_synthetic_bars(tickers=None, years=10, seed=42):
-    """Generate realistic OHLCV + macro panels with regimes, shocks, crises.
+def make_synthetic_bars(tickers=None, years=10, seed=42, asof=None):
+    """Generate deterministic OHLCV + macro panels for offline research.
 
-    Used for offline testing and for demonstrating the pipeline without
-    network access. Returns dict with 'close', 'volume', 'ohlc', 'macro'.
+    When ``asof`` is supplied, the business-day calendar is anchored to that
+    date so clean-room executions produce identical timestamps. The default
+    retains the historical rolling-calendar behavior for interactive demos.
+    Returns dict with 'close', 'volume', 'ohlc', and 'macro'.
     """
     rng = np.random.default_rng(seed)
     tickers = tickers or ["SPY", "TLT", "GLD", "UUP", "HYG"]
     n = int(252 * years)
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=n)
+    end = pd.Timestamp.today().normalize() if asof is None else pd.Timestamp(asof)
+    if end.tzinfo is not None:
+        end = end.tz_convert("UTC").tz_localize(None)
+    idx = pd.bdate_range(end=end.normalize(), periods=n)
 
     # regime process: 0 calm, 1 risk-on, 2 stress, 3 crisis
     regimes = np.zeros(n, dtype=int)
