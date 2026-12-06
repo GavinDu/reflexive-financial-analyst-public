@@ -25,7 +25,7 @@ from reflexive.research.paper_fills import (
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("modeled bar bridge requires offset-aware event clocks")
+        raise TypeError("modeled bar bridge requires offset-aware event clocks")
     try:
         stamp = datetime.fromisoformat(value)
     except ValueError as exc:
