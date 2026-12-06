@@ -91,12 +91,9 @@ Honest limitations of v1
 from __future__ import annotations
 
 import os
-import numpy as np
-import pandas as pd
 
 from reflexive import *
-from reflexive import (build_state, build_state_from_frames,
-    make_synthetic_bars)
+from reflexive import build_state, build_state_from_frames, make_synthetic_bars
 
 def main():
     import argparse
@@ -169,7 +166,7 @@ def main():
         try:
             macro = state.macro
             d_ry = macro["DGS10"].diff() if "DGS10" in macro else None
-            contrib, dom = decompose_gold_move(
+            _contrib, dom = decompose_gold_move(
                 gold_ret, d_real_yield=d_ry,
                 d_oil=brent.reindex(gold_ret.index).fillna(0))
             print("dominant gold channel (tail):")
@@ -185,8 +182,8 @@ def main():
     if not rep.empty:
         print(rep[["assumption", "implied", "posterior", "edge_z",
                    "repricing_p", "bet_score"]].to_string(index=False))
-        from reflexive.bayes.investigate.store import Store as CaseStore
         from reflexive.bayes.investigate.graph import trace_backward
+        from reflexive.bayes.investigate.store import Store as CaseStore
         cstore = CaseStore(":memory:")
         cids = open_cases_for_report(cstore, rep, min_abs_edge_z=0.5)
         print(f"\nopened {len(cids)} investigated edge case(s):")
