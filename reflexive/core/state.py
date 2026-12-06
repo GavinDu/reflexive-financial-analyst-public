@@ -111,11 +111,13 @@ def make_synthetic_bars(
             + sig * eps
         )
         px = 100 * np.exp(np.cumsum(ret))
-        closes[t] = px
         intr = sig * np.abs(rng.standard_normal(n)) * 0.9 + 0.0008
         o = px * (1 + rng.standard_normal(n) * intr * 0.3)
         h = np.maximum(o, px) * (1 + intr * 0.5)
         l = np.minimum(o, px) * (1 - intr * 0.5)
+        if equity_cent_grid:
+            px, o, h, l = (np.round(values, 2) for values in (px, o, h, l))
+        closes[t] = px
         opens[t], highs[t], lows[t] = o, h, l
         base_v = {"SPY": 80e6, "TLT": 12e6, "GLD": 15e6, "UUP": 3e6, "HYG": 10e6}.get(
             t, 5e6
