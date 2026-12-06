@@ -16,7 +16,8 @@ def test_cli_wiring_audit_has_no_critical_bypasses():
         cwd=ROOT,
         capture_output=True,
         text=True,
-    )
+    
+        check=False,)
     assert result.returncode == 0, result.stderr + result.stdout
     report = json.loads(result.stdout)
     assert report["passed"] is True
