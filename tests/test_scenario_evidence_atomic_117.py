@@ -33,7 +33,8 @@ def _cli(tmp_path, yaml_text):
         text=True,
         capture_output=True,
         cwd=ROOT,
-    )
+    
+        check=False,)
 
 
 @pytest.mark.parametrize(
@@ -158,7 +159,8 @@ def test_no_historical_data_and_no_asset_universe_cannot_create_empty_stress_row
         text=True,
         capture_output=True,
         cwd=ROOT,
-    )
+    
+        check=False,)
     assert run.returncode != 0
     assert run.stdout == ""
 
