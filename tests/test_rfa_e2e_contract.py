@@ -104,8 +104,14 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     source.mkdir()
     (source / "fixture.json").write_text('{"seed":20261206}\n', encoding="utf-8")
     (source / "execution.json").write_text('{"run_id":1}\n', encoding="utf-8")
+    (source / "workflow-evidence.json").write_text(
+        '{"run_id":1,"attempt":1}\n', encoding="utf-8"
+    )
     first = create_archive(source, tmp_path / "first.zip", metadata={"seed": 20261206})
     (source / "execution.json").write_text('{"run_id":2}\n', encoding="utf-8")
+    (source / "workflow-evidence.json").write_text(
+        '{"run_id":2,"attempt":2}\n', encoding="utf-8"
+    )
     second = create_archive(
         source, tmp_path / "second.zip", metadata={"seed": 20261206}
     )
