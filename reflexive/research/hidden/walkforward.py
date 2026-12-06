@@ -13,6 +13,8 @@ event structure carries information.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy.stats import gaussian_kde
@@ -193,7 +195,10 @@ def walk_forward_event_score(
         try:
             kde_c = gaussian_kde(fwd[mask].values, weights=w[mask].values)
             kde_u = gaussian_kde(fwd.values)
-        except Exception:
+        except (ValueError, TypeError, np.linalg.LinAlgError) as exc:
+            logging.getLogger(__name__).debug(
+                "Skipping degenerate KDE fold at %s: %s", t, exc
+            )
             continue
         realized = float(_forward_returns(close[target], horizon).loc[t])
         if not np.isfinite(realized):
