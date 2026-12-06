@@ -112,7 +112,23 @@ jobs:
       - name: Install project
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,backtest_engines]"
+          python -m pip check
+      - name: Verify all core and optional E2E dependencies
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version
+          import numpy, pandas, pydantic, pgmpy, networkx, scipy
+          import yfinance, fredapi, yaml, openai, nautilus_trader, vectorbt
+
+          packages = (
+              "numpy", "pandas", "pydantic", "pgmpy", "networkx", "scipy",
+              "yfinance", "fredapi", "PyYAML", "openai",
+              "nautilus_trader", "vectorbt",
+          )
+          for package in packages:
+              print(f"{package}=={version(package)}")
+          PY
       - name: Verify installed command entry points
         shell: bash
         run: |
