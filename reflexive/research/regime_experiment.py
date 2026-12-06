@@ -24,7 +24,7 @@ from scipy.special import expit, logsumexp
 
 def _clock(text: str) -> datetime:
     if not isinstance(text, str):
-        raise ValueError("missing offset-aware experiment clock")
+        raise TypeError("missing offset-aware experiment clock")
     try:
         value = datetime.fromisoformat(text)
     except ValueError as exc:
