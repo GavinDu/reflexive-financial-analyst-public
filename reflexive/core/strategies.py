@@ -6,6 +6,7 @@ import pandas as pd
 
 from ..utils import _tcol, zscore
 
+
 def _fragility_scalar(state, ticker="SPY"):
     """Scale down size when fragility is extreme (don't add into the storm)."""
     frag = state.factors["fragility"]
@@ -136,7 +137,7 @@ def strategy_quarterly_accelerator(state):
     sd = d_fc.rolling(252, min_periods=63).std()
     d_fc_z = ((d_fc - mu) / sd.replace(0, np.nan)).fillna(0.0)
     val = state.factors["valuation"]
-    val_p = val["valuation_pressure"] if "valuation_pressure" in val else 0.0
+    val_p = val.get("valuation_pressure", 0.0)
 
     cond = pd.DataFrame({"eq": eq, "hy_z": hy_z, "d_fc": d_fc_z,
                          "val": pd.Series(val_p, index=close.index).fillna(0)})
@@ -182,11 +183,11 @@ def strategy_yearly_risk_budget(state, base_weights=None):
 
     t252 = _tcol(tr, "SPY", "trend_252d", close.index)
     score = pd.DataFrame(index=close.index)
-    score["val"] = pd.Series(val["valuation_pressure"] if "valuation_pressure" in val
-                             else 0.0, index=close.index).fillna(0)
+    score["val"] = pd.Series(val.get("valuation_pressure", 0.0),
+                             index=close.index).fillna(0)
     score["trend"] = -pd.Series(t252, index=close.index).fillna(0)  # downtrend = risk
-    score["fc"] = pd.Series(fc["FC_tight_z"] if "FC_tight_z" in fc
-                            else 0.0, index=close.index).fillna(0)
+    score["fc"] = pd.Series(fc.get("FC_tight_z", 0.0),
+                            index=close.index).fillna(0)
     dd = frag[("SPY", "drawdown")] if ("SPY", "drawdown") in frag.columns \
         else pd.Series(0.0, index=close.index)
     score["dd"] = (-dd * 5).fillna(0)
