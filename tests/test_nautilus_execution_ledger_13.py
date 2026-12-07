@@ -45,6 +45,7 @@ def test_native_two_fill_order_is_preserved_and_reconciled():
     assert normalized["qty"].tolist() == [2.0, 8.0]
     assert normalized["px"].tolist() == [100.0, 101.0]
     assert normalized["fee"].tolist() == [0.1, 0.4]
+    assert normalized["native_report_sequence"].tolist() == [0, 1]
     assert normalized["ts_ns"].tolist() == [
         int(pd.Timestamp("2026-12-01T14:31:00Z").value),
         int(pd.Timestamp("2026-12-01T14:32:00Z").value),
