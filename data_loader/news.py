@@ -182,14 +182,20 @@ class NewsEvent(BaseModel):
         )
 
 
-def require_news_redistributable(event: NewsEvent) -> None:
-    """Refuse downstream redistribution when source rights are unknown or restricted."""
+def require_news_redistributable(
+    event: NewsEvent, *, attribution_provided: bool = False
+) -> None:
+    """Refuse redistribution without verified rights and required attribution."""
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
     if (
         event.license_id.lower() in {"", "unknown", "unverified"}
         or event.license_terms_sha256 is None
         or not event.redistribution_allowed
     ):
         raise PermissionError("news source license does not authorize redistribution")
+    if event.attribution_required and not attribution_provided:
+        raise PermissionError("news source license requires attribution before redistribution")
 
 
 _SCHEMA = """
@@ -740,13 +746,16 @@ class NewsDB:
         self,
         *,
         available_asof: datetime | None = None,
+        attribution_provided: bool = False,
         **filters,
     ) -> list[NewsEvent]:
-        """Return news only when every source explicitly permits redistribution."""
+        """Return news only when rights and attribution requirements are met."""
         cutoff = self._observed_at() if available_asof is None else _aware(available_asof)
         events = self.query(available_asof=cutoff, **filters)
         for event in events:
-            require_news_redistributable(event)
+            require_news_redistributable(
+                event, attribution_provided=attribution_provided
+            )
         return events
 
     def close(self):
