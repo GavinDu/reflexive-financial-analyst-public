@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from reflexive.research.trial_registry import (
-    TrialFamilyManifest,
     TrialRegistration,
     make_trial_family_manifest,
     verify_trial_family_manifest,
