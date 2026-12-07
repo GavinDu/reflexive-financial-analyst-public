@@ -15,6 +15,10 @@ from .market import (
     weekend_drift,
     weekend_fear_gauge,
 )
+from .consumed_panels import (
+    read_consumed_eod_csv,
+    require_consumed_panel_redistributable,
+)
 from .macro_vintages import (
     align_macro_vintages_to_daily,
     make_synthetic_macro_vintage_records,
@@ -72,6 +76,8 @@ __all__ = [
     "SourceUseReceipt",
     "SourceVintage",
     "align_macro_to_daily",
+    "read_consumed_eod_csv",
+    "require_consumed_panel_redistributable",
     "align_macro_vintages_to_daily",
     "daily_sentiment",
     "default_db_path",
