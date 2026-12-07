@@ -207,7 +207,7 @@ jobs:
           from pathlib import Path
 
           actual = version("vectorbt")
-          assert actual == "1.2.2", actual
+          assert actual == "1.2.1", actual
           Path("vectorbt-version.json").write_text(
               json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\n",
               encoding="utf-8",
@@ -308,7 +308,7 @@ jobs:
               "vectorbt": version("vectorbt"),
               "nautilus_trader": version("nautilus_trader"),
           }
-          assert versions["vectorbt"] == "1.2.2", versions
+          assert versions["vectorbt"] == "1.2.1", versions
           assert versions["nautilus_trader"] == "2.0.0rc10", versions
           Path("cross-engine-versions.json").write_text(
               json.dumps(versions, sort_keys=True) + "\n", encoding="utf-8"
