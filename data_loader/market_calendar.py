@@ -80,7 +80,7 @@ class ObservedClose:
     instrument: str
     session_date: str
     observed_at: str
-    first_available_at: str
+    first_available_at: str | None
     price: float
     source_id: str
     source_version: str = "unknown"
@@ -115,8 +115,12 @@ class ObservedClose:
         ):
             raise TypeError("observed close license permissions must be explicit booleans")
         event_time = _instant(self.observed_at)
-        first_available = _instant(self.first_available_at)
-        if first_available < event_time:
+        first_available = (
+            _instant(self.first_available_at)
+            if self.first_available_at is not None
+            else None
+        )
+        if first_available is not None and first_available < event_time:
             raise ValueError("source price claims availability before its bar event")
         if self.source_published_at is not None:
             published = _instant(self.source_published_at)
@@ -126,11 +130,14 @@ class ObservedClose:
             published = None
         if self.ingested_at is not None:
             ingested = _instant(self.ingested_at)
-            if ingested < first_available:
+            if ingested < event_time:
+                raise ValueError("local ingestion precedes its bar event")
+            if first_available is not None and ingested < first_available:
                 raise ValueError("local ingestion precedes source first availability")
         if self.vendor_first_available_attested:
             if (
-                published is None
+                first_available is None
+                or published is None
                 or self.ingested_at is None
                 or self.source_version.lower() in {"", "unknown"}
                 or self.revision_id.lower() in {"", "unversioned"}
@@ -427,19 +434,28 @@ class VenueCalendar:
         ):
             raise ValueError("next-session source close missing price/provenance")
         observed_at = _instant(item.observed_at)
-        first_available = _instant(item.first_available_at)
         if observed_at != scheduled_close:
             raise ValueError(
                 "observed bar event clock mismatches scheduled venue cutoff"
             )
-        if first_available < observed_at:
-            raise ValueError("source price claims availability before its bar event")
-        if first_available > query_at:
-            raise ValueError("source quote not yet available as of historical replay")
         if not isinstance(require_vendor_attestation, bool):
             raise TypeError("vendor first-availability requirement must be boolean")
         if require_vendor_attestation:
             if not item.vendor_first_available_attested:
                 raise ValueError("observed close lacks vendor first-availability attestation")
+            first_available = _instant(item.first_available_at)
+            if first_available > query_at:
+                raise ValueError("source quote not yet available as of historical replay")
+            item.to_source_vintage()
+        else:
+            if item.vendor_first_available_attested:
+                first_available = _instant(item.first_available_at)
+                if first_available > query_at:
+                    raise ValueError("source quote not yet available as of historical replay")
+            else:
+                if item.ingested_at is None:
+                    raise ValueError("local observed close lacks an ingestion receipt")
+                if _instant(item.ingested_at) > query_at:
+                    raise ValueError("source quote not yet available as of historical replay")
             item.to_source_vintage()
         return item
