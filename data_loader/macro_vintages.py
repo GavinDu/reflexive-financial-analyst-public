@@ -253,10 +253,14 @@ def align_macro_vintages_to_daily(
     return aligned
 
 
-def require_macro_redistributable(aligned: pd.DataFrame) -> None:
+def require_macro_redistributable(
+    aligned: pd.DataFrame, *, attribution_provided: bool = False
+) -> None:
     """Fail closed before exporting aligned macro observations or derived panels."""
     if not isinstance(aligned, pd.DataFrame):
         raise TypeError("macro redistribution check requires an aligned DataFrame")
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
     receipts = aligned.attrs.get("source_use_receipts")
     if not isinstance(receipts, list) or not receipts:
         raise PermissionError("macro source license receipts are unavailable")
@@ -267,3 +271,5 @@ def require_macro_redistributable(aligned: pd.DataFrame) -> None:
             or receipt.get("redistribution_allowed") is not True
         ):
             raise PermissionError("macro source license does not authorize redistribution")
+        if receipt.get("attribution_required") is True and not attribution_provided:
+            raise PermissionError("macro source license requires attribution before redistribution")
