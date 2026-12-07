@@ -70,7 +70,7 @@ def test_unknown_live_mode_and_broker_enabled_policy_are_rejected():
 
 def test_permit_tampering_is_detected_and_cannot_enable_broker_execution():
     permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
-    altered = permit.model_copy(update={"requested_at": "2026-12-01T14:31:00Z"})
+    altered = permit.model_copy(update={"requested_at": "2026-12-01T14:30:10Z"})
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_paper_order_permit(altered, now="2026-12-01T14:30:15Z")
     forged = permit.model_copy(update={"broker_execution_allowed": True})
