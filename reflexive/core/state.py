@@ -15,6 +15,10 @@ from data_loader.market import (
     fetch_prices,
 )
 from data_loader.macro_vintages import make_synthetic_macro_vintage_records
+from data_loader.source_vintage import (
+    make_synthetic_price_vintage_records,
+    validate_price_vintage_panel,
+)
 
 from .config import UNIVERSE
 from .events import shock_decay_study
@@ -164,6 +168,10 @@ def make_synthetic_bars(
         },
         index=idx,
     )
+    close.attrs["source_vintage_records"] = make_synthetic_price_vintage_records(close)
+    close.attrs["decision_asof_index"] = pd.DatetimeIndex(idx) + pd.Timedelta(days=1)
+    close.attrs["allow_unattested_synthetic"] = True
+    close.attrs["source_kind"] = "synthetic_fixture"
     macro.attrs["source_vintage_records"] = make_synthetic_macro_vintage_records(macro)
     macro.attrs["decision_asof_index"] = pd.DatetimeIndex(idx) + pd.Timedelta(days=1)
     macro.attrs["allow_unattested_synthetic"] = True
@@ -171,10 +179,18 @@ def make_synthetic_bars(
     return {"close": close, "volume": volume, "ohlc": ohlc, "macro": macro}
 
 
-def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
+def build_state_from_frames(
+    close, volume=None, ohlc=None, macro=None, *, require_point_in_time=False
+):
     """Compute the full 10-factor state + reflexive gain from loaded frames."""
     macro_input = pd.DataFrame() if macro is None else macro
+    original_close_index = close.index.copy()
     price_source_receipt = close.attrs.get("source_receipt")
+    price_vintage_records = close.attrs.get("source_vintage_records")
+    price_decision_asof_index = close.attrs.get("decision_asof_index")
+    price_allow_unattested_synthetic = close.attrs.get(
+        "allow_unattested_synthetic", False
+    )
     macro_source_receipt = macro_input.attrs.get("source_receipt")
     vintage_records = macro_input.attrs.get("source_vintage_records")
     decision_asof_index = macro_input.attrs.get("decision_asof_index")
@@ -184,11 +200,42 @@ def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
 
     # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
     close = align_to_trading_calendar(close)
+    price_source_use_receipts = []
+    if price_vintage_records is None:
+        if require_point_in_time:
+            raise ValueError("point-in-time state requires per-observation price vintages")
+        price_vintage_status = "unattested_provider_snapshot"
+    elif price_decision_asof_index is None:
+        if require_point_in_time:
+            raise ValueError("point-in-time price vintages require decision-as-of timestamps")
+        price_vintage_status = "vintages_attached_without_decision_clock"
+    else:
+        decision_map = pd.Series(
+            pd.DatetimeIndex(price_decision_asof_index), index=original_close_index
+        )
+        price_decision_index = pd.DatetimeIndex(
+            decision_map.reindex(close.index).tolist()
+        )
+        if price_decision_index.isna().any():
+            raise ValueError("price decision-as-of index has missing trading sessions")
+        price_source_use_receipts = validate_price_vintage_panel(
+            close,
+            price_vintage_records,
+            decision_asof_index=price_decision_index,
+            allow_unattested_synthetic=price_allow_unattested_synthetic,
+        )
+        price_vintage_status = (
+            "synthetic_local_first_observed"
+            if price_allow_unattested_synthetic
+            else "vendor_attested"
+        )
     if volume is not None:
         volume = volume.reindex(close.index)
     if ohlc:
         ohlc = {k: v.reindex(close.index) for k, v in ohlc.items()}
 
+    if require_point_in_time and not macro_input.empty and vintage_records is None:
+        raise ValueError("point-in-time state requires macro source-vintage receipts")
     if not macro_input.empty and vintage_records is not None:
         if decision_asof_index is not None:
             decision_map = pd.Series(
@@ -243,6 +290,19 @@ def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
     )
     state.data_provenance = {
         "price_source_receipt": price_source_receipt,
+        "price_point_in_time_status": price_vintage_status,
+        "price_source_use_receipts": [
+            {
+                "source_id": use.vintage.source_id,
+                "source_version": use.vintage.source_version,
+                "observation_id": use.vintage.observation_id,
+                "revision_id": use.vintage.revision_id,
+                "availability_basis": use.availability_basis,
+                "source_receipt_sha256": use.vintage.source_receipt_sha256,
+                "use_receipt_sha256": use.use_receipt_sha256,
+            }
+            for use in price_source_use_receipts
+        ],
         "macro_source_receipt": macro_source_receipt,
         "macro_availability_policy": macro.attrs.get(
             "availability_policy", macro.attrs.get("source_provenance_status")
