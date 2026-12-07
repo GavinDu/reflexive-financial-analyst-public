@@ -112,8 +112,9 @@ def make_trial_family_manifest(
     if not isinstance(trials, list):
         raise TypeError("trial registrations must be supplied as a list")
     frozen_trials = tuple(
-        trial if isinstance(trial, TrialRegistration)
-        else TrialRegistration.model_validate(trial)
+        TrialRegistration.model_validate(
+            trial.model_dump() if isinstance(trial, TrialRegistration) else trial
+        )
         for trial in trials
     )
     payload = {
