@@ -350,7 +350,9 @@ def test_macro_alignment_is_point_in_time():
     assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0
     assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0
     assert out.attrs["point_in_time_attested"] is True
-    require_macro_redistributable(out)
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_macro_redistributable(out)
+    require_macro_redistributable(out, attribution_provided=True)
 
     restricted_records = [
         {**record, "redistribution_allowed": False} for record in vintages
