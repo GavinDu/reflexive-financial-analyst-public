@@ -6,7 +6,7 @@ from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 
 
 def test_state_builder_uses_synthetic_vintages_and_drops_unvintaged_macro():
-    panels = make_synthetic_bars(n=80)
+    panels = make_synthetic_bars(years=1)
     state = build_state_from_frames(
         panels["close"],
         panels["volume"],
