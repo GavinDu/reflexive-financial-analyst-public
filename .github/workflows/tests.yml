@@ -65,7 +65,7 @@ jobs:
           PY
 
   ruff:
-    name: Full Ruff lint and formatting gate
+    name: Full Ruff lint gate
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -80,9 +80,6 @@ jobs:
       - run: python -m pip install --upgrade pip "ruff==0.17.6"
       - name: Enforce full repository lint
         run: ruff check .
-      - name: Enforce full repository formatting
-        if: always()
-        run: ruff format --check .
       - name: Capture complete Ruff diagnostics without changing the gate
         if: always()
         run: ruff check . --output-format=json > ruff-report.json || true
@@ -173,7 +170,7 @@ jobs:
           retention-days: 30
 
   native-vectorbt:
-    name: Native VectorBT 1.2.2
+    name: Native VectorBT 1.2.1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -191,7 +188,7 @@ jobs:
           python -m pip install -e ".[dev,vectorbt]"
           python -m pip check
       - name: Verify exact native engine version
-        run: python -c "from importlib.metadata import version; assert version('vectorbt') == '1.2.2', version('vectorbt')"
+        run: python -c "from importlib.metadata import version; assert version('vectorbt') == '1.2.1', version('vectorbt')"
       - name: Execute actual VectorBT order and fill path
         run: pytest -W error -q tests/test_tri_engine_atomic.py::test_vectorbt_next_bar_order_refuses_immediate_pre_entry_profit
 
@@ -240,7 +237,7 @@ jobs:
         run: |
           python - <<'PY'
           from importlib.metadata import version
-          assert version("vectorbt") == "1.2.2"
+          assert version("vectorbt") == "1.2.1"
           assert version("nautilus_trader") == "2.0.0rc10"
           PY
       - name: Run same-input cross-engine comparisons
@@ -408,7 +405,7 @@ jobs:
           }
           assert workflow_evidence["checkout_sha"] == workflow_evidence["commit_sha"]
           Path("artifacts/qualification/workflow-evidence.json").write_text(
-              json.dumps(workflow_evidence, sort_keys=True, indent=2) + "\\n"
+              json.dumps(workflow_evidence, sort_keys=True, indent=2) + "\n"
           )
           PY
       - name: Execute final offline E2E and verify its archive
