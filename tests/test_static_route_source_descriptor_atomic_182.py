@@ -29,7 +29,7 @@ def test_complete_real_static_inventory_still_hashes_actual_source_bytes():
     audit = audit_published_routes(ROOT)
     assert len(audit["entries"]) == 22
     assert audit == audit_published_routes(ROOT)
-    assert audit["runtime"] == "cpython-3.13-except-3.13.11"
+    assert audit["runtime"] == "cpython-3.14"
     assert audit["broker_execution_allowed"] is False
     assert audit["declared_effect_tiers_not_runtime_proof"] is True
     assert audit["dynamic_imports_network_and_sdk_effects_attested"] is False
