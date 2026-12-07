@@ -74,6 +74,41 @@ def _offline_env(guard: Path, root: Path) -> dict[str, str]:
     return env
 
 
+def _archive_evidence(
+    evidence: Path,
+    output_dir: Path,
+    *,
+    seed: int,
+    asof: str,
+    stages: list[dict[str, Any]],
+    fixture_sha256: str | None,
+    qualification_passed: bool | None,
+    failure: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Create and independently verify a complete or diagnostic evidence archive."""
+    if failure is not None:
+        _write_json(evidence / "e2e-failure.json", failure)
+    result = create_archive(
+        evidence,
+        output_dir / "rfa-e2e-evidence.zip",
+        metadata={"schema": "rfa-e2e-archive/1", "seed": seed, "asof": asof},
+    )
+    verified = verify_archive(result["archive_path"])
+    if verified.get("verified") is not True:
+        raise RuntimeError("evidence archive verification did not complete")
+    result.update(
+        {
+            "verified": True,
+            "stages": stages,
+            "qualification_passed": qualification_passed,
+        }
+    )
+    if fixture_sha256 is not None:
+        result["fixture_sha256"] = fixture_sha256
+    _write_json(output_dir / "e2e-result.json", result)
+    return result
+
+
 def run_e2e(
     *,
     output_dir: Path,
@@ -83,10 +118,10 @@ def run_e2e(
 ) -> dict[str, Any]:
     root = Path(__file__).resolve().parents[2]
     output_dir.mkdir(parents=True, exist_ok=True)
-    install_offline_network_guard()
-    from reflexive.research.backtest import backtest
-
     stages: list[dict[str, Any]] = []
+    archive_created = False
+    fixture_sha256: str | None = None
+    qualification_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
         guard = workspace / "offline_guard"
@@ -100,6 +135,9 @@ def run_e2e(
         evidence = workspace / "evidence"
         evidence.mkdir()
         try:
+            install_offline_network_guard()
+            from reflexive.research.backtest import backtest
+
             try:
                 installed_version = version("reflexive-financial-analyst")
             except PackageNotFoundError as exc:
@@ -120,6 +158,7 @@ def run_e2e(
             )
 
             fixture = build_fixture(seed=seed, asof=asof)
+            fixture_sha256 = canonical_fixture_sha256(fixture)
             fixture_bytes = canonical_fixture_bytes(fixture)
             (evidence / "fixture.json").write_bytes(fixture_bytes)
             stages.append(
@@ -373,11 +412,11 @@ def run_e2e(
                 qualification = json.loads(
                     Path(qualification_path).read_text(encoding="utf-8")
                 )
-                if (
-                    qualification.get("qualified") is not True
-                    or qualification.get("target_sha") != execution["commit_sha"]
-                ):
-                    raise RuntimeError("exact-HEAD workflow qualification did not pass")
+                if not isinstance(qualification, dict):
+                    raise RuntimeError("exact-HEAD qualification must be a JSON object")
+                if qualification.get("target_sha") != execution["commit_sha"]:
+                    raise RuntimeError("exact-HEAD qualification targets a different commit")
+                qualification_passed = qualification.get("qualified") is True
                 execution.update(
                     {
                         "repository": workflow_evidence.get("repository"),
@@ -401,29 +440,54 @@ def run_e2e(
                     },
                 )
                 _write_json(evidence / "qualification.json", qualification)
+                if not qualification_passed:
+                    _write_json(
+                        evidence / "qualification-failure.json",
+                        {
+                            "target_sha": qualification.get("target_sha"),
+                            "failures": qualification.get("failures", []),
+                        },
+                    )
             _write_json(evidence / "execution.json", execution)
-            result = create_archive(
+            result = _archive_evidence(
                 evidence,
-                output_dir / "rfa-e2e-evidence.zip",
-                metadata={"schema": "rfa-e2e-archive/1", "seed": seed, "asof": asof},
+                output_dir,
+                seed=seed,
+                asof=asof,
+                stages=stages,
+                fixture_sha256=fixture_sha256,
+                qualification_passed=qualification_passed,
             )
-            verified = verify_archive(result["archive_path"])
-            if not verified["verified"]:
-                raise RuntimeError("evidence archive verification did not complete")
-            result.update(
-                {
-                    "verified": True,
-                    "stages": stages,
-                    "fixture_sha256": canonical_fixture_sha256(fixture),
-                }
-            )
-            _write_json(output_dir / "e2e-result.json", result)
+            archive_created = True
+            if qualification_passed is False:
+                raise RuntimeError("exact-HEAD workflow qualification did not pass")
             return result
         except Exception as exc:
-            _write_json(
-                output_dir / "e2e-failure.json",
-                {"stages": stages, "error": f"{type(exc).__name__}: {exc}"},
-            )
+            failure = {
+                "stages": stages,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            _write_json(output_dir / "e2e-failure.json", failure)
+            if not archive_created:
+                try:
+                    _archive_evidence(
+                        evidence,
+                        output_dir,
+                        seed=seed,
+                        asof=asof,
+                        stages=stages,
+                        fixture_sha256=fixture_sha256,
+                        qualification_passed=False,
+                        failure=failure,
+                    )
+                except Exception as archive_exc:
+                    _write_json(
+                        output_dir / "e2e-archive-failure.json",
+                        {
+                            "original_failure": failure["error"],
+                            "archive_failure": f"{type(archive_exc).__name__}: {archive_exc}",
+                        },
+                    )
             raise
 
 

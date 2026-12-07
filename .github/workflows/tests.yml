@@ -517,6 +517,26 @@ jobs:
           RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
           RFA_WORKFLOW_RECEIPT_PATH: artifacts/qualification/workflow-receipt.json
         run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
+      - name: Independently verify diagnostic archive even after runner failure
+        if: always()
+        run: |
+          set -euo pipefail
+          archive="artifacts/e2e/rfa-e2e-evidence.zip"
+          if [[ ! -f "$archive" ]]; then
+            echo "Diagnostic E2E archive is missing" >&2
+            exit 1
+          fi
+          python - <<'PY'
+          from rfa.e2e.archive import verify_archive
+
+          result = verify_archive("artifacts/e2e/rfa-e2e-evidence.zip")
+          if result.get("verified") is not True:
+              raise SystemExit("diagnostic E2E archive failed integrity verification")
+          print(
+              f"Verified diagnostic E2E archive: {result['file_count']} files; "
+              f"stable SHA-256 {result['stable_sha256']}"
+          )
+          PY
       - name: Enforce every required independent job conclusion
         if: always()
         env:

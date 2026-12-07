@@ -14,6 +14,7 @@ from reflexive.research.backtest import backtest
 from rfa.e2e.archive import create_archive, verify_archive
 from rfa.e2e.fixtures import build_fixture, canonical_fixture_sha256, validate_fixture
 from rfa.e2e.qualification import qualify_receipt, receipt_from_github
+from rfa.e2e.runner import _archive_evidence
 
 SHA = "a" * 40
 
@@ -362,3 +363,33 @@ def test_wrong_workflow_definition_path_blocks_qualification() -> None:
     )
     assert result["qualified"] is False
     assert any("workflow definition path" in failure for failure in result["failures"])
+
+
+
+def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path) -> None:
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "fixture.json").write_text(
+        '{"seed":20261206}\\n', encoding="utf-8"
+    )
+    failure = {
+        "stages": [{"id": "native-engine", "status": "failed"}],
+        "error": "RuntimeError: required native engine failed",
+    }
+    result = _archive_evidence(
+        evidence,
+        tmp_path / "artifacts",
+        seed=20261206,
+        asof="2026-12-04T21:00:00Z",
+        stages=failure["stages"],
+        fixture_sha256=None,
+        qualification_passed=False,
+        failure=failure,
+    )
+    assert result["verified"] is True
+    assert result["qualification_passed"] is False
+    verified = verify_archive(result["archive_path"])
+    assert verified["verified"] is True
+    assert "e2e-failure.json" in {
+        record["path"] for record in verified["manifest"]["files"]
+    }
