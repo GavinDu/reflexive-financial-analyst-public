@@ -211,6 +211,10 @@ def require_consumed_panel_redistributable(
         raise TypeError("consumed-panel redistribution check requires a receipt")
     if not isinstance(attribution_provided, bool):
         raise TypeError("attribution acknowledgement must be boolean")
+    receipt_hash = receipt.get("receipt_sha256")
+    payload = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+    if not isinstance(receipt_hash, str) or _digest(payload) != receipt_hash:
+        raise ValueError("consumed-panel source receipt checksum mismatch")
     if (
         receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
         or not receipt.get("license_terms_sha256")
