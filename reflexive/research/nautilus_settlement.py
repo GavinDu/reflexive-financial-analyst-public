@@ -115,13 +115,20 @@ def build_observed_session_settlement(
             "settlement_session": settle_day,
             "cash_delta_usd": float(cash_delta),
             "settlement_status": "PENDING" if pd.isna(settle_day) else "SCHEDULED",
+            **(
+                {"native_report_sequence": int(record["native_report_sequence"])}
+                if "native_report_sequence" in record else {}
+            ),
         })
 
     receipts = pd.DataFrame(rows)
     if not receipts.empty:
-        receipts = receipts.sort_values(
-            ["trade_at", "trade_id"], kind="stable"
-        ).reset_index(drop=True)
+        sort_columns = ["trade_at"]
+        sort_columns.append(
+            "native_report_sequence"
+            if "native_report_sequence" in receipts.columns else "trade_id"
+        )
+        receipts = receipts.sort_values(sort_columns, kind="stable").reset_index(drop=True)
 
     settled = Decimal(str(starting_cash_usd))
     pending: list[dict[str, Any]] = []
