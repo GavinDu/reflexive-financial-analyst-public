@@ -33,7 +33,7 @@ def _request(**changes):
 
 
 def test_only_explicit_paper_mode_can_issue_a_non_broker_permit():
-    permit = authorize_order_release(_request())
+    permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
     assert permit.mode is ExecutionMode.PAPER_TRADING
     assert permit.broker_execution_allowed is False
     assert permit.live_credentials_present is False
@@ -58,7 +58,7 @@ def test_only_explicit_paper_mode_can_issue_a_non_broker_permit():
 )
 def test_missing_or_unsafe_authority_facts_fail_closed(changes, message):
     with pytest.raises(PermissionError, match=message):
-        authorize_order_release(_request(**changes))
+        authorize_order_release(_request(**changes), now="2026-12-01T14:30:15Z")
 
 
 def test_unknown_live_mode_and_broker_enabled_policy_are_rejected():
@@ -191,3 +191,11 @@ def test_expired_or_future_paper_permits_cannot_be_reused():
 def test_execution_request_rejects_unbounded_authorization_lifetime():
     with pytest.raises(ValidationError, match="within 60 seconds"):
         _request(expires_at="2026-12-01T14:35:00Z")
+
+
+def test_expired_execution_request_cannot_mint_a_new_permit():
+    with pytest.raises(PermissionError, match="not currently valid"):
+        authorize_order_release(
+            _request(),
+            now="2026-12-01T14:31:00Z",
+        )
