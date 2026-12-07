@@ -27,15 +27,15 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 import pandas as pd
 
+from reflexive.research.nautilus_execution_ledger import (
+    native_order_state_supported,
+    normalize_native_execution_receipts,
+)
 from reflexive.research.nautilus_financial_receipts import (
     require_final_balances,
     require_position_reconciliation,
 )
 from reflexive.research.nautilus_report_coverage import require_execution_coverage
-from reflexive.research.nautilus_execution_ledger import (
-    native_order_state_supported,
-    normalize_native_execution_receipts,
-)
 from reflexive.research.nautilus_settlement import build_observed_session_settlement
 
 VENUE_NAME = "SIM"
