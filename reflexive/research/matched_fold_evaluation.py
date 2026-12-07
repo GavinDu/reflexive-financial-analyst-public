@@ -17,6 +17,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from reflexive.research.trial_registry import (
+    TrialFamilyManifest,
+    verify_trial_family_manifest,
+)
+
 # CPython 3.13 research-only guardrails, not empirical source truth or a claim
 # that a +1,000,000x 21-session return is economically plausible.
 MAX_MODELED_FOLDS = 10_000
@@ -170,12 +175,26 @@ def _risk_metrics(fold_returns: list[float]) -> dict:
 
 
 def evaluate_matched_folds(
-    spec: MatchedFoldExperiment, folds: list[MatchedFold]
+    spec: MatchedFoldExperiment,
+    folds: list[MatchedFold],
+    *,
+    trial_family_manifest: TrialFamilyManifest | None = None,
 ) -> dict:
     """Compare same fold/clock/cost basis; do not treat this as market alpha."""
     if not isinstance(spec, MatchedFoldExperiment):
         raise TypeError("validated experiment specification required")
     spec = MatchedFoldExperiment.model_validate(spec.__dict__)
+    if trial_family_manifest is not None:
+        verify_trial_family_manifest(trial_family_manifest)
+        if len(trial_family_manifest.trials) != spec.registered_trials:
+            raise ValueError("registered trial count differs from frozen trial-family manifest")
+        if trial_family_manifest.source_panel_sha256 != spec.source_panel_sha256:
+            raise ValueError("trial-family manifest source panel differs from experiment")
+    trial_count_used = (
+        len(trial_family_manifest.trials)
+        if trial_family_manifest is not None
+        else spec.registered_trials
+    )
     if not isinstance(folds, list) or not folds:
         raise ValueError("at least one matched fold required")
     if len(folds) > MAX_MODELED_FOLDS:
@@ -231,6 +250,11 @@ def evaluate_matched_folds(
     baseline = max(("B0", "B1", "B2"), key=lambda key: (mean(net[key]), key))
     audit = {
         "spec": spec.model_dump(mode="json"),
+        "trial_family_manifest": (
+            trial_family_manifest.model_dump(mode="json")
+            if trial_family_manifest is not None
+            else None
+        ),
         "folds": [f.model_dump(mode="json") for f in frozen],
     }
     report = {
@@ -249,6 +273,21 @@ def evaluate_matched_folds(
         "reason_codes": [],
         "paired_vs_baselines": {},
         "trial_count_self_declared": spec.registered_trials,
+        "trial_count_used_for_correction": trial_count_used,
+        "trial_family_manifest_sha256": (
+            trial_family_manifest.manifest_sha256
+            if trial_family_manifest is not None
+            else None
+        ),
+        "trial_family_manifest_verified": trial_family_manifest is not None,
+        "trial_family_completeness_independently_attested": False,
+        "multiple_testing_family": {
+            "baseline_comparisons": 3,
+            "declared_candidate_trials": trial_count_used,
+            "adjustment": "Bonferroni",
+            "familywise_alpha": 0.05,
+            "per_comparison_alpha": 0.05 / (3 * trial_count_used),
+        },
         "strict_forward_label_horizon_embargo_checked": True,
         "training_label_maturity_verified_from_original_source": False,
         "market_pit_provenance_attested": False,
@@ -266,7 +305,7 @@ def evaluate_matched_folds(
     if not reasons:
         # Familywise Bonferroni adjustment covers three baseline comparisons
         # and the registered number of candidate experiments.
-        alpha = 0.05 / (3 * spec.registered_trials)
+        alpha = 0.05 / (3 * trial_count_used)
         for index, key in enumerate(("B0", "B1", "B2")):
             differences = [a - b for a, b in zip(net["candidate"], net[key])]
             report["paired_vs_baselines"][key] = _paired_ci(
@@ -289,6 +328,10 @@ def evaluate_matched_folds(
     # Source and fill evidence are never independently ingested by this
     # function. A positive bootstrap signal is therefore descriptive only.
     reasons.append("original_pit_and_execution_returns_not_attested")
+    if trial_family_manifest is None:
+        reasons.append("trial_family_manifest_missing")
+    else:
+        reasons.append("declared_trial_family_not_independently_attested")
     report["reason_codes"] = reasons
     report["report_sha256"] = _hash(report)
     return report
