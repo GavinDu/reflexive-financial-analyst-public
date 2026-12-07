@@ -112,19 +112,18 @@ def synthetic_event(current_state: pd.Series, events: list[EventRecord],
         raise ValueError("invalid synthetic analog contributing event count")
     if type(events) is not list or not 1 <= len(events) <= 10000:
         raise ValueError("synthetic analog requires bounded historical events")
-    typed_matrix = None
-    if response_family == "typed_car_h5":
-        from .typed_car_matrix import build_source_mature_car_h5
-        # Validate the entire supplied cohort BEFORE distance/weights fitting,
-        # not just the conveniently identifiable or highest-weight events.
-        typed_matrix = build_source_mature_car_h5(
-            events, assets, source_sessions, decision_asof=decision_asof)
-    if len({e.event_id for e in events}) != len(events):
-        raise ValueError("duplicate synthetic historical event identity")
+    # Validate the event identity envelope before any evidence filtering.
+    if (any(not isinstance(e, EventRecord) for e in events)
+            or any(type(e.event_id) is not str or not e.event_id.strip()
+                   for e in events)
+            or len({e.event_id for e in events}) != len(events)):
+        raise ValueError("invalid or duplicate synthetic historical event identity")
+    # Validate *all* confidence payloads first, including records with missing
+    # factor state. A malformed source weight cannot hide behind comparability.
+    confidences = {e.event_id: _strict_event_confidence(e) for e in events}
     # A nominally ZERO-confidence event must not set the historical center,
     # factor scales or automatic kernel bandwidth of *positive* contributors.
-    # Doing this after distance fitting can materially change predictions,
-    # despite that event's final weight being exactly zero.
+    # Exclude it before distance fitting, not just from final exposure.
     if (not isinstance(current_state, pd.Series) or current_state.empty
             or not current_state.index.is_unique
             or any(type(k) is not str or not k.strip()
@@ -134,18 +133,22 @@ def synthetic_event(current_state: pd.Series, events: list[EventRecord],
         raise ValueError("synthetic analog current state is not fully observed")
     eligible = []
     for e in events:
-        # Validate *all* raw confidence evidence BEFORE missing-factor
-        # exclusion, or a forged source weight can hide behind a NaN state.
-        value = _strict_event_confidence(e)
         if _numeric_state(getattr(e, "factor_state", None), list(current_state.index)) is None:
             # Preserve #249: an unidentified state is not comparable evidence.
             continue
-        if value > 0:
+        if confidences[e.event_id] > 0:
             eligible.append(e)
     if not eligible:
         raise ValueError("synthetic analog lacks positive finite event weights")
     if response_family == "typed_car_h5" and len(eligible) < 2:
         raise ValueError("typed synthetic CAR needs two positive identifiable analog states")
+    typed_matrix = None
+    if response_family == "typed_car_h5":
+        from .typed_car_matrix import build_source_mature_car_h5
+        # Zero-confidence and incomparable events are not evidence in the
+        # typed response cohort; they cannot poison a positive analog's CAR.
+        typed_matrix = build_source_mature_car_h5(
+            eligible, assets, source_sessions, decision_asof=decision_asof)
     if len(eligible) == 1:
         # Backward-compatible, explicitly descriptive single-example direct API:
         # there is no population scale to estimate. The full MVP independently
