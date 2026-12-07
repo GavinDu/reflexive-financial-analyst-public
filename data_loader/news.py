@@ -534,8 +534,8 @@ class NewsDB:
         # revision records then filter/sort in UTC before applying LIMIT
         # or the requested entity filter; never truncate eligible results.
         out = [
-            self._row_to_event(r)
-            for r in self.conn.execute("SELECT * FROM news_events").fetchall()
+            event
+            for event, _ in self._selected_revisions_asof(self._observed_at()).values()
         ]
         if since is not None:
             cutoff = _aware(since)
@@ -626,6 +626,19 @@ class NewsDB:
         d["entities"] = json.loads(d["entities"] or "[]")
         d["event_type"] = EventType(d["event_type"])
         return NewsEvent(**d)
+
+    def query_for_distribution(
+        self,
+        *,
+        available_asof: datetime | None = None,
+        **filters,
+    ) -> list[NewsEvent]:
+        """Return news only when every source explicitly permits redistribution."""
+        cutoff = self._observed_at() if available_asof is None else _aware(available_asof)
+        events = self.query(available_asof=cutoff, **filters)
+        for event in events:
+            require_news_redistributable(event)
+        return events
 
     def close(self):
         self.conn.close()
