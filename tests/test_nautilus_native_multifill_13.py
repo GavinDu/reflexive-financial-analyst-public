@@ -32,14 +32,14 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         AccountType,
         BookType,
         Currency,
+        Money,
+        OmsType,
         OrderSide,
         Price,
         Quantity,
         TimeInForce,
         TraderId,
         Venue,
-        OmsType,
-        Money,
     )
     from nautilus_trader.trading import Strategy
 
