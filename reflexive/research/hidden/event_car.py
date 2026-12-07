@@ -135,7 +135,7 @@ def cumulative_arithmetic_event_residual(
     # strictly after it. A future bad revision must not invalidate an earlier
     # mature event, even when pandas upcasts an entire column to object.
     window = daily_residuals.iloc[source_row:until]
-    for cell in window.to_numpy(dtype=object, na_value=np.nan).flat:
+    for cell in window.to_numpy(dtype=object, na_value=np.nan, copy=True).flat:
         if (isinstance(cell, (bool, np.bool_))
                 or not isinstance(cell, (int, float, np.integer, np.floating))):
             raise TypeError("event CAR requires measured numeric daily residuals")
