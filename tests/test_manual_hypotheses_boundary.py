@@ -114,8 +114,13 @@ def test_installed_hypotheses_cli_parity_and_rejects_human_approval(tmp_path):
     forged["proposer"]["approved"] = True
     proposal.write_text(json.dumps(forged))
     denied = subprocess.run(
-        command, cwd=ROOT, input=json.dumps(doc), capture_output=True, text=True
-    , check=False)
+        command,
+        cwd=ROOT,
+        input=json.dumps(doc),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert denied.returncode != 0
     assert "untrusted proposer metadata" in denied.stderr
 
@@ -280,8 +285,13 @@ def test_installed_manual_hypothesis_cli_rejects_ambiguous_json(tmp_path, kind):
     file.write_text(payload)
     command = [sys.executable, "scripts/rfa-hypotheses", "--proposal", str(file)]
     done = subprocess.run(
-        command, cwd=ROOT, input=json.dumps(_doc()), text=True, capture_output=True
-    , check=False)
+        command,
+        cwd=ROOT,
+        input=json.dumps(_doc()),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
     assert done.returncode != 0
     if kind.startswith("duplicate_"):
         assert "duplicate untrusted LLM JSON key" in done.stderr

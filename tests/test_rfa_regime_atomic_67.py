@@ -190,7 +190,8 @@ def test_installed_regime_cli_denies_bool_numeric_masquerade():
         ),
         text=True,
         capture_output=True,
-     check=False)
+        check=False,
+    )
     assert process.returncode != 0
     assert "finite JSON number" in process.stderr
 

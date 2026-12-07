@@ -10,9 +10,9 @@ Output is distributions and conflicts, not point forecasts.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import logging
 import sqlite3
+from datetime import UTC, datetime
 
 import pandas as pd
 

@@ -12,8 +12,8 @@ import hashlib
 import json
 import math
 import re
-from itertools import pairwise
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import Literal
 
 import numpy as np
@@ -354,10 +354,7 @@ def evaluate_regime_protocol(
         }
         if len(training_x) != len(train):
             fold_info["reason_codes"].append("missing_training_features")
-        if (
-            len(known) < spec.min_labeled_train
-            or len({r.outcome for r in known}) < 2
-        ):
+        if len(known) < spec.min_labeled_train or len({r.outcome for r in known}) < 2:
             fold_info["reason_codes"].append("insufficient_matured_training_labels")
         if fold_info["reason_codes"]:
             fallback = True

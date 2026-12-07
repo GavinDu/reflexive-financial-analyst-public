@@ -313,8 +313,12 @@ def run_e2e(
 
             execution = {
                 "repository": os.getenv("GITHUB_REPOSITORY", "local"),
-                "branch": os.getenv("RFA_TESTED_BRANCH", os.getenv("GITHUB_REF_NAME", "local")),
-                "commit_sha": os.getenv("RFA_TESTED_SHA", os.getenv("GITHUB_SHA", "local")),
+                "branch": os.getenv(
+                    "RFA_TESTED_BRANCH", os.getenv("GITHUB_REF_NAME", "local")
+                ),
+                "commit_sha": os.getenv(
+                    "RFA_TESTED_SHA", os.getenv("GITHUB_SHA", "local")
+                ),
                 "workflow_id": os.getenv("GITHUB_WORKFLOW_ID"),
                 "workflow_sha": os.getenv("GITHUB_WORKFLOW_SHA"),
                 "event": os.getenv("GITHUB_EVENT_NAME"),
@@ -363,7 +367,9 @@ def run_e2e(
                     raise RuntimeError("workflow receipt does not bind to tested HEAD")
                 qualification_path = os.getenv("RFA_QUALIFICATION_PATH")
                 if not qualification_path:
-                    raise RuntimeError("exact-HEAD qualification receipt path is missing")
+                    raise RuntimeError(
+                        "exact-HEAD qualification receipt path is missing"
+                    )
                 qualification = json.loads(
                     Path(qualification_path).read_text(encoding="utf-8")
                 )

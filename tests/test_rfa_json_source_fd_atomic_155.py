@@ -31,7 +31,8 @@ def _cli(path):
         capture_output=True,
         timeout=15,
         cwd=ROOT,
-     check=False)
+        check=False,
+    )
 
 
 def test_normal_file_and_inline_json_both_keep_original_contract(tmp_path):

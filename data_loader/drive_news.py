@@ -206,7 +206,13 @@ class DriveNewsSource:
         report = DriveNewsSyncReport(folder_id=self.config.folder_id, dry_run=dry_run)
         try:
             files = self.list_files()
-        except (OSError, ValueError, TypeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:  # Drive is optional and must not break the core.
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            subprocess.CalledProcessError,
+            subprocess.TimeoutExpired,
+        ) as exc:  # Drive is optional and must not break the core.
             report.errors.append(f"list: {type(exc).__name__}: {exc}")
             return report
         report.files_scanned = len(files)
@@ -229,7 +235,14 @@ class DriveNewsSource:
                     report.files_with_events += 1
                     report.events_seen += len(raw_events)
                     all_raw.extend(_normalize_event(raw) for raw in raw_events)
-                except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:  # One malformed file must not block others.
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    subprocess.CalledProcessError,
+                    subprocess.TimeoutExpired,
+                ) as exc:  # One malformed file must not block others.
                     report.files_skipped += 1
                     report.skipped_files.append(name)
                     report.errors.append(f"{name}: {type(exc).__name__}: {exc}")
@@ -360,7 +373,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = DriveNewsConfig.from_env(args.folder_id, **overrides)
         report = DriveNewsSource(config).sync(dry_run=args.dry_run)
-    except (OSError, ValueError, TypeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ) as exc:
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
         return 2
     print(json.dumps(report.as_dict(), indent=2))

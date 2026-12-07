@@ -29,7 +29,12 @@ def _valid_receipt() -> dict:
                 "status": "completed",
                 "conclusion": "success",
                 "steps": [
-                    {"number": 1, "name": "Run required check", "status": "completed", "conclusion": "success"}
+                    {
+                        "number": 1,
+                        "name": "Run required check",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
                 ],
             }
         )
@@ -46,7 +51,12 @@ def _valid_receipt() -> dict:
         "workflow_path": ".github/workflows/tests.yml",
         "required_jobs": ["core-e2e", "ruff"],
         "optional_jobs": [],
-        "pagination": {"complete": True, "reported_total": 2, "retrieved_total": 2, "page_count": 1},
+        "pagination": {
+            "complete": True,
+            "reported_total": 2,
+            "retrieved_total": 2,
+            "page_count": 1,
+        },
         "jobs": jobs,
     }
 

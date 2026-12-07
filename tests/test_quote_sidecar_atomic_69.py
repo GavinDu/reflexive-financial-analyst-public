@@ -116,7 +116,8 @@ def test_actual_installed_orders_cli_rejects_bad_sidecars(tmp_path, bad, error):
         text=True,
         capture_output=True,
         cwd=ROOT,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert error in run.stderr
     assert not run.stdout.strip()
@@ -131,7 +132,8 @@ def test_actual_cli_does_not_emit_on_oversize_sidecar(tmp_path):
         text=True,
         capture_output=True,
         cwd=ROOT,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert "input byte limit" in run.stderr
     assert not run.stdout.strip()
@@ -146,7 +148,8 @@ def test_actual_cli_does_not_emit_on_non_utf8_quote_file(tmp_path):
         text=True,
         capture_output=True,
         cwd=ROOT,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert "UTF-8" in run.stderr
     assert not run.stdout.strip()

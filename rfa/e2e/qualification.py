@@ -21,7 +21,14 @@ KNOWN_CONCLUSIONS = {
     "action_required",
     "stale",
 }
-KNOWN_STATUSES = {"queued", "in_progress", "completed", "waiting", "requested", "pending"}
+KNOWN_STATUSES = {
+    "queued",
+    "in_progress",
+    "completed",
+    "waiting",
+    "requested",
+    "pending",
+}
 
 
 def qualify_receipt(
@@ -83,10 +90,16 @@ def qualify_receipt(
         failures.append("job inventory contains malformed or duplicate IDs")
     declared_required = receipt.get("required_jobs")
     declared_optional = receipt.get("optional_jobs")
-    if not isinstance(declared_required, list) or set(declared_required) != set(required_jobs):
+    if not isinstance(declared_required, list) or set(declared_required) != set(
+        required_jobs
+    ):
         failures.append("required job classification is missing or inconsistent")
-    if not isinstance(declared_optional, list) or set(declared_optional) & set(required_jobs):
-        failures.append("optional job classification is malformed or overlaps required jobs")
+    if not isinstance(declared_optional, list) or set(declared_optional) & set(
+        required_jobs
+    ):
+        failures.append(
+            "optional job classification is malformed or overlaps required jobs"
+        )
     by_name: dict[str, list[dict[str, Any]]] = {}
     for job in jobs:
         if not isinstance(job, dict):
@@ -113,31 +126,45 @@ def qualify_receipt(
             if not isinstance(steps, list):
                 failures.append(f"job step inventory is malformed: {name}")
             else:
-                step_numbers = [step.get("number") for step in steps if isinstance(step, dict)]
-                step_names = [step.get("name") for step in steps if isinstance(step, dict)]
+                step_numbers = [
+                    step.get("number") for step in steps if isinstance(step, dict)
+                ]
+                step_names = [
+                    step.get("name") for step in steps if isinstance(step, dict)
+                ]
                 if (
                     len(step_numbers) != len(steps)
                     or len(step_numbers) != len(set(step_numbers))
-                    or any(type(value) is not int or value <= 0 for value in step_numbers)
+                    or any(
+                        type(value) is not int or value <= 0 for value in step_numbers
+                    )
                     or len(step_names) != len(set(step_names))
                 ):
-                    failures.append(f"job step inventory has malformed or duplicate IDs/names: {name}")
+                    failures.append(
+                        f"job step inventory has malformed or duplicate IDs/names: {name}"
+                    )
                 for step in steps:
                     if not isinstance(step, dict):
                         failures.append(f"job contains malformed step: {name}")
                         continue
                     if not isinstance(step.get("name"), str) or not step["name"]:
-                        failures.append(f"job contains step with missing or malformed name: {name}")
+                        failures.append(
+                            f"job contains step with missing or malformed name: {name}"
+                        )
                     if type(step.get("number")) is not int or step["number"] <= 0:
                         failures.append(f"job contains step with invalid ID: {name}")
                     if step.get("status") not in KNOWN_STATUSES:
-                        failures.append(f"job contains step with unknown status: {name}")
+                        failures.append(
+                            f"job contains step with unknown status: {name}"
+                        )
                     step_conclusion = step.get("conclusion")
                     if (
                         step_conclusion is not None
                         and step_conclusion not in KNOWN_CONCLUSIONS
                     ):
-                        failures.append(f"job contains step with unknown conclusion: {name}")
+                        failures.append(
+                            f"job contains step with unknown conclusion: {name}"
+                        )
     for name in required_jobs:
         matches = by_name.get(name, [])
         if len(matches) != 1:
@@ -162,7 +189,10 @@ def qualify_receipt(
             step = by_step.get(step_name)
             if step is None:
                 failures.append(f"required step missing: {name}/{step_name}")
-            elif step.get("status") != "completed" or step.get("conclusion") not in SUCCESS:
+            elif (
+                step.get("status") != "completed"
+                or step.get("conclusion") not in SUCCESS
+            ):
                 failures.append(
                     f"required step did not succeed: {name}/{step_name} "
                     f"({step.get('conclusion')})"

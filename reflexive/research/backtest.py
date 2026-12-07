@@ -102,9 +102,7 @@ def backtest_from_returns(
     gross = np.abs(pv).sum(axis=1)
     net = pv.sum(axis=1)
     invalid_positions = (
-        not np.isfinite(pv).all()
-        or (gross > 1 + 1e-8).any()
-        or (net > 1 + 1e-8).any()
+        not np.isfinite(pv).all() or (gross > 1 + 1e-8).any() or (net > 1 + 1e-8).any()
     )
     if invalid_returns or invalid_positions:
         raise ValueError(

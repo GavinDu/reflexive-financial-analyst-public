@@ -119,9 +119,7 @@ def _validate_incremental_folds(name: str, frame: pd.DataFrame) -> pd.DataFrame:
     Do not coerce text/bool scores or silently drop missing crisis folds.
     The news source's original publisher availability is NOT verified here.
     """
-    if (
-        not isinstance(frame, pd.DataFrame)
-    ):
+    if not isinstance(frame, pd.DataFrame):
         raise TypeError(f"{name} folds must be a pandas DataFrame")
     if (
         not {"date", "ll_gain"}.issubset(frame.columns)

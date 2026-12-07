@@ -47,7 +47,6 @@ import numpy as np
 import pandas as pd
 
 from ..core.state import MarketState
-
 from .mispricing import EVIDENCE_PARAMS, evidence_for_assumption
 
 # ---------------------------------------------------------------------------

@@ -179,7 +179,9 @@ def walk_forward_event_score(
         try:
             syn = synthetic_event(fstate, evs, assets, horizon="5d", top_k=12)
         except ValueError as exc:
-            logging.getLogger(__name__).debug("skip synthetic event with invalid fold inputs: %s", exc)
+            logging.getLogger(__name__).debug(
+                "skip synthetic event with invalid fold inputs: %s", exc
+            )
             continue
         # conditional density: event-weighted historical forward returns
         fwd = _forward_returns(hist[target], horizon).dropna()

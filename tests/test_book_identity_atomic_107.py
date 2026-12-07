@@ -67,7 +67,8 @@ def test_malformed_csv_ids_headers_and_extra_fields_fail_without_drop(tmp_path, 
         input=json.dumps(doc),
         text=True,
         capture_output=True,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert run.stdout == ""
 
@@ -100,7 +101,8 @@ def test_portfolio_fallback_refuses_ambiguous_or_nonmapping_rows(tmp_path, sourc
         input=json.dumps(doc),
         text=True,
         capture_output=True,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert run.stdout == ""
 

@@ -158,7 +158,8 @@ def test_corrupted_revision_timestamp_receipt_blocks_cli_and_direct(tmp_path):
         cwd=ROOT,
         capture_output=True,
         text=True,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert "receipt integrity" in run.stderr
     db.close()
@@ -185,7 +186,8 @@ def test_naive_and_invalid_scan_asof_cannot_be_promoted(tmp_path, asof):
         cwd=ROOT,
         text=True,
         capture_output=True,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert "offset|invalid" not in run.stdout
 
@@ -203,7 +205,8 @@ def test_news_db_scan_requires_explicit_clock(tmp_path):
         cwd=ROOT,
         text=True,
         capture_output=True,
-     check=False)
+        check=False,
+    )
     assert run.returncode != 0
     assert "explicit offset-aware --asof" in run.stderr
 
@@ -284,7 +287,8 @@ def test_requested_missing_or_directory_news_archive_fails_closed(tmp_path):
             cwd=ROOT,
             text=True,
             capture_output=True,
-         check=False)
+            check=False,
+        )
         assert proc.returncode != 0
         assert "missing or not a regular file" in proc.stderr
 

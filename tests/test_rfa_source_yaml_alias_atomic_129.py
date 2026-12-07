@@ -25,7 +25,8 @@ def _cli(name, option, file):
         capture_output=True,
         text=True,
         cwd=ROOT,
-     check=False)
+        check=False,
+    )
 
 
 @pytest.mark.parametrize(
