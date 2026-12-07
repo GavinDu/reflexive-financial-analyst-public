@@ -95,6 +95,7 @@ def test_cancelled_after_partial_is_supported_but_unfilled_rejection_is_not():
 
 def test_cumulative_quantity_mismatch_is_rejected():
     orders, executions = _reports()
+    orders.loc["order-a", "status"] = "PARTIALLY_FILLED"
     orders.loc["order-a", "filled_qty"] = "9"
     with pytest.raises(ValueError, match="quantity sum"):
         normalize_native_execution_receipts(orders, executions, cost_bps=5.0)
