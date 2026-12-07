@@ -8,14 +8,14 @@ state, divergent outcomes -- the seed of hidden-factor discovery.
 """
 from __future__ import annotations
 
-from math import isfinite
 from dataclasses import dataclass
+from math import isfinite
 
 import numpy as np
 import pandas as pd
 
 from .events import EventRecord
-from .state_distance import state_distances, _numeric_state
+from .state_distance import _numeric_state, state_distances
 
 
 def _strict_event_confidence(event: object) -> float:
