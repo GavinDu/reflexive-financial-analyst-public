@@ -15,6 +15,19 @@ from .market import (
     weekend_drift,
     weekend_fear_gauge,
 )
+from .macro_vintages import (
+    align_macro_vintages_to_daily,
+    make_synthetic_macro_vintage_records,
+)
+from .source_vintage import (
+    SourceUseReceipt,
+    SourceVintage,
+    make_source_vintage,
+    require_redistributable,
+    select_asof_vintage,
+    verify_source_use_receipt,
+    verify_source_vintage,
+)
 from .news import (
     EventType,
     NewsDB,
@@ -53,14 +66,23 @@ __all__ = [
     "NewsDB",
     "NewsEvent",
     "ValidationReport",
+    "SourceUseReceipt",
+    "SourceVintage",
     "align_macro_to_daily",
+    "align_macro_vintages_to_daily",
     "daily_sentiment",
     "default_db_path",
     "fetch_fred",
     "fetch_offhours",
     "fetch_prices",
     "fetch_prices_sequential",
+    "make_synthetic_macro_vintage_records",
+    "make_source_vintage",
     "make_synthetic_paxg",
+    "require_redistributable",
+    "select_asof_vintage",
+    "verify_source_use_receipt",
+    "verify_source_vintage",
     "top_news_events",
     "validate_news_events",
     "weekend_drift",
