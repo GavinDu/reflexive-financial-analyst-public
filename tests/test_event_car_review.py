@@ -36,7 +36,7 @@ def test_in_window_coercive_str_is_refused_despite_future_tolerance():
     panel = src()
     panel["A"] = panel["A"].astype(object)
     panel.iloc[3, 0] = "0.05"
-    with pytest.raises(ValueError, match="measured numeric"):
+    with pytest.raises(TypeError, match="measured numeric"):
         car(panel, panel.index[0])
 
 
@@ -45,7 +45,7 @@ def test_in_window_boolean_and_nested_payload_fail_closed():
         panel = src()
         panel["A"] = panel["A"].astype(object)
         panel.at[panel.index[1], "A"] = bad
-        with pytest.raises(ValueError, match="measured numeric"):
+        with pytest.raises(TypeError, match="measured numeric"):
             car(panel, panel.index[0])
 
 
