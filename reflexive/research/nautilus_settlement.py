@@ -15,7 +15,7 @@ import pandas as pd
 
 def _decimal(value: object, field: str, *, positive: bool = False) -> Decimal:
     if isinstance(value, (bool, np.bool_)):
-        raise ValueError(f"invalid settlement {field}")
+        raise TypeError(f"invalid settlement {field} type")
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError) as exc:
@@ -142,11 +142,11 @@ def build_observed_session_settlement(
             delta = Decimal(str(item["cash_delta_usd"]))
             pending_buys = sum(
                 (-x["cash_delta"] for x in pending if x["cash_delta"] < 0),
-                Decimal("0"),
+                Decimal(0),
             )
             pending_sale_credits = sum(
                 (x["cash_delta"] for x in pending if x["cash_delta"] > 0),
-                Decimal("0"),
+                Decimal(0),
             )
             available = settled - pending_buys
             if not prohibit_unsettled_sale_proceeds:
@@ -170,12 +170,12 @@ def build_observed_session_settlement(
 
         pending_buy_debits = sum(
             (-x["cash_delta"] for x in pending if x["cash_delta"] < 0),
-            Decimal("0"),
+            Decimal(0),
         )
-        unsettled_net = sum((x["cash_delta"] for x in pending), Decimal("0"))
+        unsettled_net = sum((x["cash_delta"] for x in pending), Decimal(0))
         pending_sale_credits = sum(
             (x["cash_delta"] for x in pending if x["cash_delta"] > 0),
-            Decimal("0"),
+            Decimal(0),
         )
         available = settled - pending_buy_debits
         if not prohibit_unsettled_sale_proceeds:
