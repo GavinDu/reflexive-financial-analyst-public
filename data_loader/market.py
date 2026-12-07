@@ -79,7 +79,7 @@ def _local_provider_receipt(source_id, source_version, identity, payload, event_
             kind="provider-panel",
             identity=f"{source_id}:{identity}",
             recorded_at=ingested_at.isoformat(),
-            payload_sha=content_sha,
+            payload_sha256=content_sha,
         ),
     }
 
