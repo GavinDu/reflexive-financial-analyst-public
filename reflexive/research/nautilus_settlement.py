@@ -144,7 +144,13 @@ def build_observed_session_settlement(
                 (-x["cash_delta"] for x in pending if x["cash_delta"] < 0),
                 Decimal("0"),
             )
+            pending_sale_credits = sum(
+                (x["cash_delta"] for x in pending if x["cash_delta"] > 0),
+                Decimal("0"),
+            )
             available = settled - pending_buys
+            if not prohibit_unsettled_sale_proceeds:
+                available += pending_sale_credits
             if delta < 0 and available + delta < Decimal("-0.00000001"):
                 raise ValueError(
                     "buy fill would consume unavailable settled cash; "
@@ -167,7 +173,13 @@ def build_observed_session_settlement(
             Decimal("0"),
         )
         unsettled_net = sum((x["cash_delta"] for x in pending), Decimal("0"))
+        pending_sale_credits = sum(
+            (x["cash_delta"] for x in pending if x["cash_delta"] > 0),
+            Decimal("0"),
+        )
         available = settled - pending_buy_debits
+        if not prohibit_unsettled_sale_proceeds:
+            available += pending_sale_credits
         total = settled + unsettled_net
         if min(settled, available, total) < Decimal("-0.00000001"):
             raise ValueError("synthetic settlement cash ledger became negative")
