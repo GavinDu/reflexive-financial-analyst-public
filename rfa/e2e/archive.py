@@ -61,6 +61,7 @@ def create_archive(
     execution_files: tuple[str, ...] = (
         "execution.json",
         "workflow-evidence.json",
+        "workflow-receipt.json",
         "jobs.json",
         "qualification.json",
     ),

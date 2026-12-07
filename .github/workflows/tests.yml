@@ -427,6 +427,8 @@ jobs:
           receipt = receipt_from_github(
               run, pages, workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"]
           )
+          receipt["repository"] = os.environ["GITHUB_REPOSITORY"]
+          receipt["branch"] = os.environ["RFA_TESTED_BRANCH"]
           receipt["checkout_sha"] = checkout_sha
           receipt["required_jobs"] = required_jobs
           optional_jobs = ["Exact-HEAD qualification and evidence archive"]
@@ -513,6 +515,7 @@ jobs:
         env:
           RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
           RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
+          RFA_WORKFLOW_RECEIPT_PATH: artifacts/qualification/workflow-receipt.json
         run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Enforce every required independent job conclusion
         if: always()

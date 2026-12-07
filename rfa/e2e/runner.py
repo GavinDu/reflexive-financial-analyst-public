@@ -350,6 +350,17 @@ def run_e2e(
                     raise RuntimeError(
                         "workflow evidence attempt differs from execution"
                     )
+                receipt_path = os.getenv("RFA_WORKFLOW_RECEIPT_PATH")
+                if not receipt_path:
+                    raise RuntimeError("complete workflow receipt path is missing")
+                workflow_receipt = json.loads(
+                    Path(receipt_path).read_text(encoding="utf-8")
+                )
+                if (
+                    workflow_receipt.get("head_sha") != execution["commit_sha"]
+                    or workflow_receipt.get("checkout_sha") != execution["commit_sha"]
+                ):
+                    raise RuntimeError("workflow receipt does not bind to tested HEAD")
                 qualification_path = os.getenv("RFA_QUALIFICATION_PATH")
                 if not qualification_path:
                     raise RuntimeError("exact-HEAD qualification receipt path is missing")
@@ -373,6 +384,7 @@ def run_e2e(
                     }
                 )
                 _write_json(evidence / "workflow-evidence.json", workflow_evidence)
+                _write_json(evidence / "workflow-receipt.json", workflow_receipt)
                 _write_json(
                     evidence / "jobs.json",
                     {
