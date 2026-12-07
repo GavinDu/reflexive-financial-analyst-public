@@ -8,17 +8,17 @@ The authoritative CI workflow is `.github/workflows/tests.yml` (RFA Offline E2E 
 
 ## Supported runtime and native engines
 
-- CPython **3.13.18** on Ubuntu 24.04 in the current workflow. Python 3.12 and 3.13.11 are prohibited.
-- VectorBT **1.2.1** (`.[vectorbt]`).
+- CPython **3.14.10** on Ubuntu 24.04 in the current workflow. Python 3.12 is unsupported by NautilusTrader 2.x. Python 3.15 is excluded because the current VectorBT 1.2.2 release requires Python `<3.15`.
+- VectorBT **1.2.2** (`.[vectorbt]`).
 - NautilusTrader **2.0.0rc10** (`.[nautilus]`). This is a 2.x release candidate, not a stable 2.0 release.
 - pgmpy is pinned to upstream commit `9f61170f42cbbe72b597823c236c53cd46fae7f8` to avoid an import-time deprecation in the latest published release; replace this VCS pin when a stable release includes the fix. `google-genai` is pinned to **3.7.0**. The synthetic workflow makes no LLM calls.
-- The combined native-engine extra is `.[backtest_engines]`.
+- The combined native-engine extra is `.[backtest_engines]`. The direct runtime dependency pins in `pyproject.toml` are the single source of truth; `requirements.txt` is only a compatibility entry point that delegates to `-e .`. The direct pins are kept at the latest compatible published releases: NumPy 2.5.5, pandas 3.1.2, Pydantic 2.14.4, NetworkX 3.7, SciPy 1.18.1, yfinance 1.8.0, fredapi 0.5.2, PyYAML 6.0.4, google-genai 3.7.0, and OpenAI 3.65.0. Development pins are pytest 9.2.0, pytest-cov 7.0.0, and Ruff 0.17.6. pgmpy remains pinned to a reviewed upstream commit while its latest published release still triggers the import-time deprecation that breaks the warnings-as-errors gate.
 
-The package metadata excludes Python 3.13.11. Recheck the exact interpreter and dependency versions in every qualification job before treating a run as valid.
+The package metadata supports CPython `>=3.14,<3.15`; CI pins the exact interpreter patch to 3.14.10. Recheck the exact interpreter and dependency versions in every qualification job before treating a run as valid.
 
 ## Clean local installation
 
-From a clean CPython 3.13.18 environment:
+From a clean CPython 3.14.10 environment:
 
 ```bash
 python -m venv .venv
@@ -26,7 +26,7 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 python -m pip check
-python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18)"
+python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10)"
 ```
 
 Install optional native engines only when needed:
@@ -98,7 +98,7 @@ Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete ru
 
 ## Failure diagnosis
 
-- **Interpreter setup:** verify CPython 3.13.18 and Ubuntu 24.04; do not fall back to 3.13.11.
+- **Interpreter setup:** verify CPython 3.14.10 and Ubuntu 24.04; do not fall back to Python 3.15 while VectorBT 1.2.2 excludes it.
 - **Dependency installation:** inspect the complete pip output and exact wheel availability; do not infer native compatibility from import success.
 - **Ruff:** the strict full-repository gate is authoritative. Review and resolve every finding; no automatic lint bypass is permitted.
 - **Native engines:** verify the exact installed version and execute native integration tests. Missing required engines must fail their dedicated job.
@@ -116,4 +116,4 @@ The qualification archive includes `environment.json` with the exact CPython ver
 
 Test-evidence and qualification artifacts are retained for 90 days. Core E2E and package-distribution artifacts are retained separately for 30 days. Each artifact name includes the workflow run ID and attempt.
 
-The local runner accepts subprocess timeouts from 1 through 900 seconds (default 90). It requires CPython 3.13.18, matching the authoritative GitHub Actions interpreter.
+The local runner accepts subprocess timeouts from 1 through 900 seconds (default 90). It requires CPython 3.14.10, matching the authoritative GitHub Actions interpreter.
