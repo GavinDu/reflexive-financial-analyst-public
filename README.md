@@ -52,7 +52,7 @@ Imports should target the owning package shown above.
 ## Quick start
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -e .
 python reflexive_macro_strategy.py --synthetic   # offline demo, no network
 python reflexive_macro_strategy.py               # live: yfinance + FRED
 python reflexive_macro_strategy.py --no-fred     # live prices, price-only factors
