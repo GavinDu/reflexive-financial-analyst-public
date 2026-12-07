@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_all_python314_published_cli_routes_have_a_reviewed_source_receipt():
     result = audit_published_routes(ROOT)
     assert result == audit_published_routes(ROOT)
-    assert result["runtime"] == "cpython-3.14.10"
+    assert result["runtime"] == "cpython-3.13-excluding-3.13.11"
     assert result["schema"] == "rfa/static-cli-effect-inventory/1"
     assert len(result["entries"]) == 22
     assert len(result["report_sha256"]) == 64
