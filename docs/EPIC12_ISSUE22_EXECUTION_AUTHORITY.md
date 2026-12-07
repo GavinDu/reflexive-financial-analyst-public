@@ -14,14 +14,14 @@ There is deliberately no `LIVE` mode. Unknown mode strings are rejected by the s
 `authorize_order_release` is the only API in this module that can mint a paper-order permit. It requires:
 - Explicit `PAPER_TRADING` mode.
 - The `paper_order_release` capability.
-- Explicit operator approval.
-- Central risk approval.
-- Reconciled portfolio and outstanding orders.
-- Fresh market data.
+- Explicit operator approval plus a content-addressed approval receipt.
+- Central risk approval plus a content-addressed risk-decision receipt.
+- Reconciled portfolio and outstanding orders plus a reconciliation receipt digest.
+- Fresh market data plus a snapshot digest.
 - A cleared global kill switch.
 - No live credentials present in the paper execution context.
 
-The resulting immutable permit is paper-only, carries a content checksum and expires within 60 seconds. `verify_paper_order_permit(permit, now=..., kill_switch_history=...)` rechecks the checksum, current validity window and the complete current kill-switch chain. The permit binds the exact latest cleared receipt; any subsequent activation invalidates it. Tampering, future-dated use, expired use, broker permission or mode confusion fail closed.
+The resulting immutable permit binds all four evidence digests and the current kill-switch receipt, is paper-only, carries a content checksum and expires within 60 seconds. These hashes are integrity references supplied by the caller, not digital signatures or independent attestations. `verify_paper_order_permit(permit, now=..., kill_switch_history=...)` rechecks the checksum, current validity window and the complete current kill-switch chain. The permit binds the exact latest cleared receipt; any subsequent activation invalidates it. Tampering, future-dated use, expired use, broker permission or mode confusion fail closed.
 
 Existing `rfa.orders` and `rfa.execution_gate` continue to generate/recompute candidate paper plans only. They are not broker order submission paths and keep `broker_execution_allowed=false`. No live broker adapter or live order-release capability is added by this issue.
 
