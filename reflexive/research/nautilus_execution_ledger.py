@@ -91,7 +91,7 @@ def normalize_native_execution_receipts(
             raise ValueError("native executions exist without submitted orders")
         return pd.DataFrame(columns=[
             "trade_id", "client_order_id", "instrument_id", "side",
-            "qty", "px", "ts_ns", "fee",
+            "qty", "px", "ts_ns", "fee", "native_report_sequence",
         ])
     if not {
         "status", "quantity", "filled_qty", "avg_px", "ts_init", "ts_last",
@@ -105,7 +105,7 @@ def normalize_native_execution_receipts(
         raise ValueError("native order/execution report exceeds reviewed bounds")
 
     execution_frame = executions.copy(deep=True)
-    execution_frame["_report_sequence"] = range(len(execution_frame))
+    execution_frame["_rfa_report_sequence"] = range(len(execution_frame))
     duplicate_order_index = not executions.index.is_unique
     if (
         "trade_id" in executions.columns
@@ -158,7 +158,7 @@ def normalize_native_execution_receipts(
         raise ValueError("native execution receipts do not match positively filled orders")
 
     rows: list[dict] = []
-    for order_id, (submitted, expected_filled, side, instrument) in order_specs.items():
+    for order_id, (_submitted, expected_filled, side, instrument) in order_specs.items():
         if expected_filled == 0:
             continue
         group = execution_frame.loc[[order_id]]
@@ -169,7 +169,7 @@ def normalize_native_execution_receipts(
         group = group.copy(deep=True)
         group["_ts_ns"] = [_epoch_ns(x) for x in group["ts_event"]]
         group = group.sort_values(
-            ["_ts_ns", "_report_sequence"], kind="stable"
+            ["_ts_ns", "_rfa_report_sequence"], kind="stable"
         )
 
         qty_total = Decimal(0)
@@ -204,7 +204,7 @@ def normalize_native_execution_receipts(
                 "px": float(px),
                 "ts_ns": int(execution["_ts_ns"]),
                 "fee": float(fee),
-                "native_report_sequence": int(execution["_report_sequence"]),
+                "native_report_sequence": int(execution["_rfa_report_sequence"]),
             })
         if qty_total != expected_filled:
             raise ValueError(f"native execution quantity sum differs from order {order_id}")
