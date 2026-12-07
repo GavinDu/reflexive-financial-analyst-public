@@ -77,10 +77,10 @@ def align_macro_vintages_to_daily(
     if not isinstance(allow_unattested_synthetic, bool):
         raise TypeError("synthetic vintage policy must be explicit")
 
+    if decision_asof_index is None:
+        raise ValueError("point-in-time macro alignment requires explicit decision-as-of timestamps")
     price_idx = pd.DatetimeIndex(price_index)
-    decision_idx = pd.DatetimeIndex(
-        price_idx if decision_asof_index is None else decision_asof_index
-    )
+    decision_idx = pd.DatetimeIndex(decision_asof_index)
     if len(price_idx) != len(decision_idx):
         raise ValueError("decision-as-of index must match price index length")
     if decision_idx.tz is None:
