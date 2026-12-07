@@ -108,9 +108,17 @@ def test_weighted_average_mismatch_is_rejected():
         normalize_native_execution_receipts(orders, executions, cost_bps=5.0)
 
 
-def test_order_commission_list_must_reconcile_every_native_execution():
+def test_aggregated_order_commission_total_reconciles_to_per_fill_fees():
     orders, executions = _reports(commissions=["0.50 USD"])
-    with pytest.raises(ValueError, match="per-fill commissions"):
+    normalized = normalize_native_execution_receipts(
+        orders, executions, cost_bps=5.0
+    )
+    assert normalized["fee"].sum() == pytest.approx(0.50)
+
+
+def test_incorrect_aggregated_order_commission_total_is_rejected():
+    orders, executions = _reports(commissions=["0.49 USD"])
+    with pytest.raises(ValueError, match="commission total"):
         normalize_native_execution_receipts(orders, executions, cost_bps=5.0)
 
 
