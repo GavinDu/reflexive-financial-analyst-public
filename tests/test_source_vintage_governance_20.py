@@ -341,3 +341,57 @@ def test_provider_panel_receipt_records_unknown_availability_and_license():
     tampered = {**receipt, "license_id": "CC0"}
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_local_provider_receipt(tampered)
+
+
+def test_local_first_observed_orders_revisions_by_ingestion_not_fetch_timestamp():
+    earlier_ingest = _vintage(
+        "local-rev-1",
+        available="2026-01-02T08:00:00Z",
+        ingested="2026-01-02T10:30:00Z",
+        attested=False,
+    )
+    later_fetch_but_earlier_ingest = _vintage(
+        "local-rev-2",
+        available="2026-01-02T09:00:00Z",
+        ingested="2026-01-02T09:30:00Z",
+        attested=False,
+    )
+    selected = select_asof_vintage(
+        [earlier_ingest, later_fetch_but_earlier_ingest],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T11:00:00Z",
+        require_vendor_attestation=False,
+        allow_local_first_observed=True,
+    )
+    assert selected.vintage.revision_id == "local-rev-1"
+    assert selected.availability_basis == "local_first_observed"
+    verify_source_use_receipt(selected)
+
+
+def test_local_first_observed_does_not_require_vendor_publication_or_availability_clock():
+    vintage = make_source_vintage(
+        source_id="local-import",
+        source_version="unknown",
+        observation_id="SPY|2026-01-01",
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at=None,
+        first_available_at=None,
+        ingested_at="2026-01-02T09:00:00Z",
+        revision_id="unversioned",
+        license_id="unknown",
+        license_terms_sha256=None,
+        redistribution_allowed=False,
+        attribution_required=True,
+        content_sha256=_hash("local payload"),
+    )
+    selected = select_asof_vintage(
+        [vintage],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T09:30:00Z",
+        require_vendor_attestation=False,
+        allow_local_first_observed=True,
+    )
+    assert selected.vintage.first_available_at is None
+    assert selected.vintage.source_published_at is None
+    assert selected.availability_basis == "local_first_observed"
+    verify_source_use_receipt(selected)
