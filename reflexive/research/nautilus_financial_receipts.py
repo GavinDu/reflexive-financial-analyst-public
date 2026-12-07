@@ -1,4 +1,4 @@
-"""Financial consistency guards for the single-execution native adapter."""
+"""Financial consistency guards for native per-execution paper receipts."""
 
 from __future__ import annotations
 
