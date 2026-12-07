@@ -301,7 +301,7 @@ def _shock_day_z(state) -> pd.Series:
                 val = 2.0 if abs(today) > 0.04 else 0.0
                 return pd.Series(val, index=idx)
         return pd.Series(0.0, index=idx)
-    except Exception:
+    except (KeyError, TypeError, ValueError, ZeroDivisionError, FloatingPointError):
         return pd.Series(0.0, index=idx)
 
 

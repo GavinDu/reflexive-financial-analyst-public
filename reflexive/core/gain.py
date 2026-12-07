@@ -30,7 +30,6 @@ def estimate_reflexive_gain(state, macro):
     if not exp.empty and "d_curve_exp" in exp:
         out["G_B_curve"] = rolling_beta(exp["d_curve_exp"], spy_ret, 63)
 
-    flow = state.get("flow", pd.DataFrame())
     liq = state.get("liquidity", pd.DataFrame())
     vs = (
         liq[("SPY", "vol_shock")]

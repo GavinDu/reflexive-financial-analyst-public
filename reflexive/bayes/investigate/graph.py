@@ -105,7 +105,7 @@ def hypothesis_scorecard(store: Store, case_id: str, hypothesis_id: str) -> dict
     g = build_graph(store, case_id)
     support, contra = [], []
     for pred in g.predecessors(hypothesis_id):
-        for _key, attr in (g.get_edge_data(pred, hypothesis_id) or {}).items():
+        for attr in (g.get_edge_data(pred, hypothesis_id) or {}).values():
             entry = {
                 "from": pred,
                 "confidence": attr["confidence"],
