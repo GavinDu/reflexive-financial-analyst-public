@@ -188,6 +188,7 @@ def _missing_required_evidence(
 
 
 def _run(
+    command: list[str],
     *,
     cwd: Path,
     env: dict[str, str],
