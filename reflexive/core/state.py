@@ -14,6 +14,7 @@ from data_loader.market import (
     fetch_fred,
     fetch_prices,
 )
+from data_loader.macro_vintages import make_synthetic_macro_vintage_records
 
 from .config import UNIVERSE
 from .events import shock_decay_study
@@ -40,6 +41,7 @@ class MarketState:
     factors: dict = field(default_factory=dict)
     gain: pd.DataFrame = field(default_factory=pd.DataFrame)
     events: pd.DataFrame = field(default_factory=pd.DataFrame)
+    data_provenance: dict = field(default_factory=dict)
 
 
 # Synthetic data (offline testing / demo when network is unavailable)
@@ -162,19 +164,53 @@ def make_synthetic_bars(
         },
         index=idx,
     )
+    macro.attrs["source_vintage_records"] = make_synthetic_macro_vintage_records(macro)
+    macro.attrs["decision_asof_index"] = pd.DatetimeIndex(idx) + pd.Timedelta(days=1)
+    macro.attrs["allow_unattested_synthetic"] = True
+    macro.attrs["source_kind"] = "synthetic_fixture"
     return {"close": close, "volume": volume, "ohlc": ohlc, "macro": macro}
 
 
 def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
     """Compute the full 10-factor state + reflexive gain from loaded frames."""
-    macro = pd.DataFrame() if macro is None else macro
+    macro_input = pd.DataFrame() if macro is None else macro
+    price_source_receipt = close.attrs.get("source_receipt")
+    macro_source_receipt = macro_input.attrs.get("source_receipt")
+    vintage_records = macro_input.attrs.get("source_vintage_records")
+    decision_asof_index = macro_input.attrs.get("decision_asof_index")
+    allow_unattested_synthetic = macro_input.attrs.get(
+        "allow_unattested_synthetic", False
+    )
+
     # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
     close = align_to_trading_calendar(close)
     if volume is not None:
         volume = volume.reindex(close.index)
     if ohlc:
         ohlc = {k: v.reindex(close.index) for k, v in ohlc.items()}
-    macro = align_macro_to_daily(macro, close.index)
+
+    if not macro_input.empty and vintage_records is not None:
+        if decision_asof_index is not None:
+            decision_map = pd.Series(
+                pd.DatetimeIndex(decision_asof_index), index=macro_input.index
+            )
+            decision_asof_index = pd.DatetimeIndex(
+                decision_map.reindex(close.index).tolist()
+            )
+            if decision_asof_index.isna().any():
+                raise ValueError("synthetic macro decision-as-of index has missing sessions")
+        macro = align_macro_to_daily(
+            macro_input,
+            close.index,
+            vintage_records=vintage_records,
+            decision_asof_index=decision_asof_index,
+            allow_unattested_synthetic=allow_unattested_synthetic,
+        )
+    else:
+        macro = pd.DataFrame(index=close.index)
+        macro.attrs["source_provenance_status"] = "omitted_missing_source_vintage_receipts"
+        macro.attrs["point_in_time_attested"] = False
+        macro.attrs["vendor_vintages_attested"] = False
 
     fincond = factor_financial_conditions(macro)
     fund = factor_fundamentals(macro)
@@ -205,6 +241,17 @@ def build_state_from_frames(close, volume=None, ohlc=None, macro=None):
     state = MarketState(
         close=close, volume=volume, ohlc=ohlc or {}, macro=macro, factors=factors
     )
+    state.data_provenance = {
+        "price_source_receipt": price_source_receipt,
+        "macro_source_receipt": macro_source_receipt,
+        "macro_availability_policy": macro.attrs.get(
+            "availability_policy", macro.attrs.get("source_provenance_status")
+        ),
+        "macro_point_in_time_attested": macro.attrs.get(
+            "point_in_time_attested", False
+        ),
+        "macro_source_use_receipts": macro.attrs.get("source_use_receipts", []),
+    }
     state_dict = {
         "close": close,
         "expectations": exp,
