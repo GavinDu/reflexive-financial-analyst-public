@@ -238,7 +238,8 @@ def _run_worker(route: str, mode: str, document: dict) -> dict:
         raise ValueError("unreviewed runtime route/mode")
     if (
         sys.implementation.name != "cpython"
-        or sys.version_info[:2] != (3, 13) or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
     ):
         raise RuntimeError(
             "runtime effect review requires CPython 3.13 excluding 3.13.11"
