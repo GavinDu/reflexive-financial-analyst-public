@@ -93,6 +93,8 @@ the current SQLite view and append-only revision payloads.
 
 - `NewsDB.query_source_use_receipts(available_asof=...)` returns
   content-addressed source-use receipts for a decision-time snapshot.
+- Unattested news records retain `first_available_at=None`; their actual
+  append-only database ingestion receipt determines local first-observed time.
 - `NewsDB.query_for_distribution(..., attribution_provided=True)` refuses
   redistribution unless license rights and attribution obligations are met.
 - Legacy rows migrate with unknown license and unattested availability; they
@@ -134,3 +136,14 @@ Issue #20 must pass the repository's CPython 3.13 GitHub Actions gates,
 warnings-as-errors pytest, Ruff, source-vintage regression tests, deterministic
 synthetic E2E and independent quant/data-governance review on the exact PR
 head SHA before merge.
+
+
+## Local first-observed clock correction
+
+For unattested records, `first_available_at` remains unknown. The source-use
+selector uses the immutable local ingestion timestamp as the conservative
+availability boundary and revision-ordering clock. Provider `fetched_at` and
+synthetic source-publication estimates cannot override this boundary. Vendor-
+attested records continue to use the vendor first-availability timestamp and
+evidence digest. Regression tests cover late ingestion and conflicting fetch/
+ingestion ordering.
