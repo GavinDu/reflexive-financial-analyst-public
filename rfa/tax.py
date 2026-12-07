@@ -22,7 +22,7 @@ DEFAULT_LOTS = Path("portfolio/lots.csv")
 def _read_yaml(path: str | Path) -> dict[str, Any]:
     value = yaml.safe_load(Path(path).read_text()) or {}
     if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a mapping")
+        raise TypeError(f"{path} must contain a mapping")
     return value
 
 

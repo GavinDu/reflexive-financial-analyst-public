@@ -97,15 +97,11 @@ def apply(
     policy = doc.get("policy") or {}
     current = doc.get("scenarios") or {}
     market = doc.get("market") or {}
-    if (
-        not isinstance(policy, dict)
-        or not isinstance(current, dict)
-        or not isinstance(market, dict)
-    ):
-        raise ValueError("scenario source and policy must be mappings")
+    if not all(isinstance(value, dict) for value in (policy, current, market)):
+        raise TypeError("scenario source and policy must be mappings")
     allocation = policy.get("allocation", policy)
     if not isinstance(allocation, dict):
-        raise ValueError("scenario stress policy must be a mapping")
+        raise TypeError("scenario stress policy must be a mapping")
     source_assets = (
         assets if assets is not None else current.get("assets") or _assets(doc)
     )

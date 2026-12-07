@@ -439,17 +439,17 @@ def _requests(kind: str, entities: list[dict[str, Any]]) -> list[dict[str, Any]]
 def _decision_clock(doc: dict[str, Any]) -> datetime:
     """Select a single immutable UTC decision cut-off, never today's fallback."""
     if not isinstance(doc, dict):
-        raise ValueError("RFA case needs a decision-clock object")
+        raise TypeError("RFA decision-clock input must be a mapping")
     context = doc.get("context") or {}
     if not isinstance(context, dict):
-        raise ValueError("RFA context must be an object")
+        raise TypeError("RFA context must be an object")
     clocks = [x for x in (doc.get("asof"), context.get("asof")) if x is not None]
     if not clocks:
         raise ValueError("historical news lookup requires an explicit decision asof")
     result: list[datetime] = []
     for value in clocks:
         if not isinstance(value, str):
-            raise ValueError("decision asof must be an offset-aware string")
+            raise TypeError("decision asof must be an offset-aware string")
         try:
             dt = datetime.fromisoformat(value)
         except (ValueError, OverflowError) as exc:
@@ -554,7 +554,7 @@ def apply(
     out = deepcopy(doc)
     context = out.get("context") or {}
     if not isinstance(context, dict):
-        raise ValueError("RFA context must be an object")
+        raise TypeError("RFA context must be an object")
     candidate = out.get("asof") or context.get("asof") or datetime.now(UTC).isoformat()
     selected = _decision_clock({"asof": candidate, "context": context})
     out["context"] = {**context, "case_id": case_id, "asof": selected.isoformat()}
