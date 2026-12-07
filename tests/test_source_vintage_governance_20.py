@@ -290,7 +290,7 @@ def test_synthetic_macro_alignment_uses_local_availability_without_vendor_attest
 
     macro = pd.DataFrame(
         {"NFCI": [0.1, 0.2]},
-        index=pd.to_datetime(["2026-01-01", "2026-01-02"]),
+        index=pd.to_datetime(["2026-01-31", "2026-02-01"]),
     )
     records = make_synthetic_macro_vintage_records(macro)
     decision_index = macro.index + pd.Timedelta(days=1)
