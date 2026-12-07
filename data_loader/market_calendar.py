@@ -7,18 +7,18 @@ reference convention (not an exchange execution schedule).
 
 This module does not license or attest calendar source truth.
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
-from math import isfinite
-from hashlib import sha256
 import json
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from rfa.source_files import read_regular_source
-
 
 MAX_CALENDAR_SOURCE_BYTES = 8 * 1024 * 1024
 
@@ -44,10 +44,12 @@ ALLOWED_VENUE_CALENDARS = frozenset({"XNYS", "XNAS", "ARCX", "CRYPTO_UTC"})
 
 
 def _instant(value: str) -> datetime:
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if not isinstance(value, str):
+        raise TypeError("calendar timestamp must be a string")
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("calendar data timestamp must contain UTC offset")
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def _time(value: str, day: date, zone: ZoneInfo) -> datetime:
@@ -56,17 +58,19 @@ def _time(value: str, day: date, zone: ZoneInfo) -> datetime:
     after = naive.replace(tzinfo=zone, fold=1)
     if before.utcoffset() != after.utcoffset():
         raise ValueError("ambiguous venue local clock around DST transition")
-    if before.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != naive:
+    if before.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != naive:
         raise ValueError("nonexistent venue local clock around DST transition")
-    return before.astimezone(timezone.utc)
+    return before.astimezone(UTC)
 
 
 def _aware_utc(value: str | datetime) -> datetime:
     if isinstance(value, str):
         return _instant(value)
-    if not isinstance(value, datetime) or value.tzinfo is None:
+    if not isinstance(value, datetime):
+        raise TypeError("venue clock must be a datetime or timestamp string")
+    if value.tzinfo is None:
         raise ValueError("venue clock requires timezone-aware as-of")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,33 +89,47 @@ class VenueCalendar:
     """Immutable source-stamped venue timetable; nominal, not trade evidence."""
 
     def __init__(self, manifest: dict):
-        if (not isinstance(manifest, dict)
-                or manifest.get("schema") != "rfa/venue-calendar/1"
-                or not isinstance(manifest.get("source"), str)
-                or not manifest["source"].strip()
-                or not isinstance(manifest.get("version"), str)
-                or not manifest["version"].strip()):
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("schema") != "rfa/venue-calendar/1"
+            or not isinstance(manifest.get("source"), str)
+            or not manifest["source"].strip()
+            or not isinstance(manifest.get("version"), str)
+            or not manifest["version"].strip()
+        ):
             raise ValueError("invalid versioned venue calendar manifest")
         _instant(manifest["recorded_at"])
         instruments = manifest.get("instruments")
-        if (not isinstance(instruments, dict) or not instruments
-                or any(not isinstance(symbol, str) or not symbol
-                       or symbol != symbol.strip()
-                       or not isinstance(venue, str) or not venue
-                       or venue != venue.strip()
-                       for symbol, venue in instruments.items())):
-            raise ValueError("venue calendar requires explicit instrument-to-venue mapping")
-        if any(venue not in ALLOWED_VENUE_CALENDARS
-               for venue in instruments.values()):
-            raise ValueError("unsupported venue calendar; explicit policy registration required")
+        if (
+            not isinstance(instruments, dict)
+            or not instruments
+            or any(
+                not isinstance(symbol, str)
+                or not symbol
+                or symbol != symbol.strip()
+                or not isinstance(venue, str)
+                or not venue
+                or venue != venue.strip()
+                for symbol, venue in instruments.items()
+            )
+        ):
+            raise ValueError(
+                "venue calendar requires explicit instrument-to-venue mapping"
+            )
+        if any(venue not in ALLOWED_VENUE_CALENDARS for venue in instruments.values()):
+            raise ValueError(
+                "unsupported venue calendar; explicit policy registration required"
+            )
         rows = manifest.get("sessions")
         if not isinstance(rows, list):
-            raise ValueError("venue calendar requires explicit sessions array")
+            raise TypeError("venue calendar sessions must be an array")
         schedule = {}
         venue_zones = {}
         for row in rows:
             venue = row["venue"]
-            if venue == "CRYPTO_UTC" or not isinstance(venue, str) or not venue:
+            if not isinstance(venue, str) or not venue:
+                raise TypeError("venue session identifier must be a nonblank string")
+            if venue == "CRYPTO_UTC":
                 raise ValueError("CRYPTO_UTC convention cannot override venue sessions")
             day = date.fromisoformat(row["date"])
             key = (venue, day)
@@ -119,7 +137,9 @@ class VenueCalendar:
                 raise ValueError("duplicate venue/session date")
             recorded = _instant(row["recorded_at"])
             if recorded < _instant(manifest["recorded_at"]):
-                raise ValueError("venue calendar session predates declared source receipt")
+                raise ValueError(
+                    "venue calendar session predates declared source receipt"
+                )
             status = row["status"]
             if status not in ("open", "closed"):
                 raise ValueError("invalid trading session status")
@@ -130,7 +150,9 @@ class VenueCalendar:
                 except (ZoneInfoNotFoundError, KeyError) as exc:
                     raise ValueError("unknown venue timezone") from exc
                 if venue in venue_zones and venue_zones[venue] != zone:
-                    raise ValueError("venue timezone changed within one calendar snapshot")
+                    raise ValueError(
+                        "venue timezone changed within one calendar snapshot"
+                    )
                 venue_zones[venue] = zone
                 opening = _time(row["opens_local"], day, zone)
                 closing = _time(row["closes_local"], day, zone)
@@ -145,18 +167,20 @@ class VenueCalendar:
         self._venue_zones = venue_zones
         self._schedule = schedule
         self._manifest_received_at = _instant(manifest["recorded_at"])
-        self.source_sha256 = sha256(json.dumps(
-            self._raw, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        self.source_sha256 = sha256(
+            json.dumps(self._raw, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
 
     @classmethod
-    def from_file(cls, path: str | Path) -> "VenueCalendar":
+    def from_file(cls, path: str | Path) -> VenueCalendar:
         """Consume only a bounded unchanged local calendar JSON source.
 
         The local byte snapshot is NOT independently witnessed original
         exchange publication or a grant of trading/market-data authority.
         """
         raw = read_regular_source(
-            path, context="venue calendar JSON",
+            path,
+            context="venue calendar JSON",
             max_bytes=MAX_CALENDAR_SOURCE_BYTES,
         )
         try:
@@ -168,23 +192,22 @@ class VenueCalendar:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid venue calendar JSON source") from exc
         if not isinstance(parsed, dict):
-            raise ValueError("venue calendar JSON source must be an object")
+            raise TypeError("venue calendar JSON source must be an object")
         return cls(parsed)
 
-    def close_at(self, day: date | str, *, venue: str,
-                 decision_asof: str | datetime) -> datetime:
+    def close_at(
+        self, day: date | str, *, venue: str, decision_asof: str | datetime
+    ) -> datetime:
         when = date.fromisoformat(day) if isinstance(day, str) else day
         if isinstance(decision_asof, str):
             at = _instant(decision_asof)
-        elif (isinstance(decision_asof, datetime)
-              and decision_asof.tzinfo is not None):
-            at = decision_asof.astimezone(timezone.utc)
+        elif isinstance(decision_asof, datetime) and decision_asof.tzinfo is not None:
+            at = decision_asof.astimezone(UTC)
         else:
             raise ValueError("calendar decision_asof needs explicit timezone")
         if venue == "CRYPTO_UTC":
             # A UTC daily bar dated D ends at midnight D+1.
-            close = datetime.combine(when + timedelta(days=1),
-                                     time.min, tzinfo=timezone.utc)
+            close = datetime.combine(when + timedelta(days=1), time.min, tzinfo=UTC)
         else:
             row = self._schedule.get((venue, when))
             if row is None:
@@ -202,8 +225,7 @@ class VenueCalendar:
         """Strict historical feature cutoff; calendar must predate the close."""
         when = date.fromisoformat(day) if isinstance(day, str) else day
         if venue == "CRYPTO_UTC":
-            close = datetime.combine(when + timedelta(days=1),
-                                     time.min, tzinfo=timezone.utc)
+            close = datetime.combine(when + timedelta(days=1), time.min, tzinfo=UTC)
         else:
             row = self._schedule.get((venue, when))
             if row is None or row[1] != "open":
@@ -216,10 +238,14 @@ class VenueCalendar:
         try:
             return self._instruments[instrument]
         except (KeyError, TypeError) as exc:
-            raise ValueError("unknown instrument; explicit venue mapping required") from exc
+            raise ValueError(
+                "unknown instrument; explicit venue mapping required"
+            ) from exc
 
     def next_scheduled_close(
-        self, instrument: str, signal_at: str | datetime,
+        self,
+        instrument: str,
+        signal_at: str | datetime,
     ) -> tuple[date, datetime]:
         """Return nominal next EOD bar clock, not a fill or observed quote.
 
@@ -236,14 +262,19 @@ class VenueCalendar:
             raise ValueError("venue calendar was not known at signal time")
         if venue == "CRYPTO_UTC":
             session_day = signal.date()
-            close = datetime.combine(session_day + timedelta(days=1),
-                                     time.min, tzinfo=timezone.utc)
+            close = datetime.combine(
+                session_day + timedelta(days=1), time.min, tzinfo=UTC
+            )
             return session_day, close
         zone = self._venue_zones[venue]
         signal_local_day = signal.astimezone(zone).date()
-        open_days = sorted(day for v, day in self._schedule
-                           if v == venue and day > signal_local_day
-                           and self._schedule[v, day][1] == "open")
+        open_days = sorted(
+            day
+            for v, day in self._schedule
+            if v == venue
+            and day > signal_local_day
+            and self._schedule[v, day][1] == "open"
+        )
         if not open_days:
             raise ValueError("no source-stamped next trading session")
         candidate = open_days[0]
@@ -278,25 +309,34 @@ class VenueCalendar:
         query_at = _aware_utc(asof)
         if query_at < signal:
             raise ValueError("as-of time precedes decision signal")
-        candidate_day, scheduled_close = self.next_scheduled_close(
-            instrument, signal)
+        candidate_day, scheduled_close = self.next_scheduled_close(instrument, signal)
         if not isinstance(observed, list):
             raise TypeError("observed bars must be a typed list")
-        matched = [b for b in observed
-                   if isinstance(b, ObservedClose)
-                   and b.instrument == instrument
-                   and b.session_date == candidate_day.isoformat()]
+        matched = [
+            b
+            for b in observed
+            if isinstance(b, ObservedClose)
+            and b.instrument == instrument
+            and b.session_date == candidate_day.isoformat()
+        ]
         if len(matched) != 1:
             raise ValueError("missing or duplicate source-observed next-session price")
         item = matched[0]
-        if (isinstance(item.price, bool) or not isinstance(item.price, (int, float))
-                or not isfinite(item.price) or item.price <= 0
-                or not isinstance(item.source_id, str) or not item.source_id.strip()):
+        if (
+            isinstance(item.price, bool)
+            or not isinstance(item.price, (int, float))
+            or not isfinite(item.price)
+            or item.price <= 0
+            or not isinstance(item.source_id, str)
+            or not item.source_id.strip()
+        ):
             raise ValueError("next-session source close missing price/provenance")
         observed_at = _instant(item.observed_at)
         first_available = _instant(item.first_available_at)
         if observed_at != scheduled_close:
-            raise ValueError("observed bar event clock mismatches scheduled venue cutoff")
+            raise ValueError(
+                "observed bar event clock mismatches scheduled venue cutoff"
+            )
         if first_available < observed_at:
             raise ValueError("source price claims availability before its bar event")
         if first_available > query_at:

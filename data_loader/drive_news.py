@@ -9,6 +9,7 @@ and upserts valid events into ``NewsDB``.
 The analyst core never calls this module directly. Run the sync on a schedule
 or before a briefing, then let the core read the local SQLite contract.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -18,10 +19,11 @@ import re
 import shlex
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from .news import NewsDB, validate_news_events
 
@@ -33,9 +35,19 @@ SUPPORTED_MIME_TYPES = {
     "application/vnd.google-apps.document",
 }
 _CANONICAL_KEYS = {
-    "published_at", "source", "url", "headline", "summary", "entities",
-    "event_type", "sentiment", "severity", "reliability", "fetched_at",
-    "dedup_key", "id",
+    "published_at",
+    "source",
+    "url",
+    "headline",
+    "summary",
+    "entities",
+    "event_type",
+    "sentiment",
+    "severity",
+    "reliability",
+    "fetched_at",
+    "dedup_key",
+    "id",
 }
 
 
@@ -50,7 +62,9 @@ class DriveNewsConfig:
     page_size: int = 100
 
     @classmethod
-    def from_env(cls, folder_id: str | None = None, **overrides: Any) -> "DriveNewsConfig":
+    def from_env(
+        cls, folder_id: str | None = None, **overrides: Any
+    ) -> DriveNewsConfig:
         selected = folder_id or os.environ.get("GOOGLE_DRIVE_NEWS_FOLDER_ID")
         if not selected:
             raise ValueError(
@@ -61,9 +75,12 @@ class DriveNewsConfig:
         return cls(
             folder_id=selected,
             db_path=Path(db),
-            gws_bin=overrides.pop("gws_bin", os.environ.get("GWS_BIN", DEFAULT_GWS_BIN)),
+            gws_bin=overrides.pop(
+                "gws_bin", os.environ.get("GWS_BIN", DEFAULT_GWS_BIN)
+            ),
             file_prefix=overrides.pop(
-                "file_prefix", os.environ.get("GOOGLE_DRIVE_NEWS_FILE_PREFIX", DEFAULT_FILE_PREFIX)
+                "file_prefix",
+                os.environ.get("GOOGLE_DRIVE_NEWS_FILE_PREFIX", DEFAULT_FILE_PREFIX),
             ),
             page_size=int(overrides.pop("page_size", 100)),
             **overrides,
@@ -107,22 +124,36 @@ class DriveNewsSource:
         result = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if result.returncode:
             detail = (result.stderr or result.stdout).strip()
-            raise RuntimeError(f"command failed ({result.returncode}): {shlex.join(cmd)}: {detail[:500]}")
+            raise RuntimeError(
+                f"command failed ({result.returncode}): {shlex.join(cmd)}: {detail[:500]}"
+            )
         return result.stdout
 
     def list_files(self) -> list[dict[str, Any]]:
         """List candidate files, using gws pagination and Drive-side filtering."""
         # The Drive API query must contain the raw folder ID, not its URL encoding.
         query = f"'{self.config.folder_id}' in parents and trashed = false"
-        params = json.dumps({
-            "q": query,
-            "pageSize": self.config.page_size,
-            "fields": "files(id,name,mimeType,modifiedTime),nextPageToken",
-        })
-        output = self._run([
-            "drive", "files", "list", "--params", params,
-            "--format", "json", "--page-all", "--page-limit", "20",
-        ])
+        params = json.dumps(
+            {
+                "q": query,
+                "pageSize": self.config.page_size,
+                "fields": "files(id,name,mimeType,modifiedTime),nextPageToken",
+            }
+        )
+        output = self._run(
+            [
+                "drive",
+                "files",
+                "list",
+                "--params",
+                params,
+                "--format",
+                "json",
+                "--page-all",
+                "--page-limit",
+                "20",
+            ]
+        )
         pages = _json_documents(output)
         files: list[dict[str, Any]] = []
         for page in pages:
@@ -144,28 +175,53 @@ class DriveNewsSource:
         file_id = str(item["id"])
         if item.get("mimeType") == "application/json":
             params = json.dumps({"fileId": file_id, "alt": "media"})
-            return self._run([
-                "drive", "files", "get", "--params", params, "--format", "json",
-            ])
+            return self._run(
+                [
+                    "drive",
+                    "files",
+                    "get",
+                    "--params",
+                    params,
+                    "--format",
+                    "json",
+                ]
+            )
         target = temp_dir / f"{file_id}.txt"
         params = json.dumps({"fileId": file_id, "mimeType": "text/plain"})
-        self._run([
-            "drive", "files", "export", "--params", params, "--format", "json",
-        ], output=target)
+        self._run(
+            [
+                "drive",
+                "files",
+                "export",
+                "--params",
+                params,
+                "--format",
+                "json",
+            ],
+            output=target,
+        )
         return target.read_text(encoding="utf-8-sig") if target.exists() else ""
 
     def sync(self, *, dry_run: bool = False) -> DriveNewsSyncReport:
         report = DriveNewsSyncReport(folder_id=self.config.folder_id, dry_run=dry_run)
         try:
             files = self.list_files()
-        except Exception as exc:  # Drive is optional and must not break the core.
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            subprocess.CalledProcessError,
+            subprocess.TimeoutExpired,
+        ) as exc:  # Drive is optional and must not break the core.
             report.errors.append(f"list: {type(exc).__name__}: {exc}")
             return report
         report.files_scanned = len(files)
         all_raw: list[dict[str, Any]] = []
         # gws validates --output against its current working directory, so
         # keep the transient export directory inside the project checkout.
-        with tempfile.TemporaryDirectory(prefix=".rfa-drive-news-", dir=Path.cwd()) as temp:
+        with tempfile.TemporaryDirectory(
+            prefix=".rfa-drive-news-", dir=Path.cwd()
+        ) as temp:
             temp_dir = Path(temp)
             for item in files:
                 name = str(item.get("name", item.get("id", "<unnamed>")))
@@ -179,7 +235,14 @@ class DriveNewsSource:
                     report.files_with_events += 1
                     report.events_seen += len(raw_events)
                     all_raw.extend(_normalize_event(raw) for raw in raw_events)
-                except Exception as exc:  # One malformed file must not block others.
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    subprocess.CalledProcessError,
+                    subprocess.TimeoutExpired,
+                ) as exc:  # One malformed file must not block others.
                     report.files_skipped += 1
                     report.skipped_files.append(name)
                     report.errors.append(f"{name}: {type(exc).__name__}: {exc}")
@@ -272,31 +335,51 @@ def _normalize_event(raw: dict[str, Any]) -> dict[str, Any]:
         "sentiment": raw.get("sentiment", 0.0),
         "severity": raw.get("severity", 0.0),
         "reliability": raw.get("reliability", 0.0),
-        "fetched_at": raw.get("fetched_at", datetime.now(timezone.utc).isoformat()),
+        "fetched_at": raw.get("fetched_at", datetime.now(UTC).isoformat()),
         "dedup_key": str(dedup),
     }
     return {key: value for key, value in normalized.items() if key in _CANONICAL_KEYS}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Sync news events from a Google Drive folder into NewsDB.")
-    parser.add_argument("--folder-id", default=None, help="Drive folder ID; defaults to GOOGLE_DRIVE_NEWS_FOLDER_ID")
-    parser.add_argument("--db", default=None, help="NewsDB path; defaults to NEWS_DB_PATH or news/news.sqlite3")
+    parser = argparse.ArgumentParser(
+        description="Sync news events from a Google Drive folder into NewsDB."
+    )
+    parser.add_argument(
+        "--folder-id",
+        default=None,
+        help="Drive folder ID; defaults to GOOGLE_DRIVE_NEWS_FOLDER_ID",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="NewsDB path; defaults to NEWS_DB_PATH or news/news.sqlite3",
+    )
     parser.add_argument("--gws-bin", default=None, help="gws executable path")
     parser.add_argument("--prefix", default=None, help="Candidate filename prefix")
-    parser.add_argument("--dry-run", action="store_true", help="Validate without writing NewsDB")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Validate without writing NewsDB"
+    )
     args = parser.parse_args(argv)
     overrides = {
-        key: value for key, value in {
+        key: value
+        for key, value in {
             "db_path": args.db,
             "gws_bin": args.gws_bin,
             "file_prefix": args.prefix,
-        }.items() if value is not None
+        }.items()
+        if value is not None
     }
     try:
         config = DriveNewsConfig.from_env(args.folder_id, **overrides)
         report = DriveNewsSource(config).sync(dry_run=args.dry_run)
-    except Exception as exc:
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ) as exc:
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
         return 2
     print(json.dumps(report.as_dict(), indent=2))

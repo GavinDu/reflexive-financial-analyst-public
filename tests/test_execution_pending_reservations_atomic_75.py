@@ -2,49 +2,61 @@
 
 Synthetic numerical fixtures, not authenticated broker order inventory.
 """
+
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import subprocess
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from rfa.orders import apply as orders
 from rfa.execution_gate import apply as execution_gate
+from rfa.orders import apply as orders
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _doc():
     return {
-        "schema": "rfa/1", "asof": "2026-11-06T15:00:00Z",
-        "book": {"asof": "2026-11-06T14:55:00Z", "total_market_value": 10000,
-                 "positions": [
-                     {"ticker": "SPY", "quantity": 60, "market_value": 6000, "weight": .6},
-                     {"ticker": "GLD", "quantity": 10, "market_value": 2000, "weight": .2},
-                     {"ticker": "CASH", "market_value": 2000, "weight": .2},
-                 ]},
+        "schema": "rfa/1",
+        "asof": "2026-11-06T15:00:00Z",
+        "book": {
+            "asof": "2026-11-06T14:55:00Z",
+            "total_market_value": 10000,
+            "positions": [
+                {"ticker": "SPY", "quantity": 60, "market_value": 6000, "weight": 0.6},
+                {"ticker": "GLD", "quantity": 10, "market_value": 2000, "weight": 0.2},
+                {"ticker": "CASH", "market_value": 2000, "weight": 0.2},
+            ],
+        },
         "policy": {
-            "allocation": {"es_budget": .10, "alpha": .95},
+            "allocation": {"es_budget": 0.10, "alpha": 0.95},
             "gate": {"halt_new_risk": False},
             "final_target_risk": {
-                "min_cash_weight": .10, "max_single_risky_weight": .8,
-                "max_gross_leverage": 1., "max_scenario_cvar_loss": .10,
-                "tail_confidence": .95, "max_quote_age_seconds": 900,
+                "min_cash_weight": 0.10,
+                "max_single_risky_weight": 0.8,
+                "max_gross_leverage": 1.0,
+                "max_scenario_cvar_loss": 0.10,
+                "tail_confidence": 0.95,
+                "max_quote_age_seconds": 900,
                 "min_scenarios": 20,
             },
-            "constraints": {"cash_floor": .10},
-            "execution": {"max_quote_age_seconds": 900,
-                          "min_trade_notional": 25},
+            "constraints": {"cash_floor": 0.10},
+            "execution": {"max_quote_age_seconds": 900, "min_trade_notional": 25},
         },
-        "proposal": {"status": "candidate", "assets": ["SPY", "GLD", "CASH"],
-                     "weights": [.5, .3, .2]},
-        "scenarios": {"assets": ["SPY", "GLD", "CASH"],
-                      "returns": [[-.03, -.02, 0.] for _ in range(3)]
-                                 + [[.01, .01, 0.] for _ in range(37)]},
+        "proposal": {
+            "status": "candidate",
+            "assets": ["SPY", "GLD", "CASH"],
+            "weights": [0.5, 0.3, 0.2],
+        },
+        "scenarios": {
+            "assets": ["SPY", "GLD", "CASH"],
+            "returns": [[-0.03, -0.02, 0.0] for _ in range(3)]
+            + [[0.01, 0.01, 0.0] for _ in range(37)],
+        },
         "quotes": {
             "SPY": {"bid": 99.95, "ask": 100.05, "asof": "2026-11-06T14:59:00Z"},
             "GLD": {"bid": 199.95, "ask": 200.05, "asof": "2026-11-06T14:59:00Z"},
@@ -54,13 +66,17 @@ def _doc():
 
 
 def _pending(symbol, side, qty, price):
-    return {"symbol": symbol, "side": side, "remaining_quantity": qty,
-            "limit_price": price}
+    return {
+        "symbol": symbol,
+        "side": side,
+        "remaining_quantity": qty,
+        "limit_price": price,
+    }
 
 
 def _new_gld_only():
     doc = _doc()
-    doc["proposal"]["weights"] = [.6, .3, .1]
+    doc["proposal"]["weights"] = [0.6, 0.3, 0.1]
     return doc
 
 
@@ -112,8 +128,10 @@ def test_new_and_existing_sell_reservations_cannot_double_sell_inventory():
     original = _doc()
     new = orders(original)
     assert new["order_plan"]["status"] == "candidate_paper_only"
-    assert any(o["side"] == "SELL" and o["symbol"] == "SPY"
-               for o in new["order_plan"]["orders"])
+    assert any(
+        o["side"] == "SELL" and o["symbol"] == "SPY"
+        for o in new["order_plan"]["orders"]
+    )
     # Adding a pending order to an existing plan makes it non-canonical;
     # the independent cash/quantity screen must independently detect overlap.
     new["open_orders"] = [_pending("SPY", "SELL", 59.0, 100)]
@@ -123,20 +141,23 @@ def test_new_and_existing_sell_reservations_cannot_double_sell_inventory():
     assert "sellable_quantity_exceeded" in status["reason_codes"]
 
 
-@pytest.mark.parametrize("bad", [
-    [_pending("UNKNOWN", "BUY", 1, 100)],
-    [_pending("CASH", "BUY", 1, 100)],
-    [_pending("SPY", "BUY", True, 100)],
-    [_pending("SPY", "BUY", "2", 100)],
-    [_pending("SPY", "BUY", 1, float("inf"))],
-    [_pending("SPY", "BUY", float("nan"), 100)],
-    [_pending("SPY", "BUY", 1e308, 1e308)],
-    [_pending("SPY", "BUY", -1, 100)],
-    [_pending("SPY", "SELL", 1, -100)],
-    ["not-an-order"],
-    {},
-    None,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [_pending("UNKNOWN", "BUY", 1, 100)],
+        [_pending("CASH", "BUY", 1, 100)],
+        [_pending("SPY", "BUY", True, 100)],
+        [_pending("SPY", "BUY", "2", 100)],
+        [_pending("SPY", "BUY", 1, float("inf"))],
+        [_pending("SPY", "BUY", float("nan"), 100)],
+        [_pending("SPY", "BUY", 1e308, 1e308)],
+        [_pending("SPY", "BUY", -1, 100)],
+        [_pending("SPY", "SELL", 1, -100)],
+        ["not-an-order"],
+        {},
+        None,
+    ],
+)
 def test_malformed_existing_order_inventory_is_never_paper_valid(bad):
     doc = _new_gld_only()
     doc["open_orders"] = bad
@@ -168,8 +189,12 @@ def test_installed_execution_gate_uses_same_model_reservations_and_denies():
     doc["open_orders"] = [_pending("SPY", "BUY", 2, 100)]
     planned = orders(doc)
     raw = subprocess.run(
-        [sys.executable, "scripts/rfa-execution-gate"], cwd=ROOT,
-        input=json.dumps(planned), text=True, capture_output=True, check=True,
+        [sys.executable, "scripts/rfa-execution-gate"],
+        cwd=ROOT,
+        input=json.dumps(planned),
+        text=True,
+        capture_output=True,
+        check=True,
     )
     parsed = json.loads(raw.stdout)
     assert parsed == execution_gate(planned)
@@ -188,15 +213,25 @@ def test_corrupt_cash_snapshot_denied_without_unhandled_arithmetic_exception():
     assert status["broker_execution_allowed"] is False
 
 
-@pytest.mark.parametrize("bad", [
-    None, False, 0, "", {}, {"orders": []},
-    [_pending("UNKNOWN", "BUY", 1, 100)],
-    [_pending("CASH", "BUY", 1, 100)],
-    [_pending("SPY", "BUY", 1, 100)] * 1001,
-    [{**_pending("SPY", "BUY", 1, 100), "order_id": True}],
-    [{**_pending("SPY", "BUY", 1, 100), "order_id": "same"},
-     {**_pending("SPY", "SELL", 1, 100), "order_id": "same"}],
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        False,
+        0,
+        "",
+        {},
+        {"orders": []},
+        [_pending("UNKNOWN", "BUY", 1, 100)],
+        [_pending("CASH", "BUY", 1, 100)],
+        [_pending("SPY", "BUY", 1, 100)] * 1001,
+        [{**_pending("SPY", "BUY", 1, 100), "order_id": True}],
+        [
+            {**_pending("SPY", "BUY", 1, 100), "order_id": "same"},
+            {**_pending("SPY", "SELL", 1, 100), "order_id": "same"},
+        ],
+    ],
+)
 def test_atomic_97_planner_rejects_explicit_falsey_pending_inventory(bad):
     doc = _doc()
     doc["open_orders"] = bad
@@ -219,8 +254,12 @@ def test_atomic_97_installed_orders_cli_blocks_falsey_pending_inventory(bad):
     doc = _doc()
     doc["open_orders"] = bad
     result = subprocess.run(
-        [sys.executable, "scripts/rfa-orders"], cwd=ROOT,
-        input=json.dumps(doc), capture_output=True, text=True, check=True,
+        [sys.executable, "scripts/rfa-orders"],
+        cwd=ROOT,
+        input=json.dumps(doc),
+        capture_output=True,
+        text=True,
+        check=True,
     )
     parsed = json.loads(result.stdout)
     assert parsed == orders(doc)
@@ -243,11 +282,11 @@ def test_atomic_97_omitted_or_empty_valid_pending_list_keeps_same_paper_plan():
 
 def test_atomic_97_valid_pending_buy_still_reserves_cash_and_blocks_same_symbol():
     doc = _doc()
-    doc["open_orders"] = [{**_pending("SPY", "BUY", 1, 100),
-                           "order_id": "pending-one"}]
+    doc["open_orders"] = [{**_pending("SPY", "BUY", 1, 100), "order_id": "pending-one"}]
     planned = orders(doc)["order_plan"]
     assert planned["status"] == "candidate_paper_only"
     assert {"symbol": "SPY", "reason_code": "open_order_requires_reconciliation"} in (
-        planned["blocked"])
+        planned["blocked"]
+    )
     assert planned["reserved_buy_notional"] <= 900.011
     assert planned["broker_execution_allowed"] is False

@@ -1,11 +1,12 @@
 """#155: shared RFA JSON path sources must be pinned, regular and bounded."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -18,17 +19,19 @@ DOC = {"schema": "rfa/1", "asof": "2026-11-06T15:00:00Z"}
 
 def _quotes():
     return {
-        "SPY": {"bid": 99.9, "ask": 100.1,
-                "asof": "2026-11-06T14:59:00Z"},
+        "SPY": {"bid": 99.9, "ask": 100.1, "asof": "2026-11-06T14:59:00Z"},
     }
 
 
 def _cli(path):
     return subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "rfa-orders"),
-         "--quotes", str(path)],
-        input=json.dumps(DOC), text=True, capture_output=True,
-        timeout=15, cwd=ROOT,
+        [sys.executable, str(ROOT / "scripts" / "rfa-orders"), "--quotes", str(path)],
+        input=json.dumps(DOC),
+        text=True,
+        capture_output=True,
+        timeout=15,
+        cwd=ROOT,
+        check=False,
     )
 
 
@@ -83,9 +86,13 @@ def test_oversized_sparse_json_refused_before_read(tmp_path, monkeypatch):
     with path.open("wb") as writer:
         writer.truncate(MAX_RFA_INPUT_BYTES + 1)
     with monkeypatch.context() as patch:
-        patch.setattr(source_files.os, "read",
-                      lambda *a, **kw: (_ for _ in ()).throw(
-                          AssertionError("must not read oversize JSON")))
+        patch.setattr(
+            source_files.os,
+            "read",
+            lambda *a, **kw: (_ for _ in ()).throw(
+                AssertionError("must not read oversize JSON")
+            ),
+        )
         with pytest.raises(ValueError, match="input byte limit"):
             load_json_object(path)
         with pytest.raises(ValueError, match="input byte limit"):
@@ -116,14 +123,16 @@ def test_concurrent_open_source_modification_rejected(tmp_path, monkeypatch):
     assert calls >= 2
 
 
-@pytest.mark.parametrize("body,pattern", [
-    (bytes.fromhex("ff"), "invalid RFA JSON UTF-8"),
-    (b'{"SPY":{"bid":NaN}}', "non-finite RFA JSON"),
-    (b'{"SPY":{"bid":1,"bid":100}}', "duplicate RFA JSON key"),
-    (b'{"SPY"', "invalid RFA JSON"),
-])
-def test_invalid_quote_json_source_fails_without_stdout(
-        tmp_path, body, pattern):
+@pytest.mark.parametrize(
+    "body,pattern",
+    [
+        (bytes.fromhex("ff"), "invalid RFA JSON UTF-8"),
+        (b'{"SPY":{"bid":NaN}}', "non-finite RFA JSON"),
+        (b'{"SPY":{"bid":1,"bid":100}}', "duplicate RFA JSON key"),
+        (b'{"SPY"', "invalid RFA JSON"),
+    ],
+)
+def test_invalid_quote_json_source_fails_without_stdout(tmp_path, body, pattern):
     path = tmp_path / "quotes.json"
     path.write_bytes(body)
     with pytest.raises(ValueError, match=pattern):

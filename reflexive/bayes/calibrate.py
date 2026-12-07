@@ -35,6 +35,7 @@ Usage:
     python -m reflexive.bayes.calibrate          # run grid search + report
     python -m reflexive.bayes.calibrate --write  # also write CALIBRATION.md
 """
+
 from __future__ import annotations
 
 import argparse
@@ -45,8 +46,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .mispricing import EVIDENCE_PARAMS, evidence_for_assumption, _z
-
+from ..core.state import MarketState
+from .mispricing import EVIDENCE_PARAMS, evidence_for_assumption
 
 # ---------------------------------------------------------------------------
 # Labeled case -> factor z-scores.
@@ -57,19 +58,41 @@ from .mispricing import EVIDENCE_PARAMS, evidence_for_assumption, _z
 # ---------------------------------------------------------------------------
 LABELED_Z = [
     # inflation assumption
-    ("inflation", "weekend gold fear (PAXG)", -0.5,
-     "PAXG fell 0.04-0.38% on the escalation weekend: the naive fear read "
-     "was negative even as expectations repriced hawkish."),
-    ("inflation", "inflation expectation gap", 2.5,
-     "Brent +5% intraday to $105, $110 high: a textbook oil -> inflation-"
-     "expectations impulse."),
+    (
+        "inflation",
+        "weekend gold fear (PAXG)",
+        -0.5,
+        (
+            "PAXG fell 0.04-0.38% on the escalation weekend: the naive fear read "
+            "was negative even as expectations repriced hawkish."
+        ),
+    ),
+    (
+        "inflation",
+        "inflation expectation gap",
+        2.5,
+        (
+            "Brent +5% intraday to $105, $110 high: a textbook oil -> inflation-"
+            "expectations impulse."
+        ),
+    ),
     # real_yield assumption
-    ("real_yield", "real 10y yield level", 1.5,
-     "Real yields / USD responded hawkishly to the escalation."),
-    ("real_yield", "rates-channel pressure", 2.0,
-     "For gold to fall while tankers burned, the expectations channel "
-     "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
-     "price construction so _channel_pressure_z fires positive."),
+    (
+        "real_yield",
+        "real 10y yield level",
+        1.5,
+        "Real yields / USD responded hawkishly to the escalation.",
+    ),
+    (
+        "real_yield",
+        "rates-channel pressure",
+        2.0,
+        (
+            "For gold to fall while tankers burned, the expectations channel "
+            "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
+            "price construction so _channel_pressure_z fires positive."
+        ),
+    ),
 ]
 
 
@@ -87,7 +110,7 @@ def _series_with_terminal_z(n: int, target_z: float, seed: int = 7) -> pd.Series
     return pd.Series(base, index=idx)
 
 
-def build_labeled_state() -> "MarketState":
+def build_labeled_state() -> MarketState:
     """Synthetic MarketState encoding the Hormuz/Ukraine labeled case.
 
     Factor panels are constructed so each evidence term extracts the
@@ -104,14 +127,18 @@ def build_labeled_state() -> "MarketState":
     zmap = {(a, t): z for a, t, z, _ in LABELED_Z}
 
     offhours = pd.DataFrame(
-        {"weekend_fear": _series_with_terminal_z(
-            n, zmap[("inflation", "weekend gold fear (PAXG)")], seed=11)},
+        {
+            "weekend_fear": _series_with_terminal_z(
+                n, zmap[("inflation", "weekend gold fear (PAXG)")], seed=11
+            )
+        },
         index=idx,
     )
     fundamental = pd.DataFrame(
         {
             "expect_gap_infl": _series_with_terminal_z(
-                n, zmap[("inflation", "inflation expectation gap")], seed=12),
+                n, zmap[("inflation", "inflation expectation gap")], seed=12
+            ),
             "growth_composite": _series_with_terminal_z(n, 0.0, seed=13),
         },
         index=idx,
@@ -119,7 +146,8 @@ def build_labeled_state() -> "MarketState":
     fincond = pd.DataFrame(
         {
             "real_10y": _series_with_terminal_z(
-                n, zmap[("real_yield", "real 10y yield level")], seed=14),
+                n, zmap[("real_yield", "real 10y yield level")], seed=14
+            ),
             "hy_spread_z": _series_with_terminal_z(n, 0.2, seed=15),
             "d_hy": _series_with_terminal_z(n, 0.0, seed=16),
         },
@@ -170,6 +198,7 @@ def build_labeled_state() -> "MarketState":
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
+
 
 def score_parameters(params: dict, state) -> dict:
     """Score one parameter setting on the labeled case.
@@ -251,8 +280,7 @@ def grid_search(state, grid=None, verbose=True) -> list[dict]:
     # sort by score desc, then distance asc
     results.sort(key=lambda r: (-r[1]["score"], r[2]))
     if verbose:
-        print(f"searched {len(results)} combos; "
-              f"best score {results[0][1]['score']}")
+        print(f"searched {len(results)} combos; best score {results[0][1]['score']}")
     return results
 
 
@@ -272,11 +300,14 @@ def run_calibration(write=False) -> dict:
     # verify the synthetic state actually encodes what we claim
     print("labeled-state check (extracted z vs target):")
     for name, term, target, _ in LABELED_Z:
-        est, _, notes = evidence_for_assumption(state, name)
+        _est, _, notes = evidence_for_assumption(state, name)
         got = next((z for t, z, _ in notes if t == term), None)
         flag = "OK " if got is not None and abs(got - target) < 0.6 else "WARN"
-        print(f"  [{flag}] {name}/{term}: target {target:+.1f}, "
-              f"extracted {got:+.2f}" if got is not None else "  [WARN] missing")
+        print(
+            f"  [{flag}] {name}/{term}: target {target:+.1f}, extracted {got:+.2f}"
+            if got is not None
+            else "  [WARN] missing"
+        )
 
     # baseline: current defaults
     base = score_parameters(EVIDENCE_PARAMS, state)
@@ -286,8 +317,9 @@ def run_calibration(write=False) -> dict:
 
     ranked = grid_search(state)
     best_params, best_res, best_dist = ranked[0]
-    print(f"\nbest score: {best_res['score']} "
-          f"(distance from defaults: {best_dist:.2f})")
+    print(
+        f"\nbest score: {best_res['score']} (distance from defaults: {best_dist:.2f})"
+    )
     for c in best_res["checks"]:
         print(f"  - {c}")
     print("\nbest params:")
@@ -371,8 +403,9 @@ def render_calibration_md(report: dict) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--write", action="store_true",
-                    help="write reflexive/bayes/CALIBRATION.md")
+    ap.add_argument(
+        "--write", action="store_true", help="write reflexive/bayes/CALIBRATION.md"
+    )
     args = ap.parse_args()
     run_calibration(write=args.write)
 

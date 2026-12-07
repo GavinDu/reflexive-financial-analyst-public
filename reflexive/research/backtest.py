@@ -13,6 +13,7 @@ deducted at the modeled execution clock.
 This is an idealized execution-at-observed-price screen. It does not certify
 quotes, exchange availability, impact, settlement, borrow or tax lots.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -20,7 +21,11 @@ import pandas as pd
 
 
 def _strict_numeric_parameter(
-    value: object, name: str, *, minimum: float, maximum: float | None = None,
+    value: object,
+    name: str,
+    *,
+    minimum: float,
+    maximum: float | None = None,
 ) -> float:
     """Align the canonical model with native engine parameter type contracts."""
     if type(value) not in (int, float):
@@ -29,26 +34,34 @@ def _strict_numeric_parameter(
         number = float(value)
     except (ValueError, TypeError, OverflowError) as exc:
         raise ValueError(f"{name} must be a finite number") from exc
-    if (not np.isfinite(number) or number < minimum
-            or (maximum is not None and number > maximum)):
+    if (
+        not np.isfinite(number)
+        or number < minimum
+        or (maximum is not None and number > maximum)
+    ):
         raise ValueError(f"{name} outside finite model bounds")
     return number
 
 
 def _typed_numeric_frame(frame: object, name: str) -> None:
     """Reject lossy object/string and boolean Pandas numeric coercion."""
-    if (not isinstance(frame, pd.DataFrame)
-            or not frame.columns.is_unique
-            or any(getattr(dtype, "kind", "") not in "iuf"
-                   for dtype in frame.dtypes)):
+    if (
+        not isinstance(frame, pd.DataFrame)
+        or not frame.columns.is_unique
+        or any(getattr(dtype, "kind", "") not in "iuf" for dtype in frame.dtypes)
+    ):
         raise ValueError(f"{name} requires typed numeric DataFrame columns")
 
 
-def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
-                          cost_bps: float = 5.0, risk_free: float = 0.0,
-                          rebalance_flags: pd.Series | None = None,
-                          borrow_bps: float = 0.0,
-                          rebalance_at: str = "interval_start") -> dict:
+def backtest_from_returns(
+    asset_returns: pd.DataFrame,
+    positions: pd.DataFrame,
+    cost_bps: float = 5.0,
+    risk_free: float = 0.0,
+    rebalance_flags: pd.Series | None = None,
+    borrow_bps: float = 0.0,
+    rebalance_at: str = "interval_start",
+) -> dict:
     """Compute net returns by marking to market and paying every actual rebalance.
 
     If `rebalance_flags` is omitted, every row is a target rebalance. This is
@@ -63,27 +76,43 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     if rebalance_at not in ("interval_start", "interval_end"):
         raise ValueError("unknown rebalance execution clock")
     cost_bps = _strict_numeric_parameter(
-        cost_bps, "cost_bps", minimum=0.0, maximum=1000.0)
-    borrow_bps = _strict_numeric_parameter(
-        borrow_bps, "borrow_bps", minimum=0.0)
+        cost_bps, "cost_bps", minimum=0.0, maximum=1000.0
+    )
+    borrow_bps = _strict_numeric_parameter(borrow_bps, "borrow_bps", minimum=0.0)
     risk_free = _strict_numeric_parameter(
-        risk_free, "risk_free", minimum=-1.0, maximum=10.0)
+        risk_free, "risk_free", minimum=-1.0, maximum=10.0
+    )
     _typed_numeric_frame(asset_returns, "asset_returns")
     _typed_numeric_frame(positions, "positions")
     r = asset_returns.copy()
     p = positions.reindex(index=r.index, columns=r.columns)
-    if (len(r) < 2 or r.columns.empty or not r.index.is_unique
-            or not r.index.is_monotonic_increasing
-            or not r.columns.is_unique):
+    if (
+        len(r) < 2
+        or r.columns.empty
+        or not r.index.is_unique
+        or not r.index.is_monotonic_increasing
+        or not r.columns.is_unique
+    ):
         raise ValueError("returns require >=2 sorted unique dates and unique assets")
     if p.isna().any().any() or r.isna().any().any():
         raise ValueError("returns and targets must be fully aligned")
     _typed_numeric_frame(p, "aligned_positions")
     rv, pv = r.to_numpy(dtype=float), p.to_numpy(dtype=float)
-    if (not np.isfinite(rv).all() or not np.isfinite(pv).all()
-            or (rv < -1.0).any() or (np.abs(pv).sum(axis=1) > 1 + 1e-8).any()
-            or (pv.sum(axis=1) > 1 + 1e-8).any()):
-        raise ValueError("invalid asset returns or gross-leveraged target weights")
+    invalid_returns = not np.isfinite(rv).all() or (rv < -1.0).any()
+    gross = np.abs(pv).sum(axis=1)
+    net = pv.sum(axis=1)
+    invalid_positions = (
+        not np.isfinite(pv).all() or (gross > 1 + 1e-8).any() or (net > 1 + 1e-8).any()
+    )
+    if invalid_returns or invalid_positions:
+        raise ValueError(
+            "invalid backtest inputs: "
+            f"nonfinite_returns={not np.isfinite(rv).all()}, "
+            f"return_below_minus_one={(rv < -1.0).any()}, "
+            f"nonfinite_positions={not np.isfinite(pv).all()}, "
+            f"max_gross_exposure={float(gross.max())}, "
+            f"max_net_exposure={float(net.max())}"
+        )
     if rebalance_flags is None:
         # Opting out of a discrete event mask explicitly means daily
         # rebalancing at the configured interval clock, not sparse signals.
@@ -91,14 +120,15 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     else:
         if not isinstance(rebalance_flags, pd.Series):
             raise TypeError("rebalance flags must be a boolean Series")
-        if (not pd.api.types.is_bool_dtype(rebalance_flags.dtype)
-                or not rebalance_flags.index.is_unique
-                or not rebalance_flags.index.equals(r.index)
-                or rebalance_flags.isna().any()):
+        if (
+            not pd.api.types.is_bool_dtype(rebalance_flags.dtype)
+            or not rebalance_flags.index.is_unique
+            or not rebalance_flags.index.equals(r.index)
+            or rebalance_flags.isna().any()
+        ):
             # Numeric 1/0 compares equal to True/False in Python; never let
             # a numeric factor column masquerade as an executable event mask.
-            raise ValueError(
-                "rebalance flags must be complete aligned typed booleans")
+            raise ValueError("rebalance flags must be complete aligned typed booleans")
         flags = rebalance_flags.to_numpy(dtype=bool)
     traded = np.array([symbol != "CASH" for symbol in r.columns])
     # CASH is cash, never a shortable asset or synthetic financing sleeve.
@@ -110,7 +140,9 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     # return-bearing security. Credit the configured risk-free rate once
     # across explicit+residual cash; reject a second return stream.
     if (~traded).any() and np.abs(rv[:, ~traded]).max() > 1e-12:
-        raise ValueError("CASH price returns must be zero; set risk_free for cash yield")
+        raise ValueError(
+            "CASH price returns must be zero; set risk_free for cash yield"
+        )
     holdings = np.zeros(len(r.columns), dtype=float)
     cash = 1.0
     values, returns, turnovers, fees = [], [], [], []
@@ -141,11 +173,12 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
         # there is no preceding observed period on which to earn cash yield.
         explicit_cash = float(holdings[~traded].sum())
         interest_base = max(0.0, min(cash + explicit_cash, nav_before - fee))
-        borrow_fee = float(np.maximum(-holdings[traded], 0).sum()
-                           * borrow_bps / (252 * 10000.0))
+        borrow_fee = float(
+            np.maximum(-holdings[traded], 0).sum() * borrow_bps / (252 * 10000.0)
+        )
         if rebalance_at == "interval_start" or t > 0:
             cash += interest_base * daily_cash_yield - borrow_fee
-        holdings *= (1 + rv[t])
+        holdings *= 1 + rv[t]
         nav_after_market = float(cash + holdings.sum())
         if not np.isfinite(nav_after_market) or nav_after_market <= 0:
             raise ValueError("asset return or cash yield exhausts portfolio NAV")
@@ -181,9 +214,13 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     # first-session loss looks like zero drawdown.
     dd = equity_series / np.maximum(equity_series.cummax(), 1.0) - 1.0
     return {
-        "equity": equity_series, "returns": ret_series,
-        "turnover": turnover_series, "fees": fee_series,
-        "held_weights": pd.DataFrame(observed_weights, columns=r.columns, index=r.index),
+        "equity": equity_series,
+        "returns": ret_series,
+        "turnover": turnover_series,
+        "fees": fee_series,
+        "held_weights": pd.DataFrame(
+            observed_weights, columns=r.columns, index=r.index
+        ),
         "drawdown": dd,
         "stats": {
             "total_return": float(equity_series.iloc[-1] - 1),
@@ -204,8 +241,12 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     }
 
 
-def backtest(close: pd.DataFrame, weights: pd.DataFrame,
-             cost_bps: float = 5, risk_free: float = 0.0) -> dict:
+def backtest(
+    close: pd.DataFrame,
+    weights: pd.DataFrame,
+    cost_bps: float = 5,
+    risk_free: float = 0.0,
+) -> dict:
     """Treat EOD signals as known only *after* their source close.
 
     A signal calculated from close t is assumed filled at the observed CLOSE
@@ -217,15 +258,22 @@ def backtest(close: pd.DataFrame, weights: pd.DataFrame,
     _typed_numeric_frame(close, "close")
     if not isinstance(weights, pd.DataFrame):
         raise TypeError("weights requires a DataFrame")
-    if (close.empty or len(close) < 2 or not close.index.is_unique
-            or not close.index.is_monotonic_increasing
-            or not close.columns.is_unique):
+    if (
+        close.empty
+        or len(close) < 2
+        or not close.index.is_unique
+        or not close.index.is_monotonic_increasing
+        or not close.columns.is_unique
+    ):
         raise ValueError("close must have sorted unique dates and columns")
     cv = close.to_numpy(dtype=float)
     if not np.isfinite(cv).all() or (cv <= 0).any():
         raise ValueError("close prices must be finite and positive")
-    if (weights.empty or not weights.index.is_unique
-            or not weights.index.is_monotonic_increasing):
+    if (
+        weights.empty
+        or not weights.index.is_unique
+        or not weights.index.is_monotonic_increasing
+    ):
         raise ValueError("weight index must be nonempty, unique and sorted")
     if not weights.index.isin(close.index).all():
         raise ValueError("signals must align exactly with observed price sessions")
@@ -243,15 +291,29 @@ def backtest(close: pd.DataFrame, weights: pd.DataFrame,
     held_target = aligned.shift(1).fillna(0.0)
     execute = scheduled.shift(1, fill_value=False).astype(bool)
     rets = close.pct_change(fill_method=None).fillna(0.0)
-    return backtest_from_returns(rets, held_target, cost_bps=cost_bps,
-                                 risk_free=risk_free, rebalance_flags=execute,
-                                 rebalance_at="interval_end")
+    return backtest_from_returns(
+        rets,
+        held_target,
+        cost_bps=cost_bps,
+        risk_free=risk_free,
+        rebalance_flags=execute,
+        rebalance_at="interval_end",
+    )
 
 
 def print_stats(name, res):
     print(f"\n== {name} ==")
-    for k in ("total_return", "annualized", "volatility", "sharpe",
-              "max_drawdown", "avg_turnover"):
+    for k in (
+        "total_return",
+        "annualized",
+        "volatility",
+        "sharpe",
+        "max_drawdown",
+        "avg_turnover",
+    ):
         value = res["stats"][k]
-        print(f"  {k:14s}: {value:+.3f}" if isinstance(value, float)
-              else f"  {k}: {value}")
+        print(
+            f"  {k:14s}: {value:+.3f}"
+            if isinstance(value, float)
+            else f"  {k}: {value}"
+        )

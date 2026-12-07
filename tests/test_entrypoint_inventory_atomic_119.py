@@ -1,26 +1,31 @@
 """#119 static inventory only; runtime SDK-effect containment is still #13."""
+
 from __future__ import annotations
 
+import tomllib
 from copy import deepcopy
 from pathlib import Path
-import tomllib
 
 import pytest
 
 from rfa.entrypoint_inventory import (
-    JOB, LOCAL, NETWORK, REVIEWED_ROUTES, _source_receipt,
+    JOB,
+    LOCAL,
+    NETWORK,
+    REVIEWED_ROUTES,
+    _source_receipt,
     audit_published_routes,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_all_python312_published_cli_routes_have_a_reviewed_source_receipt():
+def test_all_python314_published_cli_routes_have_a_reviewed_source_receipt():
     result = audit_published_routes(ROOT)
     assert result == audit_published_routes(ROOT)
-    assert result["runtime"] == "python-3.12-only"
+    assert result["runtime"] == "cpython-3.14.10"
     assert result["schema"] == "rfa/static-cli-effect-inventory/1"
-    assert len(result["entries"]) == 21
+    assert len(result["entries"]) == 22
     assert len(result["report_sha256"]) == 64
     configured = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert set(result["entries"]) == set(configured["project"]["scripts"])
@@ -38,10 +43,13 @@ def test_all_python312_published_cli_routes_have_a_reviewed_source_receipt():
     assert result["broker_execution_allowed"] is False
 
 
-@pytest.mark.parametrize("extra", [
-    'rfa-place-order = "rfa.cli.rfa_tools:orders_main"\n',
-    'rfa-extra = "rfa.cli.rfa_tools:book_main"\n',
-])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        'rfa-place-order = "rfa.cli.rfa_tools:orders_main"\n',
+        'rfa-extra = "rfa.cli.rfa_tools:book_main"\n',
+    ],
+)
 def test_newly_published_cli_requires_reviewed_registry_update(tmp_path, extra):
     original = (ROOT / "pyproject.toml").read_text()
     original = original.replace(
@@ -57,12 +65,12 @@ def test_retargeted_or_deleted_existing_route_is_detected(tmp_path):
     original = (ROOT / "pyproject.toml").read_text()
     changed = original.replace(
         'rfa-gate = "rfa.cli.rfa_tools:gate_main"',
-        'rfa-gate = "rfa.cli.rfa_tools:orders_main"')
+        'rfa-gate = "rfa.cli.rfa_tools:orders_main"',
+    )
     (tmp_path / "pyproject.toml").write_text(changed)
     with pytest.raises(ValueError, match="unreviewed"):
         audit_published_routes(tmp_path)
-    dropped = original.replace(
-        'rfa-gate = "rfa.cli.rfa_tools:gate_main"\n', "")
+    dropped = original.replace('rfa-gate = "rfa.cli.rfa_tools:gate_main"\n', "")
     (tmp_path / "pyproject.toml").write_text(dropped)
     with pytest.raises(ValueError, match="unreviewed"):
         audit_published_routes(tmp_path)
@@ -81,11 +89,13 @@ def test_source_hash_records_exact_bytes_without_executing_code(tmp_path):
     package = tmp_path / "probe"
     package.mkdir()
     (package / "demo.py").write_text(
-        "def main():\n    raise RuntimeError('should not execute')\n")
+        "def main():\n    raise RuntimeError('should not execute')\n"
+    )
     before = _source_receipt(tmp_path, "probe.demo:main")
     assert before["source"] == "probe/demo.py"
     (package / "demo.py").write_text(
-        "def main():\n    raise RuntimeError('still not executed')\n")
+        "def main():\n    raise RuntimeError('still not executed')\n"
+    )
     after = _source_receipt(tmp_path, "probe.demo:main")
     assert before["source_sha256"] != after["source_sha256"]
 
@@ -94,6 +104,8 @@ def test_registry_inventory_declares_not_observed_authority():
     original = deepcopy(REVIEWED_ROUTES)
     report = audit_published_routes(ROOT)
     assert REVIEWED_ROUTES == original
-    assert all(not entry["broker_order_write_authorized"]
-               for entry in report["entries"].values())
+    assert all(
+        not entry["broker_order_write_authorized"]
+        for entry in report["entries"].values()
+    )
     assert report["broker_execution_allowed"] is False

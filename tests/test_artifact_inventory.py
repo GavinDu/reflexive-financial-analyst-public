@@ -1,4 +1,5 @@
 """Adversarial byte-level manifest tests."""
+
 import pytest
 
 from reflexive.research.artifact_inventory import freeze_inventory, verify_inventory
@@ -25,7 +26,9 @@ def test_missing_artifact_and_forged_receipt_rejected(tmp_path):
         verify_inventory(tmp_path, manifest)
 
 
-@pytest.mark.parametrize("path", ["../outside", "/etc/passwd", "./data", "data/../other"])
+@pytest.mark.parametrize(
+    "path", ["../outside", "/etc/passwd", "./data", "data/../other"]
+)
 def test_path_traversal_rejected(tmp_path, path):
     with pytest.raises(ValueError, match="invalid"):
         freeze_inventory(tmp_path, [path])

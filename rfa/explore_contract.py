@@ -3,11 +3,11 @@
 Provider response_format=json_schema is a hint, NOT a security boundary.
 No text or evidence query becomes a Python tool request or trade instruction.
 """
+
 from __future__ import annotations
 
 import json
 import math
-import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -16,30 +16,37 @@ from rfa.hypotheses import _REQUIRED_HYPOTHESIS
 
 
 class _ResearchData(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True,
-                              strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, allow_inf_nan=False
+    )
 
 
 class DecompositionItem(_ResearchData):
-    id: str = Field(min_length=1, max_length=64,
-                    pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
     label: str = Field(min_length=1, max_length=256)
     test: str = Field(min_length=1, max_length=2048)
 
 
 class EvidenceRequest(_ResearchData):
-    id: str = Field(min_length=1, max_length=64,
-                    pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
-    family: str = Field(min_length=1, max_length=64,
-                        pattern=r"^[a-z][a-z0-9_]*$")
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
+    family: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
     query: str = Field(min_length=1, max_length=2048)
     priority: Literal["required", "high", "medium", "low"]
 
     @model_validator(mode="after")
     def ensure_research_only_family(self):
         tokens = set(self.family.split("_"))
-        if tokens & {"broker", "order", "approval", "execution", "tool",
-                      "trade", "permission", "credential", "secret"}:
+        if tokens & {
+            "broker",
+            "order",
+            "approval",
+            "execution",
+            "tool",
+            "trade",
+            "permission",
+            "credential",
+            "secret",
+        }:
             raise ValueError("evidence family is not a research data category")
         return self
 
@@ -59,10 +66,16 @@ class ExplorationPlan(_ResearchData):
             raise ValueError("duplicate exploration decomposition ID")
         if len({p.id for p in self.evidence_requests}) != len(self.evidence_requests):
             raise ValueError("duplicate exploration evidence request ID")
-        for column in (self.horizon_windows, self.hidden_factors,
-                       self.follow_up_questions, self.uncertainty_notes):
-            if any(type(value) is not str or not value.strip()
-                   or len(value) > 2048 for value in column):
+        for column in (
+            self.horizon_windows,
+            self.hidden_factors,
+            self.follow_up_questions,
+            self.uncertainty_notes,
+        ):
+            if any(
+                type(value) is not str or not value.strip() or len(value) > 2048
+                for value in column
+            ):
                 raise ValueError("exploration arrays require bounded nonempty strings")
         return self
 
@@ -78,10 +91,14 @@ def _text(value: Any, name: str, *, maximum: int = 2048) -> str:
     return value
 
 
-def _text_list(value: Any, name: str, *, maximum: int = 40,
-               allow_empty: bool = False) -> list[str]:
-    if (not isinstance(value, list) or len(value) > maximum
-            or (not allow_empty and not value)):
+def _text_list(
+    value: Any, name: str, *, maximum: int = 40, allow_empty: bool = False
+) -> list[str]:
+    if (
+        not isinstance(value, list)
+        or len(value) > maximum
+        or (not allow_empty and not value)
+    ):
         raise ValueError("invalid untrusted LLM " + name)
     return [_text(text, name) for text in value]
 
@@ -100,27 +117,32 @@ def _strict_hypotheses(raw: dict) -> dict:
     parsed = []
     for h in hypotheses:
         if not isinstance(h, dict) or set(h) != _REQUIRED_HYPOTHESIS:
-            raise ValueError("untrusted LLM hypothesis contains unknown or missing field")
-        if type(h.get("prior")) not in (float, int) or not math.isfinite(
-                h["prior"]) or not 0 < float(h["prior"]) < 1:
+            raise ValueError(
+                "untrusted LLM hypothesis contains unknown or missing field"
+            )
+        if (
+            type(h.get("prior")) not in (float, int)
+            or not math.isfinite(h["prior"])
+            or not 0 < float(h["prior"]) < 1
+        ):
             raise ValueError("untrusted LLM hypothesis has invalid prior")
         clean = dict(h)
         for key in _HYPOTHESIS_TEXT:
             _text(clean[key], key)
         for key in _HYPOTHESIS_TEXT_LISTS:
-            clean[key] = _text_list(clean[key], key,
-                                    allow_empty=(key == "source_refs"))
+            clean[key] = _text_list(clean[key], key, allow_empty=(key == "source_refs"))
         preds = clean["predictions"]
         if not isinstance(preds, list) or not 1 <= len(preds) <= 40:
             raise ValueError("invalid untrusted LLM prediction list")
         for pred in preds:
             if not isinstance(pred, dict) or set(pred) != _PRED_KEYS:
-                raise ValueError("untrusted LLM prediction contains unknown or missing fields")
+                raise ValueError(
+                    "untrusted LLM prediction contains unknown or missing fields"
+                )
             _text(pred["observation_id"], "observation_id")
             _text(pred["expected"], "expected")
         parsed.append(clean)
-    uncertainties = _text_list(raw["uncertainties"], "uncertainties",
-                               allow_empty=True)
+    uncertainties = _text_list(raw["uncertainties"], "uncertainties", allow_empty=True)
     return {"hypotheses": parsed, "uncertainties": uncertainties}
 
 
@@ -141,8 +163,10 @@ def bounded_untrusted_json(payload: Any) -> dict:
             raise ValueError("LLM response exceeds bounded research payload")
         try:
             result = json.loads(
-                payload, parse_constant=_reject_nonfinite,
-                object_pairs_hook=_reject_duplicate_keys)
+                payload,
+                parse_constant=_reject_nonfinite,
+                object_pairs_hook=_reject_duplicate_keys,
+            )
         except (ValueError, TypeError, OverflowError) as exc:
             if "duplicate untrusted LLM JSON key" in str(exc):
                 raise
@@ -156,7 +180,7 @@ def bounded_untrusted_json(payload: Any) -> dict:
             raise ValueError("LLM response exceeds bounded research payload")
         result = payload
     if not isinstance(result, dict):
-        raise ValueError("LLM exploration output must be a JSON object")
+        raise TypeError("LLM exploration output must be a JSON object")
     return result
 
 

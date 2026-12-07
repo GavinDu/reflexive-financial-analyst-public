@@ -1,10 +1,12 @@
 """Reflexive-gain estimation (four partial gains)."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
 from ..utils import rolling_beta
+
 
 def estimate_reflexive_gain(state, macro):
     """Estimate the four partial gains as rolling proxies.
@@ -28,12 +30,14 @@ def estimate_reflexive_gain(state, macro):
     if not exp.empty and "d_curve_exp" in exp:
         out["G_B_curve"] = rolling_beta(exp["d_curve_exp"], spy_ret, 63)
 
-    flow = state.get("flow", pd.DataFrame())
     liq = state.get("liquidity", pd.DataFrame())
-    vs = (liq[("SPY", "vol_shock")]
-          if not liq.empty and ("SPY", "vol_shock") in liq.columns else None)
+    vs = (
+        liq[("SPY", "vol_shock")]
+        if not liq.empty and ("SPY", "vol_shock") in liq.columns
+        else None
+    )
     if vs is not None:
-        out["G_M"] = rolling_beta(spy_ret, vs, 63)              # price sensitivity to flow
+        out["G_M"] = rolling_beta(spy_ret, vs, 63)  # price sensitivity to flow
         if not exp.empty and "d_curve_exp" in exp:
             out["G_F"] = rolling_beta(vs, exp["d_curve_exp"], 63)
 
@@ -44,7 +48,8 @@ def estimate_reflexive_gain(state, macro):
 
     # trend persistence as an additional loop-gain read: autocorr of returns
     out["trend_persist"] = spy_ret.rolling(63).apply(
-        lambda x: pd.Series(x).autocorr(5) if len(x) == 63 else np.nan, raw=False)
+        lambda x: pd.Series(x).autocorr(5) if len(x) == 63 else np.nan, raw=False
+    )
 
     g = pd.DataFrame(out)
     # composite loop gain: product of available partial gains (sign-aware)
@@ -63,6 +68,6 @@ def estimate_reflexive_gain(state, macro):
         g["stability"] = pd.cut(
             g["G_loop_state_adj"].abs(),
             bins=[-np.inf, 0.5, 1.0, 1.5, np.inf],
-            labels=["damped", "neutral", "critical", "amplifying"])
+            labels=["damped", "neutral", "critical", "amplifying"],
+        )
     return g
-

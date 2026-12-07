@@ -3,14 +3,16 @@
 The pure audit runs without either optional engine, to ensure malformed
 independent ledgers fail closed in core Python 3.12 CI.
 """
+
+from importlib import import_module
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from importlib import import_module
-
 from reflexive.research.engine_comparison import (
-    paired_engine_audit, run_engine_comparison,
+    paired_engine_audit,
+    run_engine_comparison,
 )
 
 
@@ -19,16 +21,19 @@ def valid():
     nav = pd.Series([1.0, 1.0, 1.1, 1.12, 1.11, 1.2], index=index)
     ret = nav.pct_change(fill_method=None).fillna(0)
     result = {"returns": ret, "equity": nav}
-    return index, {name: result.copy()
-                   for name in ("canonical", "vectorbt", "nautilus")}
+    return index, {
+        name: result.copy() for name in ("canonical", "vectorbt", "nautilus")
+    }
 
 
 def test_even_identical_models_do_not_claim_real_world_engine_parity():
     index, models = valid()
-    summary = paired_engine_audit(index, models, cost_bps=5.)
+    summary = paired_engine_audit(index, models, cost_bps=5.0)
     assert len(summary["comparison_pairs"]) == 3
-    assert all(x["max_abs_daily_net_return_difference"] == 0
-               for x in summary["comparison_pairs"].values())
+    assert all(
+        x["max_abs_daily_net_return_difference"] == 0
+        for x in summary["comparison_pairs"].values()
+    )
     assert summary["parity_certified"] is False
     assert summary["vendor_pit_verified"] is False
     assert summary["promotion_authorized"] is False
@@ -43,8 +48,7 @@ def test_public_multi_engine_eod_audit_rejects_two_ticks_on_same_utc_date(timezo
     alias = index.to_list()
     alias[1] = alias[0] + pd.Timedelta(hours=6)
     duplicated_day_index = pd.DatetimeIndex(alias)
-    nav = pd.Series([1.0, 1.0, 1.1, 1.12, 1.11, 1.2],
-                    index=duplicated_day_index)
+    nav = pd.Series([1.0, 1.0, 1.1, 1.12, 1.11, 1.2], index=duplicated_day_index)
     returns = nav.pct_change(fill_method=None).fillna(0)
     matched = {
         name: {"returns": returns.copy(), "equity": nav.copy()}
@@ -61,7 +65,9 @@ def test_pairwise_comparison_preserves_direction_and_full_coverage():
     v = models["vectorbt"]["equity"].copy()
     v.iloc[2:] *= 1.01
     models["vectorbt"] = {
-        "equity": v, "returns": v.pct_change(fill_method=None).fillna(0)}
+        "equity": v,
+        "returns": v.pct_change(fill_method=None).fillna(0),
+    }
     report = paired_engine_audit(index, models, cost_bps=0)
     gap = report["comparison_pairs"]["canonical_vs_vectorbt"]
     assert gap["n_matched_sessions"] == len(index)
@@ -70,19 +76,27 @@ def test_pairwise_comparison_preserves_direction_and_full_coverage():
     assert report["by_engine"]["canonical"]["n_sessions"] == len(index)
 
 
-@pytest.mark.parametrize("mutate", [
-    lambda d: d.pop("nautilus"),
-    lambda d: d["vectorbt"].update(returns=d["vectorbt"]["returns"].iloc[:-1]),
-    lambda d: d["nautilus"].update(equity=d["nautilus"]["equity"].iloc[:-1]),
-    lambda d: d["vectorbt"].update(
-        returns=d["vectorbt"]["returns"].fillna(0).map(lambda x: x + .01)),
-    lambda d: d["nautilus"].update(
-        equity=pd.Series([1.0, 1.0, np.inf, 1., 1., 1.],
-                         index=d["nautilus"]["equity"].index)),
-    lambda d: d["canonical"].update(
-        equity=pd.Series([1.0, 1.0, 0, 1., 1., 1.],
-                         index=d["canonical"]["equity"].index)),
-])
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d.pop("nautilus"),
+        lambda d: d["vectorbt"].update(returns=d["vectorbt"]["returns"].iloc[:-1]),
+        lambda d: d["nautilus"].update(equity=d["nautilus"]["equity"].iloc[:-1]),
+        lambda d: d["vectorbt"].update(
+            returns=d["vectorbt"]["returns"].fillna(0).map(lambda x: x + 0.01)
+        ),
+        lambda d: d["nautilus"].update(
+            equity=pd.Series(
+                [1.0, 1.0, np.inf, 1.0, 1.0, 1.0], index=d["nautilus"]["equity"].index
+            )
+        ),
+        lambda d: d["canonical"].update(
+            equity=pd.Series(
+                [1.0, 1.0, 0, 1.0, 1.0, 1.0], index=d["canonical"]["equity"].index
+            )
+        ),
+    ],
+)
 def test_missing_truncated_or_forged_native_curve_never_becomes_parity(mutate):
     ix, models = valid()
     mutate(models)
@@ -99,16 +113,18 @@ def test_untrusted_comparison_fee_contract_fails_before_engine_run(fee):
 
 def panels():
     index = pd.bdate_range("2026-08-03", periods=7, tz="UTC")
-    close = pd.DataFrame({"SPY": [100., 102., 101., 104., 105., 103., 106.]},
-                         index=index)
-    weights = pd.DataFrame({"SPY": [.5, .2]}, index=index[[0, 3]])
+    close = pd.DataFrame(
+        {"SPY": [100.0, 102.0, 101.0, 104.0, 105.0, 103.0, 106.0]}, index=index
+    )
+    weights = pd.DataFrame({"SPY": [0.5, 0.2]}, index=index[[0, 3]])
     close.attrs["analysis_input_sha256"] = "price-digest-fixture"
     weights.attrs["analysis_input_sha256"] = "signal-digest-fixture"
     return close, weights
 
 
-def patch_all_runners(monkeypatch, *, mutate_engine=None,
-                      mutate_kind="value", seen=None):
+def patch_all_runners(
+    monkeypatch, *, mutate_engine=None, mutate_kind="value", seen=None
+):
     """No native engine installation needed to test the isolation boundary."""
     backtest_module = import_module("reflexive.research.backtest")
     vector_module = import_module("reflexive.research.vectorbt_engine")
@@ -120,7 +136,7 @@ def patch_all_runners(monkeypatch, *, mutate_engine=None,
                 seen.append((name, close, weights))
             if mutate_engine == name:
                 if mutate_kind == "value":
-                    close.iloc[2, 0] += 5.
+                    close.iloc[2, 0] += 5.0
                 elif mutate_kind == "weights":
                     weights.iloc[0, 0] += 0.1
                 elif mutate_kind == "metadata":
@@ -129,8 +145,7 @@ def patch_all_runners(monkeypatch, *, mutate_engine=None,
                     close.index = close.index + pd.Timedelta(days=1)
             equity = pd.Series(np.ones(len(close)), index=close.index)
             zeros = pd.Series(np.zeros(len(close)), index=close.index)
-            positions = pd.DataFrame(
-                0.0, index=close.index, columns=close.columns)
+            positions = pd.DataFrame(0.0, index=close.index, columns=close.columns)
             result = {
                 "equity": equity,
                 "returns": zeros,
@@ -141,15 +156,17 @@ def patch_all_runners(monkeypatch, *, mutate_engine=None,
                 "modeled_turnover_fraction": zeros,
             }
             if name == "canonical":
-                result.update(held_weights=positions, fees=zeros,
-                              turnover=zeros)
+                result.update(held_weights=positions, fees=zeros, turnover=zeros)
             if name == "vectorbt":
                 result["stats"] = {"n_orders": 0}
             if name == "nautilus":
-                result.update(n_trades=0, fills=None,
-                              execution_fidelity="fixture_model")
+                result.update(
+                    n_trades=0, fills=None, execution_fidelity="fixture_model"
+                )
             return result
+
         return run
+
     monkeypatch.setattr(backtest_module, "backtest", runner("canonical"))
     monkeypatch.setattr(vector_module, "run_vectorbt_backtest", runner("vectorbt"))
     monkeypatch.setattr(nautilus_module, "run_nautilus_backtest", runner("nautilus"))
@@ -170,20 +187,26 @@ def test_all_engine_snapshots_are_distinct_and_preserve_original_source(monkeypa
     assert result["comparison"]["same_in_memory_eod_inputs_verified"] is True
     assert result["comparison"]["separate_engine_input_snapshots_verified"] is True
     assert result["comparison"]["local_input_hashes_from_unattested_csv_only"] == {
-        "prices": "price-digest-fixture", "targets": "signal-digest-fixture"}
+        "prices": "price-digest-fixture",
+        "targets": "signal-digest-fixture",
+    }
     assert result["comparison"]["broker_execution_allowed"] is False
     assert result["comparison"]["parity_certified"] is False
 
 
-@pytest.mark.parametrize("engine,kind", [
-    ("canonical", "value"),
-    ("vectorbt", "value"),
-    ("nautilus", "weights"),
-    ("canonical", "metadata"),
-    ("nautilus", "clock"),
-])
+@pytest.mark.parametrize(
+    "engine,kind",
+    [
+        ("canonical", "value"),
+        ("vectorbt", "value"),
+        ("nautilus", "weights"),
+        ("canonical", "metadata"),
+        ("nautilus", "clock"),
+    ],
+)
 def test_engine_input_mutation_never_becomes_matched_comparison(
-        monkeypatch, engine, kind):
+    monkeypatch, engine, kind
+):
     close, weights = panels()
     patch_all_runners(monkeypatch, mutate_engine=engine, mutate_kind=kind)
     with pytest.raises(ValueError, match="multi-engine source snapshot changed"):

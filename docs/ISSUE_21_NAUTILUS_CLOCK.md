@@ -1,6 +1,6 @@
 # Issue #21 — pinned NautilusTrader native next-bar order clock
 
-This focused PR extracts the P68 adapter from [draft PR #1](https://github.com/Synthetic-RFA/reflexive-financial-analyst/pull/1) onto main, without bringing in its unrelated research/data/CLI modules. **Python 3.12 only**, pinned **nautilus_trader==1.231.0**; vectorbt remains separately pinned for the research comparison issue #22.
+This focused PR extracts the P68 adapter from [draft PR #1](https://github.com/GavinDu/reflexive-financial-analyst-public/pull/11) onto main, without bringing in its unrelated research/data/CLI modules. **CPython 3.14.10**, pinned **nautilus_trader==2.0.0rc10** (the latest published 2.x release candidate, not a final stable release); VectorBT 1.2.2 is separately pinned for research comparison issue #22.
 
 ## Scope / safeguards
 
@@ -14,4 +14,4 @@ This focused PR extracts the P68 adapter from [draft PR #1](https://github.com/S
 
 Existing main tests which asserted native/vectorized Sharpe parity by arbitrary tolerances are replaced by the P68 descriptive model-divergence tests. New negative pure tests and a **pinned actual native-engine** CI job evaluate ordering, timing, source formats and funding. The native report is internally generated, and is NOT a signed exchange ACK, original partial-fill/cancel sequence, observed spread, queue position, final venue settlement, original broker custody or actual source-available PIT alpha.
 
-Engineering acceptance requires exact-SHA Python 3.12 core and pinned installed-native CI, a focused reviewed PR squash-merged to main. External PIT #25, original observed broker receipts #26, separate qualified human trading-risk release #27 are independently blocked. Parent #10 remains open until those and other realism concerns are satisfied.
+Engineering acceptance requires exact-SHA CPython 3.14.10 core and pinned installed-native CI, a focused reviewed PR squash-merged to main. External PIT #25, original observed broker receipts #26, separate qualified human trading-risk release #27 are independently blocked. Parent #10 remains open until those and other realism concerns are satisfied.

@@ -4,11 +4,12 @@ Price and relative-return signals are *observations*, not causal claims. A
 news match is contextual evidence only. All rolling estimates exclude the
 current bar, and scan_asof prevents future bars from entering a replay.
 """
+
 from __future__ import annotations
 
 import hashlib
 import math
-from datetime import datetime, timezone
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -49,8 +50,7 @@ def _observed_news_clock(story: object) -> pd.Timestamp | None:
         return None
     first_known = aware(story.get("available_at")) if has_revision else None
     fetched = aware(story.get("fetched_at")) if has_fetch else None
-    if (has_revision and first_known is None
-            or has_fetch and fetched is None):
+    if has_revision and first_known is None or has_fetch and fetched is None:
         return None
     # A locally claimed first-known revision cannot precede the actually
     # supplied fetch/recorded observation. Refuse contradictory provenance.
@@ -99,9 +99,13 @@ def detect_anomalies(
             continue
         checks = {"absolute_return": returns[asset]}
         if benchmark in returns.columns and asset != benchmark:
-            checks["benchmark_relative"] = (returns[asset] - returns[benchmark]).dropna()
+            checks["benchmark_relative"] = (
+                returns[asset] - returns[benchmark]
+            ).dropna()
         for channel, series in checks.items():
-            if current_ts not in series.index or not np.isfinite(series.loc[current_ts]):
+            if current_ts not in series.index or not np.isfinite(
+                series.loc[current_ts]
+            ):
                 continue
             prior = series.loc[series.index < current_ts].dropna().tail(window)
             if len(prior) < min_history:
@@ -116,24 +120,38 @@ def detect_anomalies(
             if abs(z) < threshold:
                 continue
             stamp = current_ts.isoformat()
-            identifier = hashlib.sha256(f"{asset}|{channel}|{stamp}".encode()).hexdigest()[:20]
+            identifier = hashlib.sha256(
+                f"{asset}|{channel}|{stamp}".encode()
+            ).hexdigest()[:20]
             linked = []
             for item in news or []:
                 first_known = _observed_news_clock(item)
                 if first_known is None or first_known > current_ts:
                     continue
                 if asset in (item.get("entities") or []):
-                    linked.append(str(
-                        item.get("event_id") or item.get("dedup_key")
-                        or item.get("url") or ""))
-            events.append({
-                "event_id": identifier, "status": "unexplained",
-                "first_observed_at": stamp, "detected_at": _utc(asof).isoformat(),
-                "asset": asset, "channel": channel,
-                "observed_return": round(actual, 8), "expected_return": round(median, 8),
-                "robust_z": round(float(z), 4), "severity": round(min(1.0, abs(z) / 8), 4),
-                "history_points": int(len(prior)),
-                "news_refs": sorted(set(x for x in linked if x)),
-                "interpretation": "unexplained_anomaly_not_causal_attribution",
-            })
+                    linked.append(
+                        str(
+                            item.get("event_id")
+                            or item.get("dedup_key")
+                            or item.get("url")
+                            or ""
+                        )
+                    )
+            events.append(
+                {
+                    "event_id": identifier,
+                    "status": "unexplained",
+                    "first_observed_at": stamp,
+                    "detected_at": _utc(asof).isoformat(),
+                    "asset": asset,
+                    "channel": channel,
+                    "observed_return": round(actual, 8),
+                    "expected_return": round(median, 8),
+                    "robust_z": round(float(z), 4),
+                    "severity": round(min(1.0, abs(z) / 8), 4),
+                    "history_points": len(prior),
+                    "news_refs": sorted({x for x in linked if x}),
+                    "interpretation": "unexplained_anomaly_not_causal_attribution",
+                }
+            )
     return sorted(events, key=lambda x: (-abs(x["robust_z"]), x["asset"], x["channel"]))

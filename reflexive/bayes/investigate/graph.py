@@ -3,7 +3,10 @@
 Uses a MultiDiGraph: several pieces of evidence can support (or contradict)
 the same relationship, and each keeps its own provenance as edge metadata.
 """
+
 from __future__ import annotations
+
+import itertools
 
 import networkx as nx
 
@@ -14,18 +17,31 @@ from .store import Store
 def build_graph(store: Store, case_id: str) -> nx.MultiDiGraph:
     g = nx.MultiDiGraph()
     for n in store.list_nodes(case_id):
-        g.add_node(n.id, type=n.type.value, label=n.label,
-                   description=n.description, approved=n.approved)
+        g.add_node(
+            n.id,
+            type=n.type.value,
+            label=n.label,
+            description=n.description,
+            approved=n.approved,
+        )
     for r in store.list_relationships(case_id):
-        g.add_edge(r.source_id, r.target_id, key=r.id,
-                   rel_type=r.rel_type.value, confidence=r.confidence,
-                   rationale=r.rationale, evidence_ids=r.evidence_ids,
-                   validated=r.validated, created_by=r.created_by)
+        g.add_edge(
+            r.source_id,
+            r.target_id,
+            key=r.id,
+            rel_type=r.rel_type.value,
+            confidence=r.confidence,
+            rationale=r.rationale,
+            evidence_ids=r.evidence_ids,
+            validated=r.validated,
+            created_by=r.created_by,
+        )
     return g
 
 
-def trace_backward(store: Store, case_id: str, node_id: str,
-                   max_depth: int = 6) -> dict:
+def trace_backward(
+    store: Store, case_id: str, node_id: str, max_depth: int = 6
+) -> dict:
     """All evidence chains leading into node_id.
 
     Returns every directed path from an evidence/observation node to the
@@ -58,36 +74,46 @@ def trace_backward(store: Store, case_id: str, node_id: str,
     enriched = []
     for p in paths:
         edge_info = []
-        for a, b in zip(p, p[1:]):
+        for a, b in itertools.pairwise(p):
             ed = g.get_edge_data(a, b)
             for key, attr in (ed or {}).items():
-                edge_info.append({"rel_id": key,
-                                  "rel_type": attr["rel_type"],
-                                  "confidence": attr["confidence"],
-                                  "evidence_ids": attr["evidence_ids"]})
-        enriched.append({
-            "path": p,
-            "starts_at": p[0],
-            "start_type": node_types.get(p[0], NodeType.OBSERVATION).value,
-            "edges": edge_info,
-            "supports": sum(1 for e in edge_info
-                            if e["rel_type"] == RelType.SUPPORTS.value),
-            "contradicts": sum(1 for e in edge_info
-                               if e["rel_type"] == RelType.CONTRADICTS.value),
-        })
+                edge_info.append(
+                    {
+                        "rel_id": key,
+                        "rel_type": attr["rel_type"],
+                        "confidence": attr["confidence"],
+                        "evidence_ids": attr["evidence_ids"],
+                    }
+                )
+        enriched.append(
+            {
+                "path": p,
+                "starts_at": p[0],
+                "start_type": node_types.get(p[0], NodeType.OBSERVATION).value,
+                "edges": edge_info,
+                "supports": sum(
+                    1 for e in edge_info if e["rel_type"] == RelType.SUPPORTS.value
+                ),
+                "contradicts": sum(
+                    1 for e in edge_info if e["rel_type"] == RelType.CONTRADICTS.value
+                ),
+            }
+        )
     return {"target": node_id, "n_paths": len(enriched), "paths": enriched}
 
 
-def hypothesis_scorecard(store: Store, case_id: str,
-                         hypothesis_id: str) -> dict:
+def hypothesis_scorecard(store: Store, case_id: str, hypothesis_id: str) -> dict:
     """Support vs contradict tally for one hypothesis (competing-hypothesis view)."""
     g = build_graph(store, case_id)
     support, contra = [], []
     for pred in g.predecessors(hypothesis_id):
-        for _key, attr in (g.get_edge_data(pred, hypothesis_id) or {}).items():
-            entry = {"from": pred, "confidence": attr["confidence"],
-                     "evidence_ids": attr["evidence_ids"],
-                     "rationale": attr["rationale"]}
+        for attr in (g.get_edge_data(pred, hypothesis_id) or {}).values():
+            entry = {
+                "from": pred,
+                "confidence": attr["confidence"],
+                "evidence_ids": attr["evidence_ids"],
+                "rationale": attr["rationale"],
+            }
             if attr["rel_type"] == RelType.SUPPORTS.value:
                 support.append(entry)
             elif attr["rel_type"] == RelType.CONTRADICTS.value:
@@ -107,7 +133,10 @@ def hypothesis_scorecard(store: Store, case_id: str,
 
 def compare_hypotheses(store: Store, case_id: str) -> list[dict]:
     """Scorecards for every hypothesis in the case, most-supported first."""
-    cards = [hypothesis_scorecard(store, case_id, n.id)
-             for n in store.list_nodes(case_id, type=NodeType.HYPOTHESIS.value)]
-    return sorted(cards, key=lambda c: (c["n_support"], -c["n_contradict"]),
-                  reverse=True)
+    cards = [
+        hypothesis_scorecard(store, case_id, n.id)
+        for n in store.list_nodes(case_id, type=NodeType.HYPOTHESIS.value)
+    ]
+    return sorted(
+        cards, key=lambda c: (c["n_support"], -c["n_contradict"]), reverse=True
+    )

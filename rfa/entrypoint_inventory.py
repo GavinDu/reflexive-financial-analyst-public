@@ -4,6 +4,7 @@ This is an audit of published packaging targets and syntactic top-level
 callables. It does not execute or sandbox dynamic imports, network SDKs or
 scheduled jobs. Those remain independent Epic #2 parent #13 requirements.
 """
+
 from __future__ import annotations
 
 import ast
@@ -46,6 +47,7 @@ REVIEWED_ROUTES: dict[str, tuple[str, str]] = {
     "rfa-execution-gate": ("rfa.cli.rfa_tools:execution_gate_main", LOCAL),
     "rfa-anomaly-scan": ("reflexive.platform.jobs.anomaly_scan:main", JOB),
     "rfa-calendar": ("rfa.cli.rfa_tools:calendar_main", LOCAL),
+    "rfa-e2e": ("rfa.e2e.runner:main", JOB),
 }
 
 
@@ -55,7 +57,8 @@ def _hash_bytes(data: bytes) -> str:
 
 def _source_receipt(root: Path, target: str) -> dict:
     if not isinstance(target, str) or not re.fullmatch(
-            r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", target):
+        r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*", target
+    ):
         raise ValueError("invalid reviewed RFA entrypoint target")
     module, function = target.split(":")
     source = root.joinpath(*module.split(".")).with_suffix(".py")
@@ -65,24 +68,34 @@ def _source_receipt(root: Path, target: str) -> dict:
     # substitution. Read through the shared bounded, nonblocking, no-follow
     # regular descriptor and hash exactly the validated bytes instead.
     data = read_regular_source(
-        source, context="RFA reviewed route source",
+        source,
+        context="RFA reviewed route source",
         max_bytes=MAX_ROUTE_SOURCE_BYTES,
     )
     try:
         tree = ast.parse(data, filename=str(source))
     except (SyntaxError, UnicodeError) as exc:
         raise ValueError(f"unparseable RFA route source: {module}") from exc
-    if not any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-               and n.name == function for n in tree.body):
+    if not any(
+        isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == function
+        for n in tree.body
+    ):
         raise ValueError(f"reviewed RFA route callable missing: {target}")
-    return {"source": source.relative_to(root).as_posix(),
-            "source_sha256": _hash_bytes(data)}
+    return {
+        "source": source.relative_to(root).as_posix(),
+        "source_sha256": _hash_bytes(data),
+    }
 
 
 def audit_published_routes(root: str | Path) -> dict:
     """Fail closed when an installed route changes without registry review."""
-    if sys.version_info[:2] != (3, 12):
-        raise RuntimeError("RFA entrypoint audit is only supported on Python 3.12")
+    if (
+        sys.implementation.name != "cpython"
+        or sys.version_info[:3] != (3, 14, 10)
+    ):
+        raise RuntimeError(
+            "RFA entrypoint audit requires CPython 3.14.10"
+        )
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("RFA source root must be a normal directory")
@@ -90,12 +103,13 @@ def audit_published_routes(root: str | Path) -> dict:
     if manifest_file.is_symlink() or not manifest_file.is_file():
         raise ValueError("missing RFA packaging manifest")
     raw_manifest = read_regular_source(
-        manifest_file, context="RFA packaging manifest",
+        manifest_file,
+        context="RFA packaging manifest",
         max_bytes=MAX_ROUTE_SOURCE_BYTES,
     )
     source = tomllib.loads(raw_manifest.decode("utf-8"))
-    if source["project"].get("requires-python") != ">=3.12,<3.13":
-        raise ValueError("RFA runtime must target Python 3.12 only")
+    if source["project"].get("requires-python") != ">=3.14,<3.15":
+        raise ValueError("RFA runtime must target CPython 3.14.10")
     actual = source["project"].get("scripts")
     reviewed = {name: target for name, (target, _) in REVIEWED_ROUTES.items()}
     if actual != reviewed:
@@ -106,13 +120,14 @@ def audit_published_routes(root: str | Path) -> dict:
         if tier not in {LOCAL, NETWORK, JOB}:
             raise ValueError("unreviewed RFA effect tier")
         rows[name] = {
-            "target": target, "declared_effect_tier": tier,
+            "target": target,
+            "declared_effect_tier": tier,
             **_source_receipt(root, target),
             "broker_order_write_authorized": False,
         }
     report = {
         "schema": "rfa/static-cli-effect-inventory/1",
-        "runtime": "python-3.12-only",
+        "runtime": "cpython-3.14.10",
         "pyproject_sha256": _hash_bytes(raw_manifest),
         "entries": rows,
         "declared_effect_tiers_not_runtime_proof": True,
@@ -120,6 +135,7 @@ def audit_published_routes(root: str | Path) -> dict:
         "external_approval_attested": False,
         "broker_execution_allowed": False,
     }
-    report["report_sha256"] = _hash_bytes(json.dumps(
-        report, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    report["report_sha256"] = _hash_bytes(
+        json.dumps(report, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    )
     return report

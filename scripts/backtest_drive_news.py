@@ -6,11 +6,14 @@ reports (1) price-history strategy performance and (2) a small news-event
 study pairing daily news sentiment with next-session returns. News is never
 used after its publication date.
 """
+
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +45,8 @@ def read_news_files() -> list[dict]:
     for path in sorted(NEWS_DIR.glob("*.json")):
         try:
             obj = json.loads(path.read_text(encoding="utf-8-sig"))
-        except Exception:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logging.getLogger(__name__).debug("skip malformed news file %s: %s", path, exc)
             continue
         if not isinstance(obj, dict):
             continue
@@ -67,9 +71,8 @@ def load_news_db(events: list[dict], path: Path) -> tuple[int, int, str, str]:
             ev = NewsEvent(**raw)
             db.upsert(ev)
             valid += 1
-        except Exception:
+        except (ValueError, TypeError, sqlite3.Error):
             invalid += 1
-    count = db.count()
     dates = db.query(limit=100_000)
     first = min((e.published_at.date().isoformat() for e in dates), default=None)
     last = max((e.published_at.date().isoformat() for e in dates), default=None)
@@ -80,11 +83,19 @@ def load_news_db(events: list[dict], path: Path) -> tuple[int, int, str, str]:
 def stats(res: dict) -> dict:
     out = {}
     for k, v in res["stats"].items():
-        out[k] = None if pd.isna(v) else float(v) if isinstance(v, (float, np.floating)) else int(v)
+        out[k] = (
+            None
+            if pd.isna(v)
+            else float(v)
+            if isinstance(v, (float, np.floating))
+            else int(v)
+        )
     return out
 
 
-def news_event_study(db_path: Path, strategy_returns: dict[str, pd.Series], close: pd.DataFrame) -> dict:
+def news_event_study(
+    db_path: Path, strategy_returns: dict[str, pd.Series], close: pd.DataFrame
+) -> dict:
     db = NewsDB(db_path)
     s = daily_sentiment(db)
     events = db.query(limit=100_000)
@@ -94,20 +105,34 @@ def news_event_study(db_path: Path, strategy_returns: dict[str, pd.Series], clos
     rows = []
     idx = pd.DatetimeIndex(close.index).tz_localize(None)
     for day, sentiment in s.items():
-        day = pd.Timestamp(day).tz_localize(None) if getattr(day, "tzinfo", None) else pd.Timestamp(day)
+        day = (
+            pd.Timestamp(day).tz_localize(None)
+            if getattr(day, "tzinfo", None)
+            else pd.Timestamp(day)
+        )
         future = idx[idx > day]
         if len(future) == 0:
             continue
         next_day = future[0]
-        row = {"news_date": day.date().isoformat(),
-               "next_session": next_day.date().isoformat(),
-               "news_sentiment": float(sentiment),
-               "event_count": sum(pd.Timestamp(e.published_at).tz_localize(None).date() == day.date() for e in events)}
+        row = {
+            "news_date": day.date().isoformat(),
+            "next_session": next_day.date().isoformat(),
+            "news_sentiment": float(sentiment),
+            "event_count": sum(
+                pd.Timestamp(e.published_at).tz_localize(None).date() == day.date()
+                for e in events
+            ),
+        }
         for name, rets in strategy_returns.items():
-            row[name] = float(rets.get(next_day, np.nan)) if next_day in rets.index else None
+            row[name] = (
+                float(rets.get(next_day, np.nan)) if next_day in rets.index else None
+            )
         rows.append(row)
-    return {"n_news_days": len(rows), "rows": rows,
-            "warning": "Only the available news dates are included; this is not a statistically powered strategy backtest."}
+    return {
+        "n_news_days": len(rows),
+        "rows": rows,
+        "warning": "Only the available news dates are included; this is not a statistically powered strategy backtest.",
+    }
 
 
 def main() -> None:
@@ -138,13 +163,16 @@ def main() -> None:
         results[name] = stats(res)
         returns[name] = res["returns"]
         equities[name] = res["equity"]
-    benchmark = backtest(close, pd.DataFrame({"SPY": 1.0}, index=close.index), cost_bps=0)
+    benchmark = backtest(
+        close, pd.DataFrame({"SPY": 1.0}, index=close.index), cost_bps=0
+    )
     equities["SPY_buy_and_hold"] = benchmark["equity"]
     equity_path = ROOT / "backtest_drive_news_equity.csv"
     pd.DataFrame(equities).to_csv(equity_path, index_label="date")
     chart_path = ROOT / "backtest_drive_news_equity.png"
     try:
         import matplotlib.pyplot as plt
+
         ax = pd.DataFrame(equities).plot(figsize=(12, 6), linewidth=1.4)
         ax.set_title("Current strategy equity curves (2y price history; 5 bps costs)")
         ax.set_ylabel("Growth of $1")
@@ -155,12 +183,12 @@ def main() -> None:
         fig.tight_layout()
         fig.savefig(chart_path, dpi=160)
         plt.close(fig)
-    except Exception as exc:
+    except (ImportError, OSError, ValueError, RuntimeError):
         chart_path = None
 
     news = news_event_study(db_path, returns, close)
     payload = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "data": {
             "news_files": len(list(NEWS_DIR.glob("*.json"))),
             "news_events_read": len(events),

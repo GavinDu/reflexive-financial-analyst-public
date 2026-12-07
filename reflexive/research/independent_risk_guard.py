@@ -3,38 +3,40 @@
 A passed numeric screen is never a broker authorization. No inferred
 thresholds, quote freshness or position data may be silently accepted.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
+from datetime import UTC, datetime
 from typing import Any
 
 
 def _time(value: Any) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp missing")
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string")
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timezone missing")
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def _finite(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("invalid numeric evidence")
+        raise TypeError("numeric evidence must be an int or float")
     result = float(value)
     if not math.isfinite(result):
         raise ValueError("nonfinite numeric evidence")
     return result
 
 
-def screen_new_risk(*, evidence: dict[str, Any], policy: dict[str, Any],
-                    now: str) -> dict[str, Any]:
+def screen_new_risk(
+    *, evidence: dict[str, Any], policy: dict[str, Any], now: str
+) -> dict[str, Any]:
     reasons: list[str] = []
     try:
         cutoff = _time(now)
         if not isinstance(evidence, dict) or not isinstance(policy, dict):
-            raise ValueError("missing risk evidence or policy")
+            raise TypeError("risk evidence and policy must be mappings")
         if evidence.get("reconciled") is not True:
             reasons.append("unreconciled_orders_or_positions")
         if evidence.get("kill_switch_clear") is not True:
@@ -54,11 +56,12 @@ def screen_new_risk(*, evidence: dict[str, Any], policy: dict[str, Any],
         # These absolute ranges are the typed RiskPolicyV1 contract.
         # A research caller may only tighten them, never widen them.
         for key, limit, cap in (
-                ("gross_leverage", "max_gross_leverage", 2.0),
-                ("position_concentration", "max_position_concentration", 1.0),
-                ("scenario_cvar_loss", "max_scenario_cvar_loss", 1.0),
-                ("order_participation", "max_order_participation", 1.0),
-                ("turnover", "max_turnover", 2.0)):
+            ("gross_leverage", "max_gross_leverage", 2.0),
+            ("position_concentration", "max_position_concentration", 1.0),
+            ("scenario_cvar_loss", "max_scenario_cvar_loss", 1.0),
+            ("order_participation", "max_order_participation", 1.0),
+            ("turnover", "max_turnover", 2.0),
+        ):
             observed = _finite(evidence[key])
             maximum = _finite(policy[limit])
             if maximum < 0 or maximum > cap:
@@ -77,5 +80,6 @@ def screen_new_risk(*, evidence: dict[str, Any], policy: dict[str, Any],
         "numeric_screen_passed": not reasons,
         "new_risk_authorized": False,
         "broker_execution_allowed": False,
-        "reason_codes": sorted(set(reasons)) or ["independent_execution_authorization_required"],
+        "reason_codes": sorted(set(reasons))
+        or ["independent_execution_authorization_required"],
     }

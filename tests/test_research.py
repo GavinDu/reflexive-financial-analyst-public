@@ -1,20 +1,23 @@
 """Tests for the research sandbox: promotion protocol + approval gate."""
+
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
 
 from reflexive.bayes.investigate.store import Store
-from reflexive.research.registry import (Registry, finalize_promotion,
-                                record_decision, request_approval,
-                                run_promotion_protocol)
-from reflexive.research.risk import promotion_gates, risk_report, walk_forward
-from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 from reflexive.core import strategies
+from reflexive.core.state import build_state_from_frames, make_synthetic_bars
+from reflexive.research.registry import (
+    Registry,
+    finalize_promotion,
+    record_decision,
+    request_approval,
+    run_promotion_protocol,
+)
+from reflexive.research.risk import promotion_gates, risk_report, walk_forward
 
 
 @pytest.fixture(scope="module")
@@ -29,10 +32,15 @@ def close(frames):
 
 def _wf(close, **kw):
     return walk_forward(
-        close, build_state_from_frames,
+        close,
+        build_state_from_frames,
         lambda s: strategies.strategy_weekly_trend(s, ticker="SPY"),
-        train_days=504, test_days=63,
-        volume=None, macro=None, **kw)
+        train_days=504,
+        test_days=63,
+        volume=None,
+        macro=None,
+        **kw,
+    )
 
 
 def test_walk_forward_produces_oos_returns(close):
@@ -41,8 +49,14 @@ def test_walk_forward_produces_oos_returns(close):
     assert len(wf["returns"]) == wf["n_folds"] * 63
     # OOS returns are real numbers, no look-ahead NaNs
     assert wf["returns"].notna().all()
-    assert set(wf["risk"]) >= {"sharpe", "max_drawdown", "var95_daily",
-                              "sortino", "calmar", "es95_daily"}
+    assert set(wf["risk"]) >= {
+        "sharpe",
+        "max_drawdown",
+        "var95_daily",
+        "sortino",
+        "calmar",
+        "es95_daily",
+    }
 
 
 def test_walk_forward_deterministic(close):
@@ -61,13 +75,17 @@ def test_risk_report_sane(close):
 
 
 def test_promotion_gates_logic():
-    good = {"sharpe": 1.2, "max_drawdown": -0.10, "var95_daily": -0.015,
-            "calmar": 2.0}
+    good = {"sharpe": 1.2, "max_drawdown": -0.10, "var95_daily": -0.015, "calmar": 2.0}
     regimes = {"expansion": {"sharpe": 1.5}, "inversion": {"sharpe": 0.2}}
     bench = {"information_ratio": 0.4}
-    th = {"min_oos_sharpe": 0.5, "max_oos_drawdown": -0.30,
-          "min_oos_var95": -0.04, "min_regime_sharpe": -0.75,
-          "min_information_ratio": 0.0, "min_oos_calmar": 0.30}
+    th = {
+        "min_oos_sharpe": 0.5,
+        "max_oos_drawdown": -0.30,
+        "min_oos_var95": -0.04,
+        "min_regime_sharpe": -0.75,
+        "min_information_ratio": 0.0,
+        "min_oos_calmar": 0.30,
+    }
     gates = promotion_gates(good, regimes, bench, th)
     assert all(g["passed"] for g in gates)
 
@@ -85,14 +103,18 @@ def _registry(tmp_path):
 
 def test_full_promotion_flow_approve(close, tmp_path):
     reg = _registry(tmp_path)
-    cand = reg.register(name="weekly trend v1", kind="strategy",
-                        target="reflexive.core.strategies.strategy_weekly_trend",
-                        params={"ticker": "SPY"},
-                        description="baseline weekly trend")
+    cand = reg.register(
+        name="weekly trend v1",
+        kind="strategy",
+        target="reflexive.core.strategies.strategy_weekly_trend",
+        params={"ticker": "SPY"},
+        description="baseline weekly trend",
+    )
     assert cand.status == "candidate"
 
-    report = run_promotion_protocol(cand.id, close, build_state_from_frames,
-                                    reg, train_days=504, test_days=63)
+    report = run_promotion_protocol(
+        cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
+    )
     assert {"oos_risk", "regimes", "benchmark", "gates", "all_passed"} <= set(report)
     assert len(report["gates"]) == 6
     assert reg.get(cand.id).status == "backtested"
@@ -108,8 +130,14 @@ def test_full_promotion_flow_approve(close, tmp_path):
     with pytest.raises(PermissionError):
         finalize_promotion(cand.id, reg, store)
 
-    record_decision(cand.id, reg, store, "approve", reviewer="Synthetic Investor",
-                    note="gates reviewed, promoting")
+    record_decision(
+        cand.id,
+        reg,
+        store,
+        "approve",
+        reviewer="Synthetic Investor",
+        note="gates reviewed, promoting",
+    )
     promoted = finalize_promotion(cand.id, reg, store)
     assert promoted.status == "promoted"
     assert [c.id for c in reg.promoted_features()] == [cand.id]
@@ -118,15 +146,25 @@ def test_full_promotion_flow_approve(close, tmp_path):
 
 def test_reject_path(close, tmp_path):
     reg = _registry(tmp_path)
-    cand = reg.register(name="reject me", kind="params",
-                        target="reflexive.core.strategies.strategy_weekly_trend",
-                        params={"ticker": "SPY"})
-    run_promotion_protocol(cand.id, close, build_state_from_frames, reg,
-                           train_days=504, test_days=63)
+    cand = reg.register(
+        name="reject me",
+        kind="params",
+        target="reflexive.core.strategies.strategy_weekly_trend",
+        params={"ticker": "SPY"},
+    )
+    run_promotion_protocol(
+        cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
+    )
     store = Store(":memory:")
     request_approval(cand.id, reg, store, actor="test")
-    record_decision(cand.id, reg, store, "reject", reviewer="Synthetic Investor",
-                    note="not convinced")
+    record_decision(
+        cand.id,
+        reg,
+        store,
+        "reject",
+        reviewer="Synthetic Investor",
+        note="not convinced",
+    )
     assert reg.get(cand.id).status == "rejected"
     with pytest.raises(PermissionError):
         finalize_promotion(cand.id, reg, store)
@@ -136,13 +174,17 @@ def test_reject_path(close, tmp_path):
 
 def test_guards_out_of_order(close, tmp_path):
     reg = _registry(tmp_path)
-    cand = reg.register(name="guards", kind="strategy",
-                        target="reflexive.core.strategies.strategy_weekly_trend")
+    cand = reg.register(
+        name="guards",
+        kind="strategy",
+        target="reflexive.core.strategies.strategy_weekly_trend",
+    )
     store = Store(":memory:")
     with pytest.raises(ValueError):  # not backtested yet
         request_approval(cand.id, reg, store)
-    run_promotion_protocol(cand.id, close, build_state_from_frames, reg,
-                           train_days=504, test_days=63)
+    run_promotion_protocol(
+        cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
+    )
     with pytest.raises(KeyError):  # unknown candidate id
         run_promotion_protocol("NOPE", close, build_state_from_frames, reg)
     store.close()
@@ -150,10 +192,14 @@ def test_guards_out_of_order(close, tmp_path):
 
 def test_report_json_serializable(close, tmp_path):
     reg = _registry(tmp_path)
-    cand = reg.register(name="json check", kind="strategy",
-                        target="reflexive.core.strategies.strategy_monthly_macro_regime")
-    report = run_promotion_protocol(cand.id, close, build_state_from_frames,
-                                    reg, train_days=504, test_days=63)
+    cand = reg.register(
+        name="json check",
+        kind="strategy",
+        target="reflexive.core.strategies.strategy_monthly_macro_regime",
+    )
+    run_promotion_protocol(
+        cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
+    )
     raw = (tmp_path / "research" / "reports" / f"{cand.id}.json").read_text()
     reloaded = json.loads(raw)  # must not raise
     assert reloaded["candidate_id"] == cand.id

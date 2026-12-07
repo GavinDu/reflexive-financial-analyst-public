@@ -1,10 +1,12 @@
 """#169: cross-asset row repetition cannot manufacture independent news lift."""
+
 from __future__ import annotations
 
 import pandas as pd
 
 from reflexive.research.hidden.effectiveness import (
-    _summarize_incremental, _verdict,
+    _summarize_incremental,
+    _verdict,
 )
 
 
@@ -46,10 +48,7 @@ def test_many_duplicated_six_fold_positive_assets_not_global_effectiveness():
     assert "MODELED_POSITIVE_UNVERIFIED" in statement
     assert "EFFECTIVE" not in statement
     # Adding 50 correlated assets makes no false global statistical pass.
-    expanded = {
-        f"ETF-{i}": {"news_incremental": modeled}
-        for i in range(50)
-    }
+    expanded = {f"ETF-{i}": {"news_incremental": modeled} for i in range(50)}
     pooled = _verdict(expanded)
     assert pooled.startswith("INCONCLUSIVE")
     assert "MODELED_POSITIVE_UNVERIFIED" in pooled
@@ -59,10 +58,13 @@ def test_many_duplicated_six_fold_positive_assets_not_global_effectiveness():
 def test_negative_missing_and_no_assets_are_not_promoted():
     assert _verdict({}) == "NO DATA"
     analysis = {
-        "GLD": {"news_incremental": {
-            "n_folds": 6, "verdict": "NOT EFFECTIVE"}},
-        "VOO": {"news_incremental": {
-            "n_folds": 0, "verdict": "INCONCLUSIVE (unmatched folds)"}},
+        "GLD": {"news_incremental": {"n_folds": 6, "verdict": "NOT EFFECTIVE"}},
+        "VOO": {
+            "news_incremental": {
+                "n_folds": 0,
+                "verdict": "INCONCLUSIVE (unmatched folds)",
+            }
+        },
     }
     result = _verdict(analysis)
     assert result.startswith("INCONCLUSIVE")

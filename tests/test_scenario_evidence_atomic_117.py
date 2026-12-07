@@ -1,23 +1,25 @@
 """#117 strict, bounded, observed-vs-hypothetical scenario evidence contract."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import subprocess
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from rfa.scenarios import apply as scenarios
 from rfa.gate import apply as advisory_gate
+from rfa.scenarios import apply as scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def _doc():
     return {
-        "schema": "rfa/1", "asof": "2026-11-14T15:00:00Z",
+        "schema": "rfa/1",
+        "asof": "2026-11-14T15:00:00Z",
         "book": {"positions": [{"ticker": "SPY"}, {"ticker": "CASH"}]},
     }
 
@@ -27,16 +29,30 @@ def _cli(tmp_path, yaml_text):
     source.write_text(yaml_text, encoding="utf-8")
     return subprocess.run(
         [sys.executable, "scripts/rfa-scenarios", "--returns", str(source)],
-        input=json.dumps(_doc()), text=True, capture_output=True, cwd=ROOT,
+        input=json.dumps(_doc()),
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+        check=False,
     )
 
 
-@pytest.mark.parametrize("row", [
-    [True, 0.0], ["0.1", 0.0], [0.1, float("nan")],
-    [0.1, float("inf")], [0.1, float("-inf")],
-    [-1.01, 0.0], [0.0], [1e400, 0.0],
-    "0.1,0.0", [[], 0.0], {"SPY": 0.1, "CASH": 0.0},
-])
+@pytest.mark.parametrize(
+    "row",
+    [
+        [True, 0.0],
+        ["0.1", 0.0],
+        [0.1, float("nan")],
+        [0.1, float("inf")],
+        [0.1, float("-inf")],
+        [-1.01, 0.0],
+        [0.0],
+        [1e400, 0.0],
+        "0.1,0.0",
+        [[], 0.0],
+        {"SPY": 0.1, "CASH": 0.0},
+    ],
+)
 def test_direct_historical_returns_fail_closed_on_untyped_or_malformed(row):
     doc = _doc()
     before = deepcopy(doc)
@@ -45,15 +61,18 @@ def test_direct_historical_returns_fail_closed_on_untyped_or_malformed(row):
     assert doc == before
 
 
-@pytest.mark.parametrize("source", [
-    "assets: [SPY, CASH]\nreturns: [[true, 0.0]]\n",
-    "assets: [SPY, CASH]\nreturns: [['0.1', 0.0]]\n",
-    "assets: [SPY, CASH]\nreturns: [[.nan, 0.0]]\n",
-    "assets: [SPY, CASH]\nreturns: [[.inf, 0.0]]\n",
-    "assets: [SPY, CASH]\nreturns: [[-1.1, 0.0]]\n",
-    "assets: [SPY, CASH]\nreturns: [[0.01]]\n",
-    "assets: [SPY, SPY]\nreturns: [[0.01, 0.0]]\n",
-])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "assets: [SPY, CASH]\nreturns: [[true, 0.0]]\n",
+        "assets: [SPY, CASH]\nreturns: [['0.1', 0.0]]\n",
+        "assets: [SPY, CASH]\nreturns: [[.nan, 0.0]]\n",
+        "assets: [SPY, CASH]\nreturns: [[.inf, 0.0]]\n",
+        "assets: [SPY, CASH]\nreturns: [[-1.1, 0.0]]\n",
+        "assets: [SPY, CASH]\nreturns: [[0.01]]\n",
+        "assets: [SPY, SPY]\nreturns: [[0.01, 0.0]]\n",
+    ],
+)
 def test_actual_installed_scenario_cli_denies_invalid_return_source(tmp_path, source):
     run = _cli(tmp_path, source)
     assert run.returncode != 0
@@ -67,25 +86,35 @@ def test_no_ticker_universe_cannot_be_invented_from_unlabeled_rows():
     assert "scenarios" not in doc
 
 
-@pytest.mark.parametrize("assets", [
-    ["SPY", "SPY"], ["SPY", True], ["", "CASH"],
-    ["SPY\nACT", "CASH"], ["A" * 65, "CASH"], "SPY",
-])
+@pytest.mark.parametrize(
+    "assets",
+    [
+        ["SPY", "SPY"],
+        ["SPY", True],
+        ["", "CASH"],
+        ["SPY\nACT", "CASH"],
+        ["A" * 65, "CASH"],
+        "SPY",
+    ],
+)
 def test_symbols_must_be_genuinely_named_and_distinct(assets):
     with pytest.raises(ValueError, match="scenario assets"):
         scenarios(_doc(), returns=[[0.1, 0.0]], assets=assets)
 
 
-@pytest.mark.parametrize("bad_stress", [
-    [{"SPY": -0.2}],
-    [{"SPY": -0.2, "CASH": False}],
-    [{"SPY": "-0.2", "CASH": 0.0}],
-    [{"SPY": float("nan"), "CASH": 0.0}],
-    [{"SPY": -1.01, "CASH": 0.0}],
-    [[0.1]],
-    [[0.1, 0.0, 0.1]],
-    {"SPY": -0.1, "CASH": 0.0},
-])
+@pytest.mark.parametrize(
+    "bad_stress",
+    [
+        [{"SPY": -0.2}],
+        [{"SPY": -0.2, "CASH": False}],
+        [{"SPY": "-0.2", "CASH": 0.0}],
+        [{"SPY": float("nan"), "CASH": 0.0}],
+        [{"SPY": -1.01, "CASH": 0.0}],
+        [[0.1]],
+        [[0.1, 0.0, 0.1]],
+        {"SPY": -0.1, "CASH": 0.0},
+    ],
+)
 def test_explicit_stress_must_have_all_assets_and_finite_uncoerced_returns(bad_stress):
     doc = _doc()
     doc["policy"] = {"allocation": {"stress_scenarios": bad_stress}}
@@ -101,10 +130,8 @@ def test_large_unbounded_history_is_refused_before_synthesizing_risk():
 
 def test_valid_scenario_cli_direct_parity_and_no_source_attestation(tmp_path):
     doc = _doc()
-    direct = scenarios(doc, returns=[[0.01, 0.0], [-0.02, 0.0]],
-                       assets=["SPY", "CASH"])
-    run = _cli(tmp_path,
-               "assets: [SPY, CASH]\nreturns: [[0.01, 0.0], [-0.02, 0.0]]\n")
+    direct = scenarios(doc, returns=[[0.01, 0.0], [-0.02, 0.0]], assets=["SPY", "CASH"])
+    run = _cli(tmp_path, "assets: [SPY, CASH]\nreturns: [[0.01, 0.0], [-0.02, 0.0]]\n")
     assert run.returncode == 0, run.stderr
     parsed = json.loads(run.stdout)
     assert parsed == direct
@@ -127,8 +154,13 @@ def test_no_historical_data_and_no_asset_universe_cannot_create_empty_stress_row
         scenarios(empty)
     assert "scenarios" not in empty
     run = subprocess.run(
-        [sys.executable, "scripts/rfa-scenarios"], input=json.dumps(empty),
-        text=True, capture_output=True, cwd=ROOT)
+        [sys.executable, "scripts/rfa-scenarios"],
+        input=json.dumps(empty),
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+        check=False,
+    )
     assert run.returncode != 0
     assert run.stdout == ""
 

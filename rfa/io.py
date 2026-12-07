@@ -3,6 +3,7 @@
 A serialized research document is never a release or broker authorization.
 Reject ambiguous/non-finite JSON before any of its fields reach a domain gate.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,10 +20,29 @@ SCHEMA = "rfa/1"
 # A generous research-document cap (not the narrower 256-KiB LLM payload cap).
 MAX_RFA_INPUT_BYTES = 8 * 1024 * 1024
 TOP_LEVEL_KEYS = (
-    "schema", "asof", "book", "policy", "regime", "scenarios",
-    "strategic", "context", "question", "evidence", "hypotheses", "bayes",
-    "answer", "exploration", "proposal", "tax_costs", "gate", "brief",
-    "quotes", "open_orders", "order_plan", "execution_gate", "anomalies",
+    "schema",
+    "asof",
+    "book",
+    "policy",
+    "regime",
+    "scenarios",
+    "strategic",
+    "context",
+    "question",
+    "evidence",
+    "hypotheses",
+    "bayes",
+    "answer",
+    "exploration",
+    "proposal",
+    "tax_costs",
+    "gate",
+    "brief",
+    "quotes",
+    "open_orders",
+    "order_plan",
+    "execution_gate",
+    "anomalies",
 )
 
 
@@ -68,7 +88,8 @@ def _read_json_path(path: str | Path) -> str:
     """
     try:
         data = read_regular_source(
-            path, context="RFA JSON", max_bytes=MAX_RFA_INPUT_BYTES)
+            path, context="RFA JSON", max_bytes=MAX_RFA_INPUT_BYTES
+        )
     except ValueError as exc:
         if "exceeds bounded byte limit" in str(exc):
             # Preserve the existing public JSON input-size diagnostic.
@@ -93,7 +114,7 @@ def _read_bounded(source: str | TextIO) -> str:
         # A bounded read prevents an untrusted stdin/stream from exhausting RAM.
         raw = source.read(MAX_RFA_INPUT_BYTES + 1)
     if not isinstance(raw, str):
-        raise ValueError("RFA JSON document must be UTF-8 text")
+        raise TypeError("RFA JSON document must be UTF-8 text")
     try:
         size = len(raw.encode("utf-8"))
     except UnicodeError as exc:
@@ -123,7 +144,7 @@ def load_json_object(source: str | Path | TextIO) -> dict[str, Any]:
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("invalid RFA JSON document") from exc
     if not isinstance(parsed, dict):
-        raise ValueError("RFA input must be one JSON object")
+        raise TypeError("RFA input must be one JSON object")
     return parsed
 
 
@@ -145,8 +166,7 @@ def dump_doc(doc: dict[str, Any], output: TextIO = sys.stdout) -> None:
     doc.setdefault("schema", SCHEMA)
     # Validate and render before emitting *any* bytes. Streaming json.dump
     # could leave a believable partial RFA record after a deep JSON error.
-    rendered = json.dumps(doc, sort_keys=True, separators=(",", ":"),
-                          allow_nan=False)
+    rendered = json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False)
     output.write(rendered + "\n")
 
 

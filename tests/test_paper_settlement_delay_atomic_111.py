@@ -2,6 +2,7 @@
 
 Research-only scenario fixtures. No observed brokerage settlement or queue evidence.
 """
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -11,8 +12,11 @@ import pytest
 from pydantic import ValidationError
 
 from reflexive.research.paper_event_ledger import (
-    PaperOrder, PaperLedgerPolicy, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 
 DAY = "2026-11-12T09:"
@@ -20,35 +24,46 @@ DAY = "2026-11-12T09:"
 
 def _t(minutes: int) -> str:
     from datetime import UTC, datetime
-    return (datetime(2026, 11, 12, 9, tzinfo=UTC)
-            + timedelta(minutes=minutes)).isoformat()
+
+    return (
+        datetime(2026, 11, 12, 9, tzinfo=UTC) + timedelta(minutes=minutes)
+    ).isoformat()
 
 
 def _orders():
     return [
-        PaperOrder(order_id="sale", symbol="SPY", side="SELL",
-                   quantity=5.0, limit_price=100.0),
-        PaperOrder(order_id="buy", symbol="GLD", side="BUY",
-                   quantity=5.0, limit_price=100.0),
+        PaperOrder(
+            order_id="sale", symbol="SPY", side="SELL", quantity=5.0, limit_price=100.0
+        ),
+        PaperOrder(
+            order_id="buy", symbol="GLD", side="BUY", quantity=5.0, limit_price=100.0
+        ),
     ]
 
 
 def _policy(orders, *, delay=0, cutoff=3000):
     return PaperLedgerPolicy(
-        decision_asof=_t(0), replay_asof=_t(cutoff),
+        decision_asof=_t(0),
+        replay_asof=_t(cutoff),
         order_plan_sha256=order_plan_sha256(orders),
-        minimum_cash_usd=100.0, max_modeled_fee_bps=100.0,
+        minimum_cash_usd=100.0,
+        max_modeled_fee_bps=100.0,
         max_quote_age_seconds=900,
         sell_proceeds_reuse_delay_seconds=delay,
     )
 
 
-def _event(oid, kind, seq, minute, *, q=0.0, px=0.0, fee=0.0,
-           known=None, quote=None):
+def _event(oid, kind, seq, minute, *, q=0.0, px=0.0, fee=0.0, known=None, quote=None):
     return PaperTransition(
-        event_id=f"{oid}-{seq}", order_id=oid, sequence=seq, kind=kind,
-        occurred_at=_t(minute), known_at=_t(minute if known is None else known),
-        fill_quantity=q, fill_price=px, fee_usd=fee,
+        event_id=f"{oid}-{seq}",
+        order_id=oid,
+        sequence=seq,
+        kind=kind,
+        occurred_at=_t(minute),
+        known_at=_t(minute if known is None else known),
+        fill_quantity=q,
+        fill_price=px,
+        fee_usd=fee,
         quote_at=_t(quote) if quote is not None else None,
     )
 
@@ -57,16 +72,17 @@ def _sale():
     return [
         _event("sale", "SUBMIT", 1, 1),
         _event("sale", "ACK", 2, 2),
-        _event("sale", "FILL", 3, 3, q=5.0, px=100.0,
-               fee=5.0, quote=2),
+        _event("sale", "FILL", 3, 3, q=5.0, px=100.0, fee=5.0, quote=2),
     ]
 
 
 def _run(events, *, delay=0, cutoff=3000, orders=None):
     orders = _orders() if orders is None else orders
     return replay_paper_events(
-        orders=orders, transitions=events,
-        initial_cash_usd=200.0, initial_shares={"SPY": 5.0},
+        orders=orders,
+        transitions=events,
+        initial_cash_usd=200.0,
+        initial_shares={"SPY": 5.0},
         policy=_policy(orders, delay=delay, cutoff=cutoff),
     )
 
@@ -101,10 +117,8 @@ def test_modeled_next_day_cash_can_fund_buy_but_not_before():
 
 def test_multiple_partials_settle_independently_and_cutoff_matures_them():
     events = _sale()[:2] + [
-        _event("sale", "PARTIAL_FILL", 3, 3, q=2.0, px=100.0,
-               fee=2.0, quote=2),
-        _event("sale", "FILL", 4, 10, q=3.0, px=100.0,
-               fee=3.0, quote=9),
+        _event("sale", "PARTIAL_FILL", 3, 3, q=2.0, px=100.0, fee=2.0, quote=2),
+        _event("sale", "FILL", 4, 10, q=3.0, px=100.0, fee=3.0, quote=9),
     ]
     report = _run(events, delay=600, cutoff=14)
     assert report["cash_total_usd"] == pytest.approx(695.0)
@@ -125,8 +139,12 @@ def test_duplicate_sale_event_does_not_double_settle_credit():
     repeated = _run(duplicated, delay=86400, cutoff=5)
     assert repeated["input_event_count"] == 4
     assert repeated["event_count_applied"] == 3
-    for key in ("cash_total_usd", "cash_unsettled_modeled_usd",
-                "cash_settled_modeled_usd", "modeled_sale_settlement_pending_count"):
+    for key in (
+        "cash_total_usd",
+        "cash_unsettled_modeled_usd",
+        "cash_settled_modeled_usd",
+        "modeled_sale_settlement_pending_count",
+    ):
         assert repeated[key] == first[key]
     assert repeated["new_risk_authorized"] is False
 

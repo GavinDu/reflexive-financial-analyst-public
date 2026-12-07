@@ -1,16 +1,17 @@
 """Data ingestion: yfinance, FRED, synthetic bars, 24/7 gold."""
+
 from __future__ import annotations
+
+import os
 
 import numpy as np
 import pandas as pd
-
-import os
-import warnings
 
 
 def _yf_download(tickers, period, interval, timeout=90):
     """yfinance download with a hard timeout (it can hang on bad networks)."""
     import threading
+
     import yfinance as yf
 
     box, err = {}, {}
@@ -18,9 +19,21 @@ def _yf_download(tickers, period, interval, timeout=90):
     def run():
         try:
             box["data"] = yf.download(
-                tickers, period=period, interval=interval,
-                auto_adjust=True, progress=False, threads=True)
-        except Exception as e:  # noqa: BLE001 - report, don't crash
+                tickers,
+                period=period,
+                interval=interval,
+                auto_adjust=True,
+                progress=False,
+                threads=True,
+            )
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            RuntimeError,
+        ) as e:  # report, don't crash
             err["exc"] = e
 
     t = threading.Thread(target=run, daemon=True)
@@ -29,7 +42,8 @@ def _yf_download(tickers, period, interval, timeout=90):
     if t.is_alive():
         raise TimeoutError(
             f"yfinance download timed out after {timeout}s "
-            "(network blocked?). Use make_synthetic_bars() for offline testing.")
+            "(network blocked?). Use make_synthetic_bars() for offline testing."
+        )
     if "exc" in err:
         raise RuntimeError(f"yfinance download failed: {err['exc']}")
     return box["data"]
@@ -42,14 +56,28 @@ def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
     data = _yf_download(list(tickers), period, interval, timeout)
     if isinstance(data.columns, pd.MultiIndex):
         close = data["Close"].copy()
-        volume = data["Volume"].copy() if "Volume" in data.columns.get_level_values(0) else None
-        ohlc = {k: data[k] for k in ("Open", "High", "Low", "Close")
-                if k in data.columns.get_level_values(0)}
+        volume = (
+            data["Volume"].copy()
+            if "Volume" in data.columns.get_level_values(0)
+            else None
+        )
+        ohlc = {
+            k: data[k]
+            for k in ("Open", "High", "Low", "Close")
+            if k in data.columns.get_level_values(0)
+        }
     else:  # single ticker -> flat columns
         close = data[["Close"]].rename(columns={"Close": tickers[0]})
-        volume = data[["Volume"]].rename(columns={"Volume": tickers[0]}) if "Volume" in data else None
-        ohlc = {k: data[[k]].rename(columns={k: tickers[0]})
-                for k in ("Open", "High", "Low", "Close") if k in data}
+        volume = (
+            data[["Volume"]].rename(columns={"Volume": tickers[0]})
+            if "Volume" in data
+            else None
+        )
+        ohlc = {
+            k: data[[k]].rename(columns={k: tickers[0]})
+            for k in ("Open", "High", "Low", "Close")
+            if k in data
+        }
     close = close.dropna(how="all")
     return {"close": close, "volume": volume, "ohlc": ohlc}
 
@@ -69,12 +97,19 @@ def fetch_prices_sequential(tickers, period="2y", interval="1d", timeout=60):
         try:
             d = _yf_download([t], period, interval, timeout)
             if isinstance(d.columns, pd.MultiIndex):
-                c = d["Close"].iloc[:, 0] if "Close" in d.columns.get_level_values(0) else None
-                v = (d["Volume"].iloc[:, 0]
-                     if "Volume" in d.columns.get_level_values(0) else None)
+                c = (
+                    d["Close"].iloc[:, 0]
+                    if "Close" in d.columns.get_level_values(0)
+                    else None
+                )
+                v = (
+                    d["Volume"].iloc[:, 0]
+                    if "Volume" in d.columns.get_level_values(0)
+                    else None
+                )
             else:
-                c = d["Close"] if "Close" in d else None
-                v = d["Volume"] if "Volume" in d else None
+                c = d.get("Close")
+                v = d.get("Volume")
             if c is None or c.dropna().empty:
                 raise ValueError("empty series")
             c.name, closes[t] = t, c
@@ -99,27 +134,31 @@ def _fred_series_vault(series_id, credential="custom.fred"):
     sys.path (review finding: sandbox-specific code in the core path).
     """
     import importlib.util
+
     spec = importlib.util.spec_from_file_location(
         "dynamic_credentials",
-        "/opt/muse/skills/custom-connector-setup/bin/dynamic_credentials.py")
+        "/opt/muse/skills/custom-connector-setup/bin/dynamic_credentials.py",
+    )
     dc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dc)
     url_with_surrogate_query_param = dc.url_with_surrogate_query_param
     read_json_response = dc.read_json_response
     import urllib.request
 
-    base = ("https://api.stlouisfed.org/fred/series/observations"
-            f"?series_id={series_id}&file_type=json")
+    base = (
+        "https://api.stlouisfed.org/fred/series/observations"
+        f"?series_id={series_id}&file_type=json"
+    )
     url = url_with_surrogate_query_param(
-        base, credential, allowed_hosts=["api.stlouisfed.org"])
+        base, credential, allowed_hosts=["api.stlouisfed.org"]
+    )
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             raise RuntimeError("redirect refused, verify the endpoint")
 
     req = urllib.request.Request(url)
-    with urllib.request.build_opener(NoRedirect()).open(req,
-                                                        timeout=30) as resp:
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as resp:
         data = read_json_response(resp)
     idx, vals = [], []
     for o in data.get("observations", []):
@@ -140,6 +179,7 @@ def fetch_fred(series_ids=None, api_key=None):
     available so the rest of the pipeline can run price-only.
     """
     from reflexive.core.config import FRED_SERIES
+
     series_ids = series_ids or list(FRED_SERIES)
     out = {}
     use_vault = api_key is None and not os.environ.get("FRED_API_KEY")
@@ -147,20 +187,23 @@ def fetch_fred(series_ids=None, api_key=None):
         for sid in series_ids:
             try:
                 out[sid] = _fred_series_vault(sid)
-            except Exception as e:  # one bad series shouldn't kill the batch
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError) as e:
                 print(f"[fred] {sid}: {e}")
     else:
         key = api_key or os.environ.get("FRED_API_KEY")
         if not key:
-            print("[fred] no credential (vault or FRED_API_KEY) -> macro "
-                  "factors will run in price-only degraded mode.")
+            print(
+                "[fred] no credential (vault or FRED_API_KEY) -> macro "
+                "factors will run in price-only degraded mode."
+            )
             return pd.DataFrame()
         from fredapi import Fred
+
         fred = Fred(api_key=key)
         for sid in series_ids:
             try:
                 out[sid] = fred.get_series(sid)
-            except Exception as e:  # one bad series shouldn't kill the batch
+            except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError) as e:  # one bad series shouldn't kill the batch
                 print(f"[fred] {sid}: {e}")
     df = pd.DataFrame(out)
     df.index = pd.to_datetime(df.index)
@@ -192,15 +235,20 @@ def align_to_trading_calendar(frame, anchor="SPY"):
 # the day it was actually published. This table is the 80% fix; full
 # ALFRED vintage retrieval (revision history) remains future work.
 RELEASE_LAG_DAYS = {
-    "DGS10": 1, "DGS2": 1, "T10YIE": 1,        # H.15, next business day
-    "BAMLH0A0HYM2": 1, "BAMLC0A0CM": 1,        # ICE spreads, next day
-    "NFCI": 7, "ANFCI": 7,                      # Chicago Fed weekly (Wed)
-    "STLFSI": 7,                                # St. Louis Fed weekly
-    "WALCL": 6,                                 # H.4.1 (Thu after Wed)
-    "INDPRO": 16,                               # mid-month, prior month
-    "CPIAUCSL": 12,                             # ~10-14d after month end
-    "PAYEMS": 30, "UNRATE": 30,                 # Employment Situation
-    "M2SL": 25,                                 # ~3-4 weeks
+    "DGS10": 1,
+    "DGS2": 1,
+    "T10YIE": 1,  # H.15, next business day
+    "BAMLH0A0HYM2": 1,
+    "BAMLC0A0CM": 1,  # ICE spreads, next day
+    "NFCI": 7,
+    "ANFCI": 7,  # Chicago Fed weekly (Wed)
+    "STLFSI": 7,  # St. Louis Fed weekly
+    "WALCL": 6,  # H.4.1 (Thu after Wed)
+    "INDPRO": 16,  # mid-month, prior month
+    "CPIAUCSL": 12,  # ~10-14d after month end
+    "PAYEMS": 30,
+    "UNRATE": 30,  # Employment Situation
+    "M2SL": 25,  # ~3-4 weeks
 }
 
 
@@ -229,17 +277,17 @@ def align_macro_to_daily(fred_df, price_index, point_in_time=True):
     return df.reindex(price_index, method="ffill")
 
 
-
 # ---------------------------------------------------------------------------
 # 24/7 gold ("暗盘黄金") feed
 # ---------------------------------------------------------------------------
 
+
 def fetch_offhours(tickers=None, period="3mo", interval="1d", timeout=90):
     """Fetch 24/7 instruments (PAXG-USD etc.). Thin wrapper over fetch_prices."""
     from reflexive.core.config import OFFHOURS
+
     tickers = tickers or list(OFFHOURS)
-    return fetch_prices(tickers, period=period, interval=interval,
-                        timeout=timeout)
+    return fetch_prices(tickers, period=period, interval=interval, timeout=timeout)
 
 
 def weekend_drift(paxg):
@@ -250,7 +298,7 @@ def weekend_drift(paxg):
     This is the "暗盘" read: what the market did while COMEX/SGE slept.
     """
     p = paxg.asfreq("D").ffill()
-    fri = p[p.index.dayofweek == 4]
+    fri = p[p.index.day_of_week == 4]
     out = {}
     for dt, px_fri in fri.items():
         sun, mon = dt + pd.Timedelta(days=2), dt + pd.Timedelta(days=3)
@@ -269,8 +317,10 @@ def weekend_fear_gauge(paxg, window=52, min_periods=12):
     by equity-session flows.
     """
     from reflexive.utils import zscore
-    return zscore(weekend_drift(paxg), window=window,
-                  min_periods=min_periods).rename("weekend_fear_z")
+
+    return zscore(weekend_drift(paxg), window=window, min_periods=min_periods).rename(
+        "weekend_fear_z"
+    )
 
 
 def make_synthetic_paxg(gld_like, seed=7, weekend_vol=0.0012):

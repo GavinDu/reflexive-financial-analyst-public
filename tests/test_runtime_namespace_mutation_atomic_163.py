@@ -1,8 +1,8 @@
 """#163: mutation without open() must still fail the research effect review."""
+
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from rfa.runtime_effect_audit import deny_research_effects
 

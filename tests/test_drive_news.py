@@ -1,5 +1,4 @@
 import json
-import os
 import stat
 from pathlib import Path
 
@@ -10,33 +9,37 @@ from data_loader.drive_news import DriveNewsConfig, DriveNewsSource
 def _fake_gws(tmp_path: Path) -> Path:
     payloads = {
         "json-1": {
-            "events": [{
-                "id": 1,
-                "publication_time": "2026-10-23T06:00:00Z",
-                "source": "Reuters",
-                "headline": "Oil supply shock",
-                "summary": "Supply risk rises.",
-                "tickers": ["SPY"],
-                "event_type": "energy",
-                "sentiment": -0.4,
-                "severity": 0.8,
-                "reliability": 0.9,
-                "dedup_key": "reuters|2026-10-23|oil-supply-shock",
-            }]
+            "events": [
+                {
+                    "id": 1,
+                    "publication_time": "2026-10-23T06:00:00Z",
+                    "source": "Reuters",
+                    "headline": "Oil supply shock",
+                    "summary": "Supply risk rises.",
+                    "tickers": ["SPY"],
+                    "event_type": "energy",
+                    "sentiment": -0.4,
+                    "severity": 0.8,
+                    "reliability": 0.9,
+                    "dedup_key": "reuters|2026-10-23|oil-supply-shock",
+                }
+            ]
         },
         "doc-1": {
-            "events": [{
-                "id": 1,  # producer IDs restart; plugin must not collide on this
-                "published_at": "2026-10-24T06:00:00+00:00",
-                "source": "Bloomberg",
-                "headline": "Rates stabilize",
-                "entities": ["TLT"],
-                "event_type": "macro",
-                "sentiment": 0.2,
-                "severity": 0.5,
-                "reliability": 0.8,
-                "dedup_key": "bloomberg|2026-10-24|rates-stabilize",
-            }]
+            "events": [
+                {
+                    "id": 1,  # producer IDs restart; plugin must not collide on this
+                    "published_at": "2026-10-24T06:00:00+00:00",
+                    "source": "Bloomberg",
+                    "headline": "Rates stabilize",
+                    "entities": ["TLT"],
+                    "event_type": "macro",
+                    "sentiment": 0.2,
+                    "severity": 0.5,
+                    "reliability": 0.8,
+                    "dedup_key": "bloomberg|2026-10-24|rates-stabilize",
+                }
+            ]
         },
         "empty-doc": {},
     }
@@ -75,14 +78,22 @@ else:
 def test_drive_source_syncs_and_deduplicates(tmp_path):
     gws, _ = _fake_gws(tmp_path)
     db_path = tmp_path / "news.sqlite3"
-    source = DriveNewsSource(DriveNewsConfig(
-        folder_id="folder-123", db_path=db_path, gws_bin=f"{gws} {tmp_path / 'payloads.json'}"
-    ))
+    source = DriveNewsSource(
+        DriveNewsConfig(
+            folder_id="folder-123",
+            db_path=db_path,
+            gws_bin=f"{gws} {tmp_path / 'payloads.json'}",
+        )
+    )
     # gws_bin is normally one executable; use a small wrapper for the fixture argument.
     wrapper = tmp_path / "gws-wrapper"
-    wrapper.write_text(f"#!/bin/sh\nexec '{gws}' '{tmp_path / 'payloads.json'}' \"$@\"\n")
+    wrapper.write_text(
+        f"#!/bin/sh\nexec '{gws}' '{tmp_path / 'payloads.json'}' \"$@\"\n"
+    )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
-    source = DriveNewsSource(DriveNewsConfig(folder_id="folder-123", db_path=db_path, gws_bin=str(wrapper)))
+    source = DriveNewsSource(
+        DriveNewsConfig(folder_id="folder-123", db_path=db_path, gws_bin=str(wrapper))
+    )
 
     report = source.sync()
 
@@ -96,7 +107,10 @@ def test_drive_source_syncs_and_deduplicates(tmp_path):
     db = NewsDB(db_path)
     try:
         assert db.count() == 2
-        assert {e.headline for e in db.query(limit=10)} == {"Oil supply shock", "Rates stabilize"}
+        assert {e.headline for e in db.query(limit=10)} == {
+            "Oil supply shock",
+            "Rates stabilize",
+        }
     finally:
         db.close()
 
@@ -104,10 +118,14 @@ def test_drive_source_syncs_and_deduplicates(tmp_path):
 def test_drive_source_dry_run_does_not_write(tmp_path):
     gws, _ = _fake_gws(tmp_path)
     wrapper = tmp_path / "gws-wrapper"
-    wrapper.write_text(f"#!/bin/sh\nexec '{gws}' '{tmp_path / 'payloads.json'}' \"$@\"\n")
+    wrapper.write_text(
+        f"#!/bin/sh\nexec '{gws}' '{tmp_path / 'payloads.json'}' \"$@\"\n"
+    )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
     db_path = tmp_path / "news.sqlite3"
-    source = DriveNewsSource(DriveNewsConfig(folder_id="folder-123", db_path=db_path, gws_bin=str(wrapper)))
+    source = DriveNewsSource(
+        DriveNewsConfig(folder_id="folder-123", db_path=db_path, gws_bin=str(wrapper))
+    )
 
     report = source.sync(dry_run=True)
 

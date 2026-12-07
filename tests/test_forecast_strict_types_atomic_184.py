@@ -1,4 +1,5 @@
 """#184: no Pydantic coercion of forecast/label evidence used for calibration."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -6,7 +7,9 @@ from datetime import UTC, datetime
 import pytest
 
 from reflexive.research.forecast_ledger import (
-    ForecastEvidence, ForecastEvidenceLedger, OutcomeEvidence,
+    ForecastEvidence,
+    ForecastEvidenceLedger,
+    OutcomeEvidence,
 )
 
 
@@ -37,25 +40,54 @@ def _outcome(**overrides):
     } | overrides
 
 
-@pytest.mark.parametrize("bad", [
-    True, False, "21", 21.0, 0.0, None,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        True,
+        False,
+        "21",
+        21.0,
+        0.0,
+        None,
+    ],
+)
 def test_horizon_source_must_be_exact_integer_not_coerced(bad):
     with pytest.raises(ValueError, match="strictly typed integer"):
         ForecastEvidence(**_forecast(horizon_sessions=bad))
 
 
-@pytest.mark.parametrize("bad", [
-    True, False, "0.8", None, [], {}, float("nan"), float("inf"),
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        True,
+        False,
+        "0.8",
+        None,
+        [],
+        {},
+        float("nan"),
+        float("inf"),
+    ],
+)
 def test_score_requires_observed_finite_numeric_source_not_text_or_boolean(bad):
     with pytest.raises(ValueError, match="strictly typed numeric|finite"):
         ForecastEvidence(**_forecast(score=bad))
 
 
-@pytest.mark.parametrize("bad", [
-    True, False, 0.0, 1.0, "0", "1", 2, -1, None,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        True,
+        False,
+        0.0,
+        1.0,
+        "0",
+        "1",
+        2,
+        -1,
+        None,
+    ],
+)
 def test_binary_outcome_does_not_coerce_bool_float_or_text(bad):
     with pytest.raises(ValueError, match="exactly integer zero or one"):
         OutcomeEvidence(**_outcome(outcome=bad))
@@ -67,8 +99,11 @@ def test_ledger_revalidates_copy_update_horizon_score_and_binary_label(tmp_path)
     try:
         clean = ForecastEvidence(**_forecast())
         for field, value in (
-            ("horizon_sessions", True), ("horizon_sessions", "21"),
-            ("score", True), ("score", "0.8"), ("score", float("nan")),
+            ("horizon_sessions", True),
+            ("horizon_sessions", "21"),
+            ("score", True),
+            ("score", "0.8"),
+            ("score", float("nan")),
         ):
             with pytest.raises(ValueError):
                 ledger.append_forecast(clean.model_copy(update={field: value}))

@@ -9,39 +9,80 @@ hidden market factors invisible directly, transferred to new market states
 via synthetic events -- measured by KL divergence between conditional
 and unconditional return distributions?
 """
-from .universe import LATENT_UNIVERSE, ECONOMIC_FACTORS, FOCUS_ASSETS
-from .factors import (extract_latent_factors, estimate_betas, beta_at,
-                      factor_neutral_returns, economic_factor_returns)
-from .events import (EventRecord, detect_price_shocks, make_events,
-                     build_event_matrix, events_from_newsdb)
-from .groups import (response_signatures, group_by_signature,
-                     group_coherence)
-from .conflicts import (EVENT_FACTOR_PRESSURE, current_pressures,
-                        detect_conflicts, asset_factor_betas)
-from .synthetic import (state_distances, synthetic_event, similar_events,
-                        contradictory_events)
-from .distributions import (kl_divergence, conditional_distributions,
-                            scenario_mixture, event_response_kl)
-from .walkforward import walk_forward_event_score, summarize_walk_forward
-from .hidden import unexplained_events, propose_candidate_factors
-from .mvp import run_mvp, print_mvp
+
+from .conflicts import (
+    EVENT_FACTOR_PRESSURE,
+    asset_factor_betas,
+    current_pressures,
+    detect_conflicts,
+)
+from .distributions import (
+    conditional_distributions,
+    event_response_kl,
+    kl_divergence,
+    scenario_mixture,
+)
 from .effectiveness import run_effectiveness
+from .events import (
+    EventRecord,
+    build_event_matrix,
+    detect_price_shocks,
+    events_from_newsdb,
+    make_events,
+)
+from .factors import (
+    beta_at,
+    economic_factor_returns,
+    estimate_betas,
+    extract_latent_factors,
+    factor_neutral_returns,
+)
+from .groups import group_by_signature, group_coherence, response_signatures
+from .hidden import propose_candidate_factors, unexplained_events
+from .mvp import print_mvp, run_mvp
+from .synthetic import (
+    contradictory_events,
+    similar_events,
+    state_distances,
+    synthetic_event,
+)
+from .universe import ECONOMIC_FACTORS, FOCUS_ASSETS, LATENT_UNIVERSE
+from .walkforward import summarize_walk_forward, walk_forward_event_score
 
 __all__ = [
-    "LATENT_UNIVERSE", "ECONOMIC_FACTORS", "FOCUS_ASSETS",
-    "extract_latent_factors", "estimate_betas", "beta_at",
-    "factor_neutral_returns", "economic_factor_returns",
-    "EventRecord", "detect_price_shocks", "make_events",
-    "build_event_matrix", "events_from_newsdb",
-    "response_signatures", "group_by_signature", "group_coherence",
-    "EVENT_FACTOR_PRESSURE", "current_pressures", "detect_conflicts",
+    "ECONOMIC_FACTORS",
+    "EVENT_FACTOR_PRESSURE",
+    "FOCUS_ASSETS",
+    "LATENT_UNIVERSE",
+    "EventRecord",
     "asset_factor_betas",
-    "state_distances", "synthetic_event", "similar_events",
+    "beta_at",
+    "build_event_matrix",
+    "conditional_distributions",
     "contradictory_events",
-    "kl_divergence", "conditional_distributions", "scenario_mixture",
+    "current_pressures",
+    "detect_conflicts",
+    "detect_price_shocks",
+    "economic_factor_returns",
+    "estimate_betas",
     "event_response_kl",
-    "walk_forward_event_score", "summarize_walk_forward",
-    "unexplained_events", "propose_candidate_factors",
-    "run_mvp", "print_mvp",
+    "events_from_newsdb",
+    "extract_latent_factors",
+    "factor_neutral_returns",
+    "group_by_signature",
+    "group_coherence",
+    "kl_divergence",
+    "make_events",
+    "print_mvp",
+    "propose_candidate_factors",
+    "response_signatures",
     "run_effectiveness",
+    "run_mvp",
+    "scenario_mixture",
+    "similar_events",
+    "state_distances",
+    "summarize_walk_forward",
+    "synthetic_event",
+    "unexplained_events",
+    "walk_forward_event_score",
 ]

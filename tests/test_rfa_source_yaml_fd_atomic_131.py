@@ -1,11 +1,12 @@
 """#131: shared source YAML is a pinned, bounded regular FD, never a pipe/link."""
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -19,21 +20,36 @@ DOCUMENT = json.dumps({"schema": "rfa/1", "asof": "2026-11-14T15:00:00Z"})
 def _cli(name: str, option: str, path: Path):
     return subprocess.run(
         [sys.executable, str(ROOT / "scripts" / name), option, str(path)],
-        input=DOCUMENT, capture_output=True, text=True, cwd=ROOT, timeout=12,
+        input=DOCUMENT,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=12,
     )
 
 
-@pytest.mark.parametrize("name,option,source,context", [
-    ("rfa-regime", "--file",
-     "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n",
-     "RFA sidecar"),
-    ("rfa-scenarios", "--returns",
-     "assets: [SPY, CASH]\nreturns: [[0.01, 0.0]]\n",
-     "RFA sidecar"),
-    ("rfa-book", "--portfolio", "securities: []\n", "book"),
-])
+@pytest.mark.parametrize(
+    "name,option,source,context",
+    [
+        (
+            "rfa-regime",
+            "--file",
+            "trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n",
+            "RFA sidecar",
+        ),
+        (
+            "rfa-scenarios",
+            "--returns",
+            "assets: [SPY, CASH]\nreturns: [[0.01, 0.0]]\n",
+            "RFA sidecar",
+        ),
+        ("rfa-book", "--portfolio", "securities: []\n", "book"),
+    ],
+)
 def test_regular_unlinked_sources_reach_model_only_cli(
-        tmp_path, name, option, source, context):
+    tmp_path, name, option, source, context
+):
     path = tmp_path / "source.yaml"
     path.write_text(source, encoding="utf-8")
     assert load_source_yaml(path, context=context) is not None
@@ -44,14 +60,18 @@ def test_regular_unlinked_sources_reach_model_only_cli(
     assert output.get("promotion_authorized") is not True
 
 
-@pytest.mark.parametrize("name,option,context", [
-    ("rfa-regime", "--file", "RFA sidecar"),
-    ("rfa-scenarios", "--returns", "RFA sidecar"),
-    ("rfa-book", "--portfolio", "book"),
-])
+@pytest.mark.parametrize(
+    "name,option,context",
+    [
+        ("rfa-regime", "--file", "RFA sidecar"),
+        ("rfa-scenarios", "--returns", "RFA sidecar"),
+        ("rfa-book", "--portfolio", "book"),
+    ],
+)
 @pytest.mark.parametrize("kind", ["symlink", "hardlink"])
 def test_linked_source_paths_denied_before_cli_model(
-        tmp_path, name, option, context, kind):
+    tmp_path, name, option, context, kind
+):
     real = tmp_path / "real.yaml"
     real.write_text("securities: []\ntrend: 0.7\n", encoding="utf-8")
     path = tmp_path / "source.yaml"
@@ -67,13 +87,15 @@ def test_linked_source_paths_denied_before_cli_model(
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="POSIX FIFO required")
-@pytest.mark.parametrize("name,option,context", [
-    ("rfa-regime", "--file", "RFA sidecar"),
-    ("rfa-scenarios", "--returns", "RFA sidecar"),
-    ("rfa-book", "--portfolio", "book"),
-])
-def test_fifo_source_fails_without_waiting_for_writer(
-        tmp_path, name, option, context):
+@pytest.mark.parametrize(
+    "name,option,context",
+    [
+        ("rfa-regime", "--file", "RFA sidecar"),
+        ("rfa-scenarios", "--returns", "RFA sidecar"),
+        ("rfa-book", "--portfolio", "book"),
+    ],
+)
+def test_fifo_source_fails_without_waiting_for_writer(tmp_path, name, option, context):
     path = tmp_path / "stream.yaml"
     os.mkfifo(path)
     with pytest.raises(ValueError, match="non-regular"):
@@ -102,8 +124,7 @@ def test_sparse_oversize_rejected_before_read(tmp_path, monkeypatch):
     assert original_read is not None
 
 
-def test_modified_open_inode_denied_even_if_new_yaml_would_parse(
-        tmp_path, monkeypatch):
+def test_modified_open_inode_denied_even_if_new_yaml_would_parse(tmp_path, monkeypatch):
     path = tmp_path / "regime.yaml"
     path.write_text("trend: 0.7\nvolatility: 0.2\ncredit_stress: 0.1\n")
     original = source_files.os.fstat

@@ -8,6 +8,7 @@ To wire a real model, implement Proposer.propose() against your
 OpenAI-compatible endpoint, require structured output matching ProposedLink,
 and keep this module's validation call in the loop.
 """
+
 from __future__ import annotations
 
 from typing import Protocol
@@ -21,8 +22,7 @@ from .store import Store
 class Proposer(Protocol):
     name: str
 
-    def propose(self, case_id: str, store: Store) -> list[ProposedLink]:
-        ...
+    def propose(self, case_id: str, store: Store) -> list[ProposedLink]: ...
 
 
 def parse_proposal(raw: dict) -> ProposedLink:
@@ -42,18 +42,33 @@ class DeterministicProposer:
 
     @staticmethod
     def _keywords(text: str) -> set[str]:
-        stop = {"the", "a", "an", "of", "to", "in", "and", "for", "on",
-                "with", "no", "is", "are", "was", "were", "by", "at"}
-        return {w.strip(".,:;()").lower() for w in text.split()
-                if len(w) > 2} - stop
+        stop = {
+            "the",
+            "a",
+            "an",
+            "of",
+            "to",
+            "in",
+            "and",
+            "for",
+            "on",
+            "with",
+            "no",
+            "is",
+            "are",
+            "was",
+            "were",
+            "by",
+            "at",
+        }
+        return {w.strip(".,:;()").lower() for w in text.split() if len(w) > 2} - stop
 
     def propose(self, case_id: str, store: Store) -> list[ProposedLink]:
         nodes = store.list_nodes(case_id)
         obs = [n for n in nodes if n.type == NodeType.OBSERVATION]
         hyps = [n for n in nodes if n.type == NodeType.HYPOTHESIS]
         rels = store.list_relationships(case_id)
-        linked_obs = {r.source_id for r in rels
-                      if r.rel_type == RelType.SUPPORTS}
+        linked_obs = {r.source_id for r in rels if r.rel_type == RelType.SUPPORTS}
         ev_ids = sorted(store.evidence_ids(case_id))
         out: list[ProposedLink] = []
         for o in obs:
@@ -66,13 +81,17 @@ class DeterministicProposer:
                 if n > best_n:
                     best, best_n = h, n
             if best is not None and best_n > 0:
-                out.append(parse_proposal({
-                    "source_id": o.id,
-                    "target_id": best.id,
-                    "rel_type": RelType.SUPPORTS.value,
-                    "confidence": round(0.3 + 0.1 * min(best_n, 4), 2),
-                    "rationale": f"keyword overlap ({best_n} terms) "
-                                 f"between observation and hypothesis",
-                    "evidence_ids": ev_ids[:1],
-                }))
+                out.append(
+                    parse_proposal(
+                        {
+                            "source_id": o.id,
+                            "target_id": best.id,
+                            "rel_type": RelType.SUPPORTS.value,
+                            "confidence": round(0.3 + 0.1 * min(best_n, 4), 2),
+                            "rationale": f"keyword overlap ({best_n} terms) "
+                            f"between observation and hypothesis",
+                            "evidence_ids": ev_ids[:1],
+                        }
+                    )
+                )
         return out

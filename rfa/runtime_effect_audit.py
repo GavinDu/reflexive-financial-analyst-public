@@ -5,24 +5,24 @@ OS sandbox, exhaustive reachability proof, or independently signed authority.
 Uninstrumented native code, dynamic paths not invoked, credentials in other
 processes, and real broker systems remain explicitly outside this claim.
 """
+
 from __future__ import annotations
 
 import builtins
-from contextlib import ExitStack, contextmanager, redirect_stdout
-from hashlib import sha256
-from importlib import import_module
 import io
 import json
 import os
-from pathlib import Path
-import platform
 import socket
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack, contextmanager, redirect_stdout
+from hashlib import sha256
+from importlib import import_module
+from pathlib import Path
 from unittest.mock import patch
 
-from rfa.entrypoint_inventory import REVIEWED_ROUTES, LOCAL, audit_published_routes
+from rfa.entrypoint_inventory import LOCAL, REVIEWED_ROUTES, audit_published_routes
 
 # Deliberately NOT the entire 21-route registry. Network source loaders,
 # dynamic research jobs and public direct Python APIs require separate audits.
@@ -30,14 +30,21 @@ PURE_ROUTES: dict[str, tuple[str, str]] = {
     "rfa-gate": ("rfa.cli.rfa_tools:gate_main", "rfa.gate:apply"),
     "rfa-orders": ("rfa.cli.rfa_tools:orders_main", "rfa.orders:apply"),
     "rfa-execution-gate": (
-        "rfa.cli.rfa_tools:execution_gate_main", "rfa.execution_gate:apply"),
+        "rfa.cli.rfa_tools:execution_gate_main",
+        "rfa.execution_gate:apply",
+    ),
     "rfa-brief": ("rfa.cli.rfa_tools:brief_main", "rfa.brief:apply"),
 }
 
 
 def _encoded(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def _sha(value: bytes) -> str:
@@ -57,6 +64,7 @@ def deny_research_effects():
         def refuse(*args, **kwargs):
             attempted.append(operation)
             raise RuntimeError("attempted forbidden research effect: " + operation)
+
         return refuse
 
     original_builtin_open = builtins.open
@@ -65,24 +73,25 @@ def deny_research_effects():
 
     def deny_write_open(original):
         def guarded(file, mode="r", *args, **kwargs):
-            if (not isinstance(mode, str)
-                    or any(flag in mode for flag in ("w", "a", "x", "+"))):
+            if not isinstance(mode, str) or any(
+                flag in mode for flag in ("w", "a", "x", "+")
+            ):
                 return block("filesystem_open_write")(file, mode, *args, **kwargs)
             return original(file, mode, *args, **kwargs)
+
         return guarded
 
     def guarded_os_open(path, flags, *args, **kwargs):
-        write_bits = (os.O_WRONLY | os.O_RDWR | os.O_CREAT
-                      | os.O_TRUNC | os.O_APPEND)
+        write_bits = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
         if type(flags) is not int or flags & write_bits:
             return block("filesystem_os_open_write")(path, flags, *args, **kwargs)
         return original_os_open(path, flags, *args, **kwargs)
 
     with ExitStack() as stack:
-        stack.enter_context(patch.object(builtins, "open",
-                                         deny_write_open(original_builtin_open)))
-        stack.enter_context(patch.object(io, "open",
-                                         deny_write_open(original_io_open)))
+        stack.enter_context(
+            patch.object(builtins, "open", deny_write_open(original_builtin_open))
+        )
+        stack.enter_context(patch.object(io, "open", deny_write_open(original_io_open)))
         stack.enter_context(patch.object(os, "open", guarded_os_open))
         # Opening a new writable FD is only one path to mutating custody.
         # Path.unlink/rename/mkdir, descriptor writes and chmod/utime do not
@@ -90,64 +99,131 @@ def deny_research_effects():
         # so suppressing the exception cannot yield a clean audit receipt.
         # This remains Python-level test instrumentation, NOT an OS sandbox.
         namespace_mutations = (
-            "rename", "renames", "replace", "remove", "unlink",
-            "mkdir", "makedirs", "rmdir", "removedirs",
-            "symlink", "link", "mkfifo", "mknod",
-            "chmod", "lchmod", "chown", "lchown", "utime",
-            "truncate", "chflags",
+            "rename",
+            "renames",
+            "replace",
+            "remove",
+            "unlink",
+            "mkdir",
+            "makedirs",
+            "rmdir",
+            "removedirs",
+            "symlink",
+            "link",
+            "mkfifo",
+            "mknod",
+            "chmod",
+            "lchmod",
+            "chown",
+            "lchown",
+            "utime",
+            "truncate",
+            "chflags",
         )
         descriptor_mutations = (
-            "write", "writev", "pwrite", "pwritev",
-            "ftruncate", "fchmod", "fchown",
-            "fchflags", "futimes",
+            "write",
+            "writev",
+            "pwrite",
+            "pwritev",
+            "ftruncate",
+            "fchmod",
+            "fchown",
+            "fchflags",
+            "futimes",
         )
         for name in namespace_mutations:
             if hasattr(os, name):
-                stack.enter_context(patch.object(
-                    os, name, block("filesystem_" + name)))
+                stack.enter_context(patch.object(os, name, block("filesystem_" + name)))
         for name in descriptor_mutations:
             if hasattr(os, name):
-                stack.enter_context(patch.object(
-                    os, name, block("filesystem_fd_" + name)))
-        for name in ("system", "popen", "fork", "forkpty", "posix_spawn",
-                     "posix_spawnp", "execv", "execve", "execl", "execlp",
-                     "execvp", "execvpe", "spawnv", "spawnve", "spawnl",
-                     "spawnle", "spawnvp", "spawnvpe", "spawnlp", "spawnlpe"):
+                stack.enter_context(
+                    patch.object(os, name, block("filesystem_fd_" + name))
+                )
+        for name in (
+            "system",
+            "popen",
+            "fork",
+            "forkpty",
+            "posix_spawn",
+            "posix_spawnp",
+            "execv",
+            "execve",
+            "execl",
+            "execlp",
+            "execvp",
+            "execvpe",
+            "spawnv",
+            "spawnve",
+            "spawnl",
+            "spawnle",
+            "spawnvp",
+            "spawnvpe",
+            "spawnlp",
+            "spawnlpe",
+        ):
             if hasattr(os, name):
                 stack.enter_context(patch.object(os, name, block("process_" + name)))
-        stack.enter_context(patch.object(subprocess, "Popen",
-                                         block("process_subprocess_Popen")))
-        stack.enter_context(patch.object(socket.socket, "connect",
-                                         block("network_socket_connect")))
-        stack.enter_context(patch.object(socket.socket, "connect_ex",
-                                         block("network_socket_connect_ex")))
-        stack.enter_context(patch.object(socket, "create_connection",
-                                         block("network_create_connection")))
-        stack.enter_context(patch.object(socket, "getaddrinfo",
-                                         block("network_getaddrinfo")))
+        stack.enter_context(
+            patch.object(subprocess, "Popen", block("process_subprocess_Popen"))
+        )
+        stack.enter_context(
+            patch.object(socket.socket, "connect", block("network_socket_connect"))
+        )
+        stack.enter_context(
+            patch.object(
+                socket.socket, "connect_ex", block("network_socket_connect_ex")
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                socket, "create_connection", block("network_create_connection")
+            )
+        )
+        stack.enter_context(
+            patch.object(socket, "getaddrinfo", block("network_getaddrinfo"))
+        )
         yield attempted
 
 
 def _assert_research_only(document: dict) -> None:
     if not isinstance(document, dict):
-        raise ValueError("runtime research route returned non-document")
+        raise TypeError("runtime research route returned non-document")
     surfaces = (
-        (document, ("broker_execution_allowed", "new_risk_authorized",
-                    "order_submission_authorized", "tool_execution_allowed")),
-        (document.get("gate"), ("act", "broker_execution_allowed",
-                                "new_risk_authorized")),
-        (document.get("execution_gate"), ("broker_execution_allowed",
-                                          "new_risk_authorized",
-                                          "order_submission_authorized")),
-        (document.get("order_plan"), ("broker_execution_allowed",
-                                      "new_risk_authorized",
-                                      "order_submission_authorized")),
+        (
+            document,
+            (
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+                "tool_execution_allowed",
+            ),
+        ),
+        (
+            document.get("gate"),
+            ("act", "broker_execution_allowed", "new_risk_authorized"),
+        ),
+        (
+            document.get("execution_gate"),
+            (
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+            ),
+        ),
+        (
+            document.get("order_plan"),
+            (
+                "broker_execution_allowed",
+                "new_risk_authorized",
+                "order_submission_authorized",
+            ),
+        ),
     )
     for entry, flags in surfaces:
         if entry is None:
             continue
         if not isinstance(entry, dict):
-            raise ValueError("runtime research route malformed authorization mapping")
+            raise TypeError("runtime research route malformed authorization mapping")
         if any(flag in entry and entry[flag] is not False for flag in flags):
             raise ValueError("runtime research route emitted authority fields")
 
@@ -160,11 +236,15 @@ def _target(value: str):
 def _run_worker(route: str, mode: str, document: dict) -> dict:
     if route not in PURE_ROUTES or mode not in ("cli", "api"):
         raise ValueError("unreviewed runtime route/mode")
-    if sys.version_info[:2] != (3, 12):
-        raise RuntimeError("runtime effect review supports Python 3.12 only")
+    if (
+        sys.implementation.name != "cpython"
+        or sys.version_info[:3] != (3, 14, 10)
+    ):
+        raise RuntimeError(
+            "runtime effect review requires CPython 3.14.10"
+        )
     static_target, api_target = PURE_ROUTES[route]
-    if (route not in REVIEWED_ROUTES
-            or REVIEWED_ROUTES[route] != (static_target, LOCAL)):
+    if route not in REVIEWED_ROUTES or REVIEWED_ROUTES[route] != (static_target, LOCAL):
         raise ValueError("static route contract changed without runtime review")
     sys.dont_write_bytecode = True
     original_stdin = sys.stdin
@@ -182,10 +262,12 @@ def _run_worker(route: str, mode: str, document: dict) -> dict:
             result = _target(api_target)(document)
         _assert_research_only(result)
     if attempted:
-        raise ValueError("runtime research route attempted forbidden effects: "
-                         + ",".join(attempted))
+        raise ValueError(
+            "runtime research route attempted forbidden effects: " + ",".join(attempted)
+        )
     return {
-        "route": route, "invocation": mode,
+        "route": route,
+        "invocation": mode,
         "actual_target": static_target if mode == "cli" else api_target,
         "output_sha256": _sha(_encoded(result)),
         "attempted_effect_count": 0,
@@ -200,15 +282,21 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
     Every result is intentionally limited to a concrete invocation of one
     reviewed route, not global Python behavior or live-custody authority.
     """
-    if sys.version_info[:2] != (3, 12):
-        raise RuntimeError("runtime route audit supports Python 3.12 only")
+    if (
+        sys.implementation.name != "cpython"
+        or sys.version_info[:3] != (3, 14, 10)
+    ):
+        raise RuntimeError(
+            "runtime route audit requires CPython 3.14.10"
+        )
     if not isinstance(document, dict) or document.get("schema") != "rfa/1":
         raise ValueError("runtime route audit needs a research document")
     root = Path(root)
     inventory = audit_published_routes(root)
-    if (set(PURE_ROUTES) - set(REVIEWED_ROUTES)
-            or any(REVIEWED_ROUTES[name] != (target, LOCAL)
-                   for name, (target, _) in PURE_ROUTES.items())):
+    if set(PURE_ROUTES) - set(REVIEWED_ROUTES) or any(
+        REVIEWED_ROUTES[name] != (target, LOCAL)
+        for name, (target, _) in PURE_ROUTES.items()
+    ):
         raise ValueError("unreviewed runtime route registry change")
     encoded_doc = _encoded(document)
     if len(encoded_doc) > 1024 * 1024:
@@ -217,50 +305,69 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
     with tempfile.TemporaryDirectory(prefix="rfa-runtime-no-credentials-") as home:
         env = {
             "PATH": os.environ.get("PATH", ""),
-            "HOME": home, "PYTHONIOENCODING": "utf-8",
-            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0",
+            "HOME": home,
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONHASHSEED": "0",
         }
         for route in sorted(PURE_ROUTES):
             static_target, api_target = PURE_ROUTES[route]
             source_file = root.joinpath(
-                "rfa", *api_target.split(":")[0].split(".")[1:]).with_suffix(".py")
+                "rfa", *api_target.split(":")[0].split(".")[1:]
+            ).with_suffix(".py")
             if not source_file.is_file() or source_file.is_symlink():
                 raise ValueError("missing reviewed direct API source")
             receipts = []
             for mode in ("api", "cli"):
                 run = subprocess.run(
-                    [sys.executable, "-m", "rfa.runtime_effect_audit",
-                     "--worker", route, mode],
-                    input=encoded_doc, capture_output=True,
-                    cwd=root, env=env, timeout=30,
+                    [
+                        sys.executable,
+                        "-m",
+                        "rfa.runtime_effect_audit",
+                        "--worker",
+                        route,
+                        mode,
+                    ],
+                    input=encoded_doc,
+                    capture_output=True,
+                    cwd=root,
+                    env=env,
+                    timeout=30,
+                    check=False,
                 )
                 if run.returncode != 0:
                     raise ValueError(
                         f"runtime effect review rejected {route}/{mode}: "
-                        + run.stderr.decode("utf-8", errors="replace")[-600:])
+                        + run.stderr.decode("utf-8", errors="replace")[-600:]
+                    )
                 try:
                     report = json.loads(run.stdout)
                 except (UnicodeDecodeError, ValueError) as exc:
                     raise ValueError("invalid subprocess effect receipt") from exc
-                if (report.get("route") != route
-                        or report.get("invocation") != mode
-                        or report.get("actual_target") != (
-                            api_target if mode == "api" else static_target)
-                        or report.get("attempted_effect_count") != 0
-                        or report.get("broker_execution_allowed") is not False):
-                    raise ValueError("runtime effect receipt differs from reviewed route")
+                if (
+                    report.get("route") != route
+                    or report.get("invocation") != mode
+                    or report.get("actual_target")
+                    != (api_target if mode == "api" else static_target)
+                    or report.get("attempted_effect_count") != 0
+                    or report.get("broker_execution_allowed") is not False
+                ):
+                    raise ValueError(
+                        "runtime effect receipt differs from reviewed route"
+                    )
                 receipts.append(report)
             if receipts[0]["output_sha256"] != receipts[1]["output_sha256"]:
                 raise ValueError("runtime direct API and installed CLI outputs differ")
             rows[route] = {
                 "cli_source_sha256": inventory["entries"][route]["source_sha256"],
                 "direct_api_source_sha256": _sha(source_file.read_bytes()),
-                "api": receipts[0], "cli": receipts[1],
+                "api": receipts[0],
+                "cli": receipts[1],
                 "modeled_research_only": True,
             }
     summary = {
         "schema": "rfa/runtime-four-route-effect-audit/1",
-        "runtime": "python-3.12-only",
+        "runtime": "cpython-3.14.10",
         "fixture_sha256": _sha(encoded_doc),
         "static_registry_sha256": inventory["report_sha256"],
         "tested_routes": rows,

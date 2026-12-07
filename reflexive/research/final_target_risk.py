@@ -3,6 +3,7 @@
 This evaluates local supplied numeric inputs only. It neither trusts forecast
 claims nor attests scenario/quote provenance, and can never approve an order.
 """
+
 from __future__ import annotations
 
 import math
@@ -15,8 +16,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 class FinalTargetRiskPolicy(BaseModel):
     """Hard bounds for a self-contained long-only portfolio risk screen."""
 
-    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
-                              allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
     schema_version: Literal["rfa/final-target-risk/1"] = "rfa/final-target-risk/1"
     min_cash_weight: float = Field(ge=0.0, le=1.0)
     max_single_risky_weight: float = Field(gt=0.0, le=1.0)
@@ -35,8 +37,8 @@ class FinalTargetRiskPolicy(BaseModel):
 
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be a string with UTC offset")
-    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string with UTC offset")
+    timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
     return timestamp.astimezone(UTC)
@@ -44,7 +46,7 @@ def _time(value: str) -> datetime:
 
 def _number(value: object) -> float:
     if type(value) not in (float, int):
-        raise ValueError("numeric evidence must be strictly typed")
+        raise TypeError("numeric evidence must be strictly typed")
     try:
         result = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -64,7 +66,7 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
     """
     ordered = sorted(losses, reverse=True)
     mass = len(ordered) * (1.0 - confidence)
-    whole = int(math.floor(mass))
+    whole = math.floor(mass)
     remaining = mass - whole
     total = math.fsum(ordered[:whole])
     if remaining:
@@ -73,9 +75,13 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
 
 
 def assess_final_target(
-    *, assets: list[str], weights: list[float],
-    scenarios: list[list[float]], quotes: dict[str, dict[str, object]],
-    decision_asof: str, policy: FinalTargetRiskPolicy,
+    *,
+    assets: list[str],
+    weights: list[float],
+    scenarios: list[list[float]],
+    quotes: dict[str, dict[str, object]],
+    decision_asof: str,
+    policy: FinalTargetRiskPolicy,
     reported_cvar_loss: float | None = None,
 ) -> dict:
     """Numeric screen for final target, never a permission or a source attestation.
@@ -88,7 +94,7 @@ def assess_final_target(
     metrics: dict[str, float | int] = {}
     try:
         if not isinstance(policy, FinalTargetRiskPolicy):
-            raise ValueError("validated versioned risk policy required")
+            raise TypeError("validated versioned risk policy required")
         # Pydantic model_copy(update=...) skips validation: recheck at API edge.
         policy = FinalTargetRiskPolicy.model_validate(policy.model_dump())
     except (ValueError, ValidationError, TypeError):
@@ -96,18 +102,24 @@ def assess_final_target(
 
     try:
         asof = _time(decision_asof)
-        if (not isinstance(assets, list) or not assets
-                or any(not isinstance(x, str) or not x.strip() for x in assets)
-                or len(set(assets)) != len(assets)
-                or assets.count("CASH") != 1):
+        if (
+            not isinstance(assets, list)
+            or not assets
+            or any(not isinstance(x, str) or not x.strip() for x in assets)
+            or len(set(assets)) != len(assets)
+            or assets.count("CASH") != 1
+        ):
             raise ValueError("invalid asset identifiers or absent CASH")
-        if (not isinstance(weights, list) or len(weights) != len(assets)):
+        if not isinstance(weights, list) or len(weights) != len(assets):
             raise ValueError("weight vector length mismatch")
         ws = [_number(x) for x in weights]
         if not isinstance(quotes, dict) or set(quotes) != (set(assets) - {"CASH"}):
             raise ValueError("missing or unexpected quotes")
-        if (not isinstance(scenarios, list) or len(scenarios) < 20
-                or len(scenarios) > 10000):
+        if (
+            not isinstance(scenarios, list)
+            or len(scenarios) < 20
+            or len(scenarios) > 10000
+        ):
             raise ValueError("invalid scenario sample count")
         cash_idx = assets.index("CASH")
         losses: list[float] = []
@@ -115,8 +127,7 @@ def assess_final_target(
             if not isinstance(row, list) or len(row) != len(assets):
                 raise ValueError("scenario row shape mismatch")
             returns = [_number(x) for x in row]
-            if (any(x < -1.0 for x in returns)
-                    or abs(returns[cash_idx]) > 1e-14):
+            if any(x < -1.0 for x in returns) or abs(returns[cash_idx]) > 1e-14:
                 raise ValueError("unbounded return or fabricated cash return")
             losses.append(-math.fsum(w * r for w, r in zip(ws, returns)))
         if not math.isfinite(math.fsum(ws)):
@@ -129,10 +140,14 @@ def assess_final_target(
         gross = math.fsum(abs(x) for x in ws)
         total = math.fsum(ws)
         cash = ws[cash_idx]
-        metrics.update(gross_leverage=gross, cash_weight=cash,
-                       max_risky_weight=max(abs(w) for i, w in enumerate(ws)
-                                            if i != cash_idx) if len(ws) > 1 else 0.0,
-                       n_scenarios=len(losses))
+        metrics.update(
+            gross_leverage=gross,
+            cash_weight=cash,
+            max_risky_weight=max(abs(w) for i, w in enumerate(ws) if i != cash_idx)
+            if len(ws) > 1
+            else 0.0,
+            n_scenarios=len(losses),
+        )
         if abs(total - 1.0) > 1e-9:
             reasons.append("weights_not_fully_funded")
         if any(x < 0.0 for x in ws):
@@ -154,12 +169,14 @@ def assess_final_target(
                 claimed = _number(reported_cvar_loss)
                 if claimed < 0 or abs(claimed - cvar) > 1e-9:
                     reasons.append("reported_cvar_mismatch")
-            except ValueError:
+            except (ValueError, TypeError):
                 reasons.append("reported_cvar_mismatch")
-        for name, quote in quotes.items():
+        for quote in quotes.values():
             try:
-                if not isinstance(quote, dict) or set(quote) != {"price", "observed_at"}:
-                    raise ValueError("invalid quote")
+                if not isinstance(quote, dict):
+                    raise TypeError("quote must be a mapping")
+                if set(quote) != {"price", "observed_at"}:
+                    raise ValueError("invalid quote fields")
                 px = _number(quote["price"])
                 quoted = _time(quote["observed_at"])
                 if px <= 0:
@@ -174,9 +191,8 @@ def assess_final_target(
         "numeric_screen_passed": not reasons,
         "new_risk_authorized": False,
         "broker_execution_allowed": False,
-        "reason_codes": sorted(set(reasons)) or [
-            "numeric_screen_only_independent_approval_required"
-        ],
+        "reason_codes": sorted(set(reasons))
+        or ["numeric_screen_only_independent_approval_required"],
         "metrics": metrics,
         "scenario_source_truth_attested": False,
         "quote_source_truth_attested": False,

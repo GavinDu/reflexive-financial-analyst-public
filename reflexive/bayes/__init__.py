@@ -11,17 +11,39 @@ The analytical heart of the project:
 Reasoning flow: state (core) -> mispricing (edge?) -> cases (investigate) ->
 human approval. Nothing becomes a position without passing through here.
 """
-from .mispricing import (Assumption, Posterior, bayesian_update,
-                         evidence_for_assumption, extract_implied_prior,
-                         mispricing_report, repricing_probability,
-                         EVIDENCE_PARAMS)
-from .cases import (approved_edges, approve_edge_case, open_cases_for_report,
-                    open_mispricing_case)
-from . import investigate as investigate
-from . import calibrate as calibrate
 
-__all__ = ["Assumption", "Posterior", "bayesian_update",
-           "evidence_for_assumption", "extract_implied_prior",
-           "mispricing_report", "repricing_probability", "EVIDENCE_PARAMS",
-           "approved_edges", "approve_edge_case", "open_cases_for_report",
-           "open_mispricing_case", "investigate", "calibrate"]
+from . import calibrate as calibrate
+from . import investigate as investigate
+from .cases import (
+    approve_edge_case,
+    approved_edges,
+    open_cases_for_report,
+    open_mispricing_case,
+)
+from .mispricing import (
+    EVIDENCE_PARAMS,
+    Assumption,
+    Posterior,
+    bayesian_update,
+    evidence_for_assumption,
+    extract_implied_prior,
+    mispricing_report,
+    repricing_probability,
+)
+
+__all__ = [
+    "EVIDENCE_PARAMS",
+    "Assumption",
+    "Posterior",
+    "approve_edge_case",
+    "approved_edges",
+    "bayesian_update",
+    "calibrate",
+    "evidence_for_assumption",
+    "extract_implied_prior",
+    "investigate",
+    "mispricing_report",
+    "open_cases_for_report",
+    "open_mispricing_case",
+    "repricing_probability",
+]

@@ -1,10 +1,10 @@
 """Atomic #121: resource-bounded, no-follow regular-file replay receipts."""
+
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-from pathlib import Path
 
 import pytest
 
@@ -23,19 +23,34 @@ def test_streamed_receipts_stay_byte_identical_to_previous_inventory(tmp_path):
         original = (tmp_path / name).read_bytes()
         assert result["artifacts"][name] == {
             "sha256": hashlib.sha256(original).hexdigest(),
-            "size_bytes": len(original)}
+            "size_bytes": len(original),
+        }
     canonical = json.dumps(
-        result["artifacts"], sort_keys=True, separators=(",", ":")).encode()
+        result["artifacts"], sort_keys=True, separators=(",", ":")
+    ).encode()
     assert result["inventory_sha256"] == hashlib.sha256(canonical).hexdigest()
     assert verify_inventory(tmp_path, result)["verified"] is True
     assert verify_inventory(tmp_path, result)["broker_execution_allowed"] is False
 
 
-@pytest.mark.parametrize("name", [
-    "", "../secret", "/etc/passwd", "./price.csv", "a//b",
-    "a/../b", "price\\outside", "price\x00.csv", "price\n.csv",
-    "a" * 513, 1, None, True,
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        "../secret",
+        "/etc/passwd",
+        "./price.csv",
+        "a//b",
+        "a/../b",
+        "price\\outside",
+        "price\x00.csv",
+        "price\n.csv",
+        "a" * 513,
+        1,
+        None,
+        True,
+    ],
+)
 def test_paths_require_bounded_normal_printable_components(tmp_path, name):
     with pytest.raises(ValueError, match="invalid manifest artifact path"):
         freeze_inventory(tmp_path, [name])
@@ -47,8 +62,9 @@ def test_many_files_and_bad_receipt_names_rejected_before_open(tmp_path):
     file = tmp_path / "source"
     file.write_bytes(b"data")
     manifest = freeze_inventory(tmp_path, ["source"])
-    manifest["artifacts"] = {f"f{i}": {"sha256": "a" * 64, "size_bytes": 0}
-                             for i in range(257)}
+    manifest["artifacts"] = {
+        f"f{i}": {"sha256": "a" * 64, "size_bytes": 0} for i in range(257)
+    }
     with pytest.raises(ValueError, match="bounded artifact inventory"):
         verify_inventory(tmp_path, manifest)
 
@@ -62,12 +78,18 @@ def test_replay_rejects_unbounded_sparse_file_without_reading_it(tmp_path):
 
 
 def test_forged_receipt_size_caps_enforced_without_file_open(tmp_path):
-    receipts = {f"f{i}": {"sha256": "a" * 64,
-                          "size_bytes": ai.MAX_ARTIFACT_BYTES} for i in range(9)}
-    digest = hashlib.sha256(json.dumps(
-        receipts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    manifest = {"schema": "rfa/artifact-inventory/1",
-                "artifacts": receipts, "inventory_sha256": digest}
+    receipts = {
+        f"f{i}": {"sha256": "a" * 64, "size_bytes": ai.MAX_ARTIFACT_BYTES}
+        for i in range(9)
+    }
+    digest = hashlib.sha256(
+        json.dumps(receipts, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    manifest = {
+        "schema": "rfa/artifact-inventory/1",
+        "artifacts": receipts,
+        "inventory_sha256": digest,
+    }
     with pytest.raises(ValueError, match="total byte limit"):
         verify_inventory(tmp_path, manifest)
     receipts.pop("f8")
@@ -95,7 +117,8 @@ def test_fifo_never_blocks_a_local_replay_and_is_not_a_file(tmp_path):
 
 
 def test_atomic_symlink_swap_after_name_validation_never_reads_target(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     path = tmp_path / "source"
     path.write_bytes(b"original")
     outside = tmp_path.parent / (tmp_path.name + "-outside")

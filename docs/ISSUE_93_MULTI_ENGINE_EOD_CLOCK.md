@@ -6,7 +6,7 @@ The public pure `paired_engine_audit` already verifies exact matched timestamp i
 
 ## Focused repair
 
-Before comparing modeled return/NAV streams, normalize the source clock to UTC calendar days (for offset-aware indexes), or nominal session days (for naive indexes), and fail with a specific ValueError if any day appears twice. No observations are silently removed/resampled. A pure-function adversarial test supplies **three perfectly matched** synthetic ledger streams with duplicate same-day but distinct sorted timestamps, covering UTC, New York and naive indexes. Existing exact-date/engine-divergence control tests continue to assert complete sessions, measured differences rather than fabricated engine parity, and `broker_execution_allowed=false`. Python 3.12 only; original installed tests exercise genuine pinned NautilusTrader (event-driven modeled EOD) and vectorbt (vectorized screen).
+Before comparing modeled return/NAV streams, normalize the source clock to UTC calendar days (for offset-aware indexes), or nominal session days (for naive indexes), and fail with a specific ValueError if any day appears twice. No observations are silently removed/resampled. A pure-function adversarial test supplies **three perfectly matched** synthetic ledger streams with duplicate same-day but distinct sorted timestamps, covering UTC, New York and naive indexes. Existing exact-date/engine-divergence control tests continue to assert complete sessions, measured differences rather than fabricated engine parity, and `broker_execution_allowed=false`. CPython 3.14.10; native installed tests exercise NautilusTrader 2.0.0rc10 (event-driven modeled EOD) and VectorBT 1.2.2 (vectorized screen).
 
 ## Quant challenger limits
 

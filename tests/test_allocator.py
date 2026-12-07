@@ -5,6 +5,7 @@ not market estimates); the tests pin the LP's behavior: budget respected,
 caps respected, the no-trade band holding BTC when its cost exceeds the
 benefit, and estimation-error sensitivity to raw vs shrunk means.
 """
+
 import numpy as np
 import pytest
 
@@ -15,14 +16,14 @@ from reflexive.research.allocator import cvar_allocate
 def scenarios():
     rng = np.random.default_rng(7)
     S = 3000
-    g = rng.standard_t(5, S) * 0.032 + 0.004      # gold
-    b = rng.standard_t(3, S) * 0.12 + 0.01        # btc
-    c = np.full(S, 0.0033)                        # cash
+    g = rng.standard_t(5, S) * 0.032 + 0.004  # gold
+    b = rng.standard_t(3, S) * 0.12 + 0.01  # btc
+    c = np.full(S, 0.0033)  # cash
     return np.column_stack([g, b, c])
 
 
-W0 = np.array([0.415, 0.067, 0.518])              # the actual book
-COST = np.array([0.0005, 0.0100, 0.0])            # BTC costs 20x gold
+W0 = np.array([0.415, 0.067, 0.518])  # the actual book
+COST = np.array([0.0005, 0.0100, 0.0])  # BTC costs 20x gold
 WMAX = [0.6, 0.15, 1.0]
 
 

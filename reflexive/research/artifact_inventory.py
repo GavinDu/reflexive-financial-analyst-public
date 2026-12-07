@@ -4,14 +4,15 @@ This checks local source bytes, not vendor first-known truth, receipt custody,
 or whether downstream features actually consumed those bytes. All results are
 research-only; no broker risk or execution authority is inferred.
 """
+
 from __future__ import annotations
 
-from contextlib import ExitStack
 import hashlib
 import json
 import os
-from pathlib import Path
 import stat
+from contextlib import ExitStack
+from pathlib import Path
 from typing import Any
 
 MAX_ARTIFACTS = 256
@@ -26,9 +27,16 @@ def _sha(data: bytes) -> str:
 
 
 def _name(name: object) -> str:
-    if (type(name) is not str or not name or "\\" in name or name.startswith("/")
-            or not all(part not in ("", ".", "..") and part.isprintable()
-                       for part in name.split("/"))):
+    if (
+        type(name) is not str
+        or not name
+        or "\\" in name
+        or name.startswith("/")
+        or not all(
+            part not in ("", ".", "..") and part.isprintable()
+            for part in name.split("/")
+        )
+    ):
         raise ValueError("invalid manifest artifact path")
     try:
         size = len(name.encode("utf-8"))
@@ -56,8 +64,7 @@ def _flags(*, directory: bool = False) -> int:
     directory_flag = getattr(os, "O_DIRECTORY", None)
     if nofollow is None or nonblock is None or directory_flag is None:
         raise RuntimeError("safe no-follow artifact descriptor support required")
-    return (os.O_RDONLY | nofollow |
-            (directory_flag if directory else nonblock))
+    return os.O_RDONLY | nofollow | (directory_flag if directory else nonblock)
 
 
 def _read_receipt(root_fd: int, name: str) -> dict[str, Any]:
@@ -67,8 +74,7 @@ def _read_receipt(root_fd: int, name: str) -> dict[str, Any]:
             directory_fd = os.dup(root_fd)
             resources.callback(os.close, directory_fd)
             for segment in parts[:-1]:
-                next_fd = os.open(segment, _flags(directory=True),
-                                  dir_fd=directory_fd)
+                next_fd = os.open(segment, _flags(directory=True), dir_fd=directory_fd)
                 resources.callback(os.close, next_fd)
                 directory_fd = next_fd
             file_fd = os.open(parts[-1], _flags(), dir_fd=directory_fd)
@@ -90,8 +96,12 @@ def _read_receipt(root_fd: int, name: str) -> dict[str, Any]:
                 digest.update(chunk)
             final = os.fstat(file_fd)
             signature = lambda item: (
-                item.st_dev, item.st_ino, item.st_size,
-                item.st_mtime_ns, item.st_ctime_ns)
+                item.st_dev,
+                item.st_ino,
+                item.st_size,
+                item.st_mtime_ns,
+                item.st_ctime_ns,
+            )
             if length != original.st_size or signature(original) != signature(final):
                 raise ValueError("artifact changed during descriptor read")
             return {"sha256": digest.hexdigest(), "size_bytes": length}
@@ -121,28 +131,36 @@ def freeze_inventory(root: str | Path, names: list[str]) -> dict[str, Any]:
     except OSError as exc:
         raise ValueError("missing, symlinked or nonregular artifact root") from exc
     payload = json.dumps(artifacts, sort_keys=True, separators=(",", ":")).encode()
-    return {"schema": "rfa/artifact-inventory/1", "artifacts": artifacts,
-            "inventory_sha256": _sha(payload)}
+    return {
+        "schema": "rfa/artifact-inventory/1",
+        "artifacts": artifacts,
+        "inventory_sha256": _sha(payload),
+    }
 
 
 def verify_inventory(root: str | Path, manifest: dict[str, Any]) -> dict[str, Any]:
-    if (not isinstance(manifest, dict)
-            or set(manifest) != {"schema", "artifacts", "inventory_sha256"}
-            or manifest["schema"] != "rfa/artifact-inventory/1"):
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != {"schema", "artifacts", "inventory_sha256"}
+        or manifest["schema"] != "rfa/artifact-inventory/1"
+    ):
         raise ValueError("invalid artifact manifest schema")
     entries = manifest["artifacts"]
     if not isinstance(entries, dict):
-        raise ValueError("invalid artifact inventory mapping")
+        raise TypeError("invalid artifact inventory mapping")
     names = _inventory_names(list(entries))
     total = 0
     for name in names:
         value = entries[name]
-        if (not isinstance(value, dict) or set(value) != {"sha256", "size_bytes"}
-                or not isinstance(value["sha256"], str)
-                or len(value["sha256"]) != 64
-                or any(c not in "0123456789abcdef" for c in value["sha256"])
-                or type(value["size_bytes"]) is not int
-                or not 0 <= value["size_bytes"] <= MAX_ARTIFACT_BYTES):
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"sha256", "size_bytes"}
+            or not isinstance(value["sha256"], str)
+            or len(value["sha256"]) != 64
+            or any(c not in "0123456789abcdef" for c in value["sha256"])
+            or type(value["size_bytes"]) is not int
+            or not 0 <= value["size_bytes"] <= MAX_ARTIFACT_BYTES
+        ):
             raise ValueError("invalid artifact receipt")
         total += value["size_bytes"]
         if total > MAX_TOTAL_ARTIFACT_BYTES:
@@ -153,5 +171,8 @@ def verify_inventory(root: str | Path, manifest: dict[str, Any]) -> dict[str, An
     observed = freeze_inventory(root, names)
     if observed != manifest:
         raise ValueError("artifact content mismatch")
-    return {"verified": True, "inventory_sha256": observed["inventory_sha256"],
-            "broker_execution_allowed": False}
+    return {
+        "verified": True,
+        "inventory_sha256": observed["inventory_sha256"],
+        "broker_execution_allowed": False,
+    }
