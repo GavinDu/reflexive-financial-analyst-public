@@ -276,3 +276,41 @@ def test_unknown_optional_step_state_blocks_qualification():
     )
     assert result["qualified"] is False
     assert any("step with unknown status" in failure for failure in result["failures"])
+
+
+def test_archive_rejects_extra_member_and_truncated_payload(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "result.json").write_text('{"ok":true}', encoding="utf-8")
+    archive = tmp_path / "evidence.zip"
+    create_archive(source, archive)
+    with zipfile.ZipFile(archive, "a") as zipped:
+        info = zipfile.ZipInfo("unmanifested.txt")
+        info.external_attr = (0o100644) << 16
+        zipped.writestr(info, b"extra")
+    with pytest.raises(ValueError, match="missing or unexpected"):
+        verify_archive(archive)
+
+    truncated = tmp_path / "truncated.zip"
+    data = archive.read_bytes()
+    truncated.write_bytes(data[:-12])
+    with pytest.raises((zipfile.BadZipFile, EOFError)):
+        verify_archive(truncated)
+
+
+def test_archive_rejects_oversized_source_and_nonregular_member(tmp_path: Path) -> None:
+    from rfa.e2e.archive import MAX_FILE_BYTES
+
+    source = tmp_path / "oversized-source"
+    source.mkdir()
+    (source / "large.bin").write_bytes(b"x" * (MAX_FILE_BYTES + 1))
+    with pytest.raises(ValueError, match="exceeds size limit"):
+        create_archive(source, tmp_path / "oversized.zip")
+
+    nonregular = tmp_path / "nonregular.zip"
+    with zipfile.ZipFile(nonregular, "w") as zipped:
+        info = zipfile.ZipInfo("pipe")
+        info.external_attr = (0o010644) << 16
+        zipped.writestr(info, b"not a regular file")
+    with pytest.raises(ValueError, match="unsafe archive member"):
+        verify_archive(nonregular)
