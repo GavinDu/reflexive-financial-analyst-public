@@ -586,3 +586,35 @@ def test_retry_artifact_selection_is_scoped_to_run_and_attempt() -> None:
     workflow = Path(".github/workflows/tests.yml").read_text(encoding="utf-8")
     assert "rfa-qualification-${{ github.run_id }}-${{ github.run_attempt }}" in workflow
     assert 'pattern: "*-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}"' in workflow
+
+
+
+def test_archive_rejects_file_replaced_by_symlink_between_stat_and_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import rfa.e2e.archive as archive_module
+
+    source = tmp_path / "source"
+    source.mkdir()
+    target = source / "payload.txt"
+    target.write_text("trusted evidence", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("attacker-controlled", encoding="utf-8")
+    real_open = os.open
+    swapped = False
+
+    def swap_before_open(path, flags, mode=0o777, *, dir_fd=None):
+        nonlocal swapped
+        if path == "payload.txt" and dir_fd is not None and not swapped:
+            swapped = True
+            target.unlink()
+            target.symlink_to(outside)
+        if dir_fd is None:
+            return real_open(path, flags, mode)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    monkeypatch.setattr(archive_module.os, "open", swap_before_open)
+    with pytest.raises(ValueError, match="linked or changed"):
+        archive_module._safe_regular_files(source)
+    assert swapped is True
+    assert outside.read_text(encoding="utf-8") == "attacker-controlled"
