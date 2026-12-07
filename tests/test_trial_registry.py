@@ -97,3 +97,10 @@ def test_trial_registration_rejects_invalid_hash_and_naive_clock():
         )
     with pytest.raises(ValueError, match="timezone-aware"):
         _manifest(registered_at="2026-01-02T12:00:00")
+
+
+def test_manifest_revalidates_trial_model_copies_that_bypass_pydantic_validation():
+    forged = _trials()
+    forged[0] = forged[0].model_copy(update={"parameter_sha256": "not-a-hash"})
+    with pytest.raises(ValidationError):
+        _manifest(trials=forged)
