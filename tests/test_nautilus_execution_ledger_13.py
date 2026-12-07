@@ -122,5 +122,5 @@ def test_duplicate_trade_id_is_rejected_even_when_order_index_repeats():
 def test_missing_execution_for_partial_order_is_rejected():
     orders, executions = _reports()
     executions = executions.iloc[:1]
-    with pytest.raises(RuntimeError, match="do not map"):
-        require_execution_coverage(orders, executions, 1)
+    with pytest.raises(ValueError, match="quantity sum"):
+        normalize_native_execution_receipts(orders, executions, cost_bps=5.0)
