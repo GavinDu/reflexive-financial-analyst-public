@@ -90,7 +90,8 @@ def test_missing_or_unsafe_authority_facts_fail_closed(changes, message):
         authorize_order_release(_request(**changes), now="2026-12-01T14:30:15Z")
 
 
-def test_unknown_live_mode_and_broker_enabled_policy_are_rejected():
+def test_canonical_mode_string_is_accepted_but_unknown_live_mode_is_rejected():
+    assert _request(mode="PAPER_TRADING").mode is ExecutionMode.PAPER_TRADING
     with pytest.raises(ValidationError):
         _request(mode="LIVE")
     with pytest.raises(ValidationError, match="disabled by architecture"):
