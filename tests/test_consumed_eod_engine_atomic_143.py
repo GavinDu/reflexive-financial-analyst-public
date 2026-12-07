@@ -41,10 +41,16 @@ def test_content_receipt_is_actual_parsed_model_input_not_caller_attr(tmp_path):
     assert source.loc[pd.Timestamp("2026-10-01T20:00:00Z"), "SPY"] == 100.0
     assert receipt["local_source_bytes_parsed_into_frame"] is True
     assert receipt["vendor_first_available_attested"] is False
+    assert receipt["first_available_at"] is None
+    assert receipt["license_id"] == "unknown"
+    assert receipt["redistribution_allowed"] is False
     assert receipt["broker_execution_allowed"] is False
+    assert receipt["receipt_sha256"]
     again, same = read_consumed_eod_csv(price, role="prices", expected_sha256=ph)
-    pd.testing.assert_frame_equal(source, again, check_exact=True)
-    assert same == receipt
+    assert source.equals(again)
+    assert same["source_sha256"] == receipt["source_sha256"]
+    assert same["content_sha256"] == receipt["content_sha256"]
+    assert same["receipt_sha256"] != receipt["receipt_sha256"]
 
 
 def test_source_bound_facade_passes_real_parsed_frames_not_external_claim(
