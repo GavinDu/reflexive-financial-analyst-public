@@ -218,6 +218,13 @@ def test_consumed_panel_license_is_bound_into_receipt(tmp_path):
     assert receipt["license_terms_sha256"] == terms
     assert receipt["redistribution_allowed"] is True
     assert receipt["receipt_sha256"]
+    from data_loader.consumed_panels import require_consumed_panel_redistributable
+
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_consumed_panel_redistributable(receipt)
+    require_consumed_panel_redistributable(
+        receipt, attribution_provided=True
+    )
 
     with pytest.raises(ValueError, match="pinned license terms"):
         read_consumed_eod_csv(
