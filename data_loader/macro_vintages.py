@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 import math
+from hashlib import sha256
 
 import pandas as pd
 
@@ -37,7 +37,7 @@ def make_synthetic_macro_vintage_records(macro: pd.DataFrame) -> list[dict]:
             if not math.isfinite(value):
                 continue
             content_hash = sha256(
-                f"{series_id}|{event_time.isoformat()}|{value:.17g}".encode("utf-8")
+                f"{series_id}|{event_time.isoformat()}|{value:.17g}".encode()
             ).hexdigest()
             records.append(
                 {
