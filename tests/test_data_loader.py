@@ -302,7 +302,6 @@ def test_news_event_timezone_maps_to_next_ny_trading_session(tmp_path):
 
 def test_macro_alignment_is_point_in_time():
     """A revised CPI print is unavailable until its attested first-known time."""
-    from hashlib import sha256
 
     from data_loader.market import align_macro_to_daily
     from data_loader.macro_vintages import require_macro_redistributable
