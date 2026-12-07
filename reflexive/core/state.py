@@ -180,7 +180,7 @@ def make_synthetic_bars(
 
 
 def build_state_from_frames(
-    close, volume=None, ohlc=None, macro=None, *, require_point_in_time=False
+    close, volume=None, ohlc=None, macro=None, *, require_point_in_time=True
 ):
     """Compute the full 10-factor state + reflexive gain from loaded frames."""
     macro_input = pd.DataFrame() if macro is None else macro
