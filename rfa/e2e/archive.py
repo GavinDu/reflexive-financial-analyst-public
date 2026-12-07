@@ -64,6 +64,14 @@ def create_archive(
         "workflow-receipt.json",
         "jobs.json",
         "qualification.json",
+        "e2e-failure.json",
+        "qualification-failure.json",
+        "test-evidence/pytest-full-output.txt",
+        "test-evidence/vectorbt-output.txt",
+        "test-evidence/nautilus-output.txt",
+        "test-evidence/cross-engine-output.txt",
+        "test-evidence/quant-accounting-output.txt",
+        "test-evidence/dependency-audit-output.txt",
     ),
 ) -> dict[str, str]:
     """Create a byte-stable ZIP and a stable digest excluding volatile receipts."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -477,3 +478,72 @@ def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path)
     assert "e2e-failure.json" in {
         record["path"] for record in verified["manifest"]["files"]
     }
+
+
+
+def test_runner_rejects_unbounded_timeout(tmp_path: Path) -> None:
+    from rfa.e2e.runner import run_e2e
+
+    with pytest.raises(ValueError, match="between 1 and 900"):
+        run_e2e(output_dir=tmp_path / "out", timeout=901)
+
+
+def test_runner_subprocess_timeout_is_enforced(tmp_path: Path) -> None:
+    from rfa.e2e.runner import _run
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        _run(
+            [sys.executable, "-c", "import time; time.sleep(2)"],
+            cwd=tmp_path,
+            env=os.environ.copy(),
+            timeout=1,
+        )
+
+
+def test_success_archive_rejects_missing_required_evidence(tmp_path: Path) -> None:
+    from rfa.e2e.runner import _archive_evidence
+
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    (evidence / "fixture.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="required E2E evidence is missing"):
+        _archive_evidence(
+            evidence,
+            tmp_path,
+            seed=1,
+            asof="2026-12-04T21:00:00Z",
+            stages=[],
+            fixture_sha256=None,
+            qualification_passed=None,
+        )
+
+
+def test_malformed_runner_output_produces_verified_diagnostic_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from rfa.e2e import runner as e2e_runner
+
+    monkeypatch.setattr(e2e_runner, "install_offline_network_guard", lambda: None)
+    monkeypatch.setattr(
+        e2e_runner.shutil, "which", lambda command, path=None: f"/fake/{command}"
+    )
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[0] == "rfa-question":
+            return subprocess.CompletedProcess(
+                command, 0, '{"schema":"rfa/1"}\\n', ""
+            )
+        if command[0] == "rfa-answer":
+            return subprocess.CompletedProcess(command, 0, "not-json", "")
+        raise AssertionError(f"unexpected command: {command}")
+
+    monkeypatch.setattr(e2e_runner, "_run", fake_run)
+    output_dir = tmp_path / "out"
+    with pytest.raises(json.JSONDecodeError):
+        e2e_runner.run_e2e(output_dir=output_dir, timeout=5)
+    archive_path = output_dir / "rfa-e2e-evidence.zip"
+    assert verify_archive(archive_path)["verified"] is True
+    with zipfile.ZipFile(archive_path) as archive_file:
+        assert "e2e-failure.json" in archive_file.namelist()
+        failure = json.loads(archive_file.read("e2e-failure.json"))
+    assert "JSONDecodeError" in failure["error"]

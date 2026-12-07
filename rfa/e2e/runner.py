@@ -9,6 +9,7 @@ import math
 import os
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 from importlib.metadata import PackageNotFoundError, version
@@ -37,14 +38,166 @@ def _write_json(path: Path, value: Any) -> None:
     )
 
 
+MAX_SUBPROCESS_TIMEOUT = 900
+PACKAGE_VERSION_NAMES = (
+    "reflexive-financial-analyst",
+    "numpy",
+    "pandas",
+    "pydantic",
+    "pgmpy",
+    "google-genai",
+    "networkx",
+    "scipy",
+    "yfinance",
+    "fredapi",
+    "PyYAML",
+    "openai",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "vectorbt",
+    "nautilus_trader",
+)
+BASE_REQUIRED_EVIDENCE = {
+    "fixture.json",
+    "expected-output.json",
+    "market-output.json",
+    "rfa-question.stdout",
+    "rfa-question.stderr",
+    "rfa-answer.stdout",
+    "rfa-answer.stderr",
+    "rfa-document.json",
+    "paper-only-gate.stdout",
+    "paper-only-gate.stderr",
+    "paper-only-gate.json",
+    "synthetic-app.stdout",
+    "synthetic-app.stderr",
+    "execution.json",
+    "environment.json",
+}
+WORKFLOW_REQUIRED_EVIDENCE = {
+    "workflow-evidence.json",
+    "workflow-receipt.json",
+    "jobs.json",
+    "qualification.json",
+}
+CI_TEST_REQUIRED_EVIDENCE = {
+    "test-evidence/pytest-full-output.txt",
+    "test-evidence/coverage.xml",
+    "test-evidence/vectorbt-output.txt",
+    "test-evidence/vectorbt-version.json",
+    "test-evidence/nautilus-output.txt",
+    "test-evidence/nautilus-version.json",
+    "test-evidence/cross-engine-output.txt",
+    "test-evidence/quant-accounting-output.txt",
+    "test-evidence/dependency-audit-output.txt",
+}
+
+
+def _verify_runtime() -> None:
+    if (
+        sys.implementation.name != "cpython"
+        or sys.version_info[:3] != (3, 13, 18)
+    ):
+        raise RuntimeError(
+            "RFA E2E requires CPython 3.13.18; "
+            f"found {sys.implementation.name} {sys.version.split()[0]}"
+        )
+
+
+def _environment_receipt(test_evidence: Path | None = None) -> dict[str, Any]:
+    packages: dict[str, str | None] = {}
+    for package in PACKAGE_VERSION_NAMES:
+        try:
+            packages[package] = version(package)
+        except PackageNotFoundError:
+            packages[package] = None
+    native_receipts: dict[str, Any] = {}
+    if test_evidence is not None:
+        for filename, engine in (
+            ("vectorbt-version.json", "vectorbt"),
+            ("nautilus-version.json", "nautilus_trader"),
+        ):
+            path = test_evidence / filename
+            if path.exists():
+                if path.is_symlink() or not path.is_file():
+                    raise RuntimeError(f"native engine version receipt is unsafe: {filename}")
+                receipt = json.loads(path.read_text(encoding="utf-8"))
+                if (
+                    not isinstance(receipt, dict)
+                    or receipt.get("distribution") != engine
+                    or not isinstance(receipt.get("version"), str)
+                ):
+                    raise RuntimeError(f"native engine version receipt is malformed: {filename}")
+                native_receipts[engine] = receipt["version"]
+    return {
+        "schema": "rfa-e2e-environment/1",
+        "python_implementation": sys.implementation.name,
+        "python_version": sys.version.split()[0],
+        "python_version_info": list(sys.version_info[:3]),
+        "platform": sys.platform,
+        "packages": packages,
+        "native_engine_receipts": native_receipts,
+    }
+
+
+def _copy_test_evidence(source_value: str | None, evidence: Path) -> list[str]:
+    if not source_value:
+        return []
+    source = Path(source_value)
+    if source.is_symlink() or not source.is_dir():
+        raise RuntimeError("required downloaded test-evidence directory is missing or unsafe")
+    destination = evidence / "test-evidence"
+    destination.mkdir(parents=True, exist_ok=True)
+    copied: list[str] = []
+    for path in sorted(source.rglob("*"), key=lambda item: item.as_posix()):
+        if path.is_symlink():
+            raise ValueError(f"test-evidence symlink is not permitted: {path}")
+        if path.is_dir():
+            continue
+        info = path.stat(follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"test-evidence entry is not a single-link regular file: {path}")
+        relative = path.relative_to(source)
+        if not relative.parts or any(part in ("", ".", "..") for part in relative.parts):
+            raise ValueError("test-evidence path is unsafe")
+        data = path.read_bytes()
+        if len(data) != info.st_size:
+            raise ValueError(f"test-evidence file changed while reading: {relative}")
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        copied.append(target.relative_to(evidence).as_posix())
+    return copied
+
+
+def _missing_required_evidence(
+    evidence: Path, *, require_workflow: bool, require_ci_test_evidence: bool
+) -> list[str]:
+    required = set(BASE_REQUIRED_EVIDENCE)
+    if require_workflow:
+        required.update(WORKFLOW_REQUIRED_EVIDENCE)
+    if require_ci_test_evidence:
+        required.update(CI_TEST_REQUIRED_EVIDENCE)
+    present = {
+        path.relative_to(evidence).as_posix()
+        for path in evidence.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }
+    return sorted(required - present)
+
+
 def _run(
-    command: list[str],
     *,
     cwd: Path,
     env: dict[str, str],
     input_text: str | None = None,
     timeout: int = 90,
 ) -> subprocess.CompletedProcess[str]:
+    if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
+        raise ValueError(
+            f"subprocess timeout must be between 1 and {MAX_SUBPROCESS_TIMEOUT} seconds"
+        )
     return subprocess.run(
         command,
         cwd=cwd,
@@ -86,8 +239,19 @@ def _archive_evidence(
     failure: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create and independently verify a complete or diagnostic evidence archive."""
+    missing = _missing_required_evidence(
+        evidence,
+        require_workflow=bool(os.getenv("RFA_WORKFLOW_EVIDENCE_PATH")),
+        require_ci_test_evidence=bool(os.getenv("RFA_TEST_EVIDENCE_DIR")),
+    )
     if failure is not None:
+        failure = dict(failure)
+        failure["missing_required_files"] = missing
         _write_json(evidence / "e2e-failure.json", failure)
+    elif missing:
+        raise RuntimeError(
+            "required E2E evidence is missing: " + ", ".join(missing)
+        )
     result = create_archive(
         evidence,
         output_dir / "rfa-e2e-evidence.zip",
@@ -116,6 +280,11 @@ def run_e2e(
     asof: str = DEFAULT_ASOF,
     timeout: int = 90,
 ) -> dict[str, Any]:
+    _verify_runtime()
+    if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
+        raise ValueError(
+            f"E2E timeout must be between 1 and {MAX_SUBPROCESS_TIMEOUT} seconds"
+        )
     root = Path(__file__).resolve().parents[2]
     output_dir.mkdir(parents=True, exist_ok=True)
     stages: list[dict[str, Any]] = []
@@ -134,7 +303,16 @@ def run_e2e(
         env = _offline_env(guard, root)
         evidence = workspace / "evidence"
         evidence.mkdir()
+        _write_json(evidence / "environment.json", _environment_receipt())
+        test_evidence_files: list[str] = []
         try:
+            test_evidence_files = _copy_test_evidence(
+                os.getenv("RFA_TEST_EVIDENCE_DIR"), evidence
+            )
+            _write_json(
+                evidence / "environment.json",
+                _environment_receipt(evidence / "test-evidence"),
+            )
             install_offline_network_guard()
             from reflexive.research.backtest import backtest
 
@@ -366,6 +544,7 @@ def run_e2e(
                 "seed": seed,
                 "asof": asof,
                 "stages": stages,
+                "test_evidence_files": test_evidence_files,
             }
             workflow_evidence_path = os.getenv("RFA_WORKFLOW_EVIDENCE_PATH")
             if workflow_evidence_path:
@@ -449,6 +628,13 @@ def run_e2e(
                         },
                     )
             _write_json(evidence / "execution.json", execution)
+            archive_failure = None
+            if qualification_passed is False:
+                archive_failure = {
+                    "stages": stages,
+                    "error": "exact-HEAD workflow qualification did not pass",
+                    "qualification_failures": qualification.get("failures", []),
+                }
             result = _archive_evidence(
                 evidence,
                 output_dir,
@@ -457,6 +643,7 @@ def run_e2e(
                 stages=stages,
                 fixture_sha256=fixture_sha256,
                 qualification_passed=qualification_passed,
+                failure=archive_failure,
             )
             archive_created = True
             if qualification_passed is False:

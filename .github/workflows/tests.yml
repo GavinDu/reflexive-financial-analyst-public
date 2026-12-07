@@ -138,14 +138,19 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pip check
       - name: Run complete test suite without warning suppression
-        run: bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml
-      - uses: actions/upload-artifact@v6
+        run: |
+          set -o pipefail
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt
+      - name: Upload full-suite test evidence
         if: always()
+        uses: actions/upload-artifact@v6
         with:
-          name: python-coverage
-          path: coverage.xml
-          if-no-files-found: ignore
-          retention-days: 14
+          name: python-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            coverage.xml
+            pytest-full-output.txt
+          if-no-files-found: warn
+          retention-days: 90
 
   core-e2e:
     name: Offline synthetic application and RFA document E2E
@@ -201,9 +206,33 @@ jobs:
           python -m pip install -e ".[dev,vectorbt]"
           python -m pip check
       - name: Verify exact native engine version
-        run: python -c "from importlib.metadata import version; assert version('vectorbt') == '1.2.1', version('vectorbt')"
+        run: |
+          python - <<'PY'
+          import json
+          from importlib.metadata import version
+          from pathlib import Path
+
+          actual = version("vectorbt")
+          assert actual == "1.2.1", actual
+          Path("vectorbt-version.json").write_text(
+              json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Execute actual VectorBT order and fill path
-        run: bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_tri_engine_atomic.py::test_vectorbt_next_bar_order_refuses_immediate_pre_entry_profit
+        run: |
+          set -o pipefail
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_tri_engine_atomic.py::test_vectorbt_next_bar_order_refuses_immediate_pre_entry_profit 2>&1 | tee vectorbt-output.txt
+      - name: Upload VectorBT test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vectorbt-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            vectorbt-output.txt
+            vectorbt-version.json
+          if-no-files-found: warn
+          retention-days: 90
 
   native-nautilus:
     name: Native NautilusTrader 2.0.0rc10
@@ -226,9 +255,33 @@ jobs:
           python -m pip install -e ".[dev,nautilus]"
           python -m pip check
       - name: Verify exact native engine version
-        run: python -c "from importlib.metadata import version; assert version('nautilus_trader') == '2.0.0rc10', version('nautilus_trader')"
+        run: |
+          python - <<'PY'
+          import json
+          from importlib.metadata import version
+          from pathlib import Path
+
+          actual = version("nautilus_trader")
+          assert actual == "2.0.0rc10", actual
+          Path("nautilus-version.json").write_text(
+              json.dumps({"distribution": "nautilus_trader", "version": actual}, sort_keys=True) + "\\n",
+              encoding="utf-8",
+          )
+          PY
       - name: Execute native v2 engine, clock, order, fee and accounting tests
-        run: bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_nautilus_v2_contract.py tests/test_nautilus.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py
+        run: |
+          set -o pipefail
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_nautilus_v2_contract.py tests/test_nautilus.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py 2>&1 | tee nautilus-output.txt
+      - name: Upload NautilusTrader test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: nautilus-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            nautilus-output.txt
+            nautilus-version.json
+          if-no-files-found: warn
+          retention-days: 90
 
   cross-engine:
     name: Cross-engine comparison on identical synthetic inputs
@@ -253,12 +306,34 @@ jobs:
       - name: Verify exact native engine versions
         run: |
           python - <<'PY'
+          import json
           from importlib.metadata import version
-          assert version("vectorbt") == "1.2.1"
-          assert version("nautilus_trader") == "2.0.0rc10"
+          from pathlib import Path
+
+          versions = {
+              "vectorbt": version("vectorbt"),
+              "nautilus_trader": version("nautilus_trader"),
+          }
+          assert versions["vectorbt"] == "1.2.1", versions
+          assert versions["nautilus_trader"] == "2.0.0rc10", versions
+          Path("cross-engine-versions.json").write_text(
+              json.dumps(versions, sort_keys=True) + "\\n", encoding="utf-8"
+          )
           PY
       - name: Run same-input cross-engine comparisons
-        run: bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_engine_comparison_contract.py tests/test_tri_engine_atomic.py
+        run: |
+          set -o pipefail
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_engine_comparison_contract.py tests/test_tri_engine_atomic.py 2>&1 | tee cross-engine-output.txt
+      - name: Upload cross-engine test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cross-engine-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            cross-engine-output.txt
+            cross-engine-versions.json
+          if-no-files-found: warn
+          retention-days: 90
 
   quant-accounting:
     name: Quant accounting and reconciliation
@@ -281,7 +356,17 @@ jobs:
           python -m pip install -e ".[dev,nautilus,vectorbt]"
           python -m pip check
       - name: Reconcile cash, positions, fees, fills and paper-only constraints
-        run: bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_paper_event_ledger.py tests/test_nautilus_financial_receipts_767.py tests/test_nautilus_report_coverage_767.py tests/test_paper_fill_event_bridge_atomic_159.py tests/test_paper_fill_model_atomic_157.py tests/test_paper_settlement_delay_atomic_111.py tests/test_risk_policy_adversarial.py
+        run: |
+          set -o pipefail
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_paper_event_ledger.py tests/test_nautilus_financial_receipts_767.py tests/test_nautilus_report_coverage_767.py tests/test_paper_fill_event_bridge_atomic_159.py tests/test_paper_fill_model_atomic_157.py tests/test_paper_settlement_delay_atomic_111.py tests/test_risk_policy_adversarial.py 2>&1 | tee quant-accounting-output.txt
+      - name: Upload quant-accounting test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: quant-accounting-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quant-accounting-output.txt
+          if-no-files-found: warn
+          retention-days: 90
 
   dependency-audit:
     name: Dependency security audit
@@ -306,7 +391,17 @@ jobs:
           python -m pip install -e ".[dev,backtest_engines]" pip-audit
           python -m pip check
       - name: Audit resolved installed dependencies
-        run: pip-audit
+        run: |
+          set -o pipefail
+          pip-audit 2>&1 | tee dependency-audit-output.txt
+      - name: Upload dependency-audit evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dependency-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dependency-audit-output.txt
+          if-no-files-found: warn
+          retention-days: 90
 
   package-build:
     name: Package build and clean installation
@@ -384,6 +479,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
+      - name: Download test evidence from independent gates
+        if: always()
+        uses: actions/download-artifact@v6
+        with:
+          pattern: "*-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}"
+          path: artifacts/test-evidence
+          merge-multiple: true
       - name: Capture workflow and job receipts
         if: always()
         env:
@@ -516,6 +618,7 @@ jobs:
           RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
           RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
           RFA_WORKFLOW_RECEIPT_PATH: artifacts/qualification/workflow-receipt.json
+          RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
         run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Independently verify diagnostic archive even after runner failure
         if: always()

@@ -108,3 +108,12 @@ Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete ru
 ## Research-simulation safety
 
 All fixtures are fictional and deterministic. The research engine's fills, fees, slippage, clocks, and settlement assumptions are model assumptions for testing and must not be represented as live venue behavior. The paper-only gate must keep broker execution disabled. Passing this workflow is evidence of a reproducible simulated test path only; it is not a production-readiness certification.
+
+
+## Evidence archive contents and retention
+
+The qualification archive includes `environment.json` with the exact CPython version, platform, and installed dependency versions. The GitHub qualification job also downloads immutable receipts from the independent full-pytest, VectorBT, NautilusTrader, cross-engine, quant-accounting, and dependency-audit jobs. These include test stdout/stderr summaries, coverage XML, and native engine version receipts. Missing required test receipts prevent qualification; failure runs retain diagnostic archives with explicit missing-file records.
+
+Test-evidence and qualification artifacts are retained for 90 days. Core E2E and package-distribution artifacts are retained separately for 30 days. Each artifact name includes the workflow run ID and attempt.
+
+The local runner accepts subprocess timeouts from 1 through 900 seconds (default 90). It requires CPython 3.13.18, matching the authoritative GitHub Actions interpreter.
