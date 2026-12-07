@@ -113,7 +113,7 @@ def build_source_mature_car_h5(
         one = event.typed_car_1d
         five = event.typed_car_5d
         if not isinstance(one, ArithmeticResidualCAR) or not isinstance(five, ArithmeticResidualCAR):
-            raise ValueError("typed CAR event family requires both H1 and H5 records")
+            raise TypeError("typed CAR event family requires both H1 and H5 records")
         if (not one.abnormal_return_sum.index.equals(asset_index)
                 or not five.abnormal_return_sum.index.equals(asset_index)):
             raise ValueError("typed CAR event asset order differs from requested assets")
