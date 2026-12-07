@@ -106,8 +106,9 @@ def synthetic_event(current_state: pd.Series, events: list[EventRecord],
     if response_family == "typed_car_h5" and horizon != "5d":
         raise ValueError("typed synthetic CAR requires five event-inclusive sessions")
     if (horizon not in ("1d", "5d") or not isinstance(assets, list)
-            or not assets or len(set(assets)) != len(assets)
-            or any(not isinstance(a, str) or not a for a in assets)):
+            or not assets
+            or any(type(a) is not str or not a.strip() for a in assets)
+            or len(set(assets)) != len(assets)):
         raise ValueError("hidden synthetic event requires explicit asset/horizon contract")
     if (sigma is not None and (
             isinstance(sigma, bool) or type(sigma) not in (int, float)
