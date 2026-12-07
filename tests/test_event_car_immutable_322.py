@@ -5,10 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from reflexive.research.hidden.event_car import (
-    ArithmeticResidualCAR,
-    cumulative_arithmetic_event_residual as car,
-)
+from reflexive.research.hidden.event_car import ArithmeticResidualCAR
+from reflexive.research.hidden.event_car import cumulative_arithmetic_event_residual as car
 
 
 def data():
