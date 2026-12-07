@@ -256,12 +256,14 @@ def select_asof_vintage(
         raise TypeError("point-in-time availability policy must be explicit")
     cutoff = _utc(decision_asof, "decision_asof")
     candidates = []
+    matching_source_ids = set()
     for vintage in vintages:
         verify_source_vintage(vintage)
         if vintage.observation_id != observation_id:
             continue
         if source_id is not None and vintage.source_id != source_id:
             continue
+        matching_source_ids.add(vintage.source_id)
         if (
             vintage.source_published_at is None
             or vintage.first_available_at is None
@@ -292,8 +294,7 @@ def select_asof_vintage(
         raise ValueError(
             "no source vintage is verifiably available as-of the decision cutoff"
         )
-    candidate_sources = {item.source_id for item in candidates}
-    if source_id is None and len(candidate_sources) > 1:
+    if source_id is None and len(matching_source_ids) > 1:
         raise ValueError("source provider is ambiguous; explicit source_id is required")
     revision_receipts = {}
     for item in candidates:
