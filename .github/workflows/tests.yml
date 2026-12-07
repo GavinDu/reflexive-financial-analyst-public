@@ -215,7 +215,7 @@ jobs:
           actual = version("vectorbt")
           assert actual == "1.2.1", actual
           Path("vectorbt-version.json").write_text(
-              json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\\n",
+              json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\n",
               encoding="utf-8",
           )
           PY
@@ -264,7 +264,7 @@ jobs:
           actual = version("nautilus_trader")
           assert actual == "2.0.0rc10", actual
           Path("nautilus-version.json").write_text(
-              json.dumps({"distribution": "nautilus_trader", "version": actual}, sort_keys=True) + "\\n",
+              json.dumps({"distribution": "nautilus_trader", "version": actual}, sort_keys=True) + "\n",
               encoding="utf-8",
           )
           PY
@@ -317,7 +317,7 @@ jobs:
           assert versions["vectorbt"] == "1.2.1", versions
           assert versions["nautilus_trader"] == "2.0.0rc10", versions
           Path("cross-engine-versions.json").write_text(
-              json.dumps(versions, sort_keys=True) + "\\n", encoding="utf-8"
+              json.dumps(versions, sort_keys=True) + "\n", encoding="utf-8"
           )
           PY
       - name: Run same-input cross-engine comparisons
