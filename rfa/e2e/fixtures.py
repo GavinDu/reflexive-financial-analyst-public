@@ -106,9 +106,7 @@ def build_fixture(
         weights=weights,
         events=events,
         expected_outputs=(
-            dict(EXPECTED_OUTPUTS)
-            if seed == FIXTURE_SEED and periods == 64
-            else None
+            dict(EXPECTED_OUTPUTS) if seed == FIXTURE_SEED and periods == 64 else None
         ),
         numerical_tolerances=dict(NUMERICAL_TOLERANCES),
     )
@@ -166,12 +164,9 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
         raise ValueError("synthetic portfolio weights must be long-only and unlevered")
     if (weights.sum(axis=1) > 1.0 + 1e-12).any():
         raise ValueError("synthetic portfolio weights exceed fully funded capital")
-    if (
-        fixture.expected_outputs is not None
-        and (
-            set(fixture.expected_outputs) != set(EXPECTED_OUTPUTS)
-            or not np.isfinite(list(fixture.expected_outputs.values())).all()
-        )
+    if fixture.expected_outputs is not None and (
+        set(fixture.expected_outputs) != set(EXPECTED_OUTPUTS)
+        or not np.isfinite(list(fixture.expected_outputs.values())).all()
     ):
         raise ValueError("synthetic expected outputs are malformed")
     if set(fixture.numerical_tolerances) != set(NUMERICAL_TOLERANCES) or any(

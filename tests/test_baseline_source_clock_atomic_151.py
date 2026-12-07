@@ -1,4 +1,5 @@
 """#151: benchmark OOS cannot silently delete source bars or invalid folds."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -21,9 +22,16 @@ def test_complete_baselines_retain_deterministic_research_only_scores():
     a = walk_forward_ladder(px, iv, min_train=756)
     b = walk_forward_ladder(px, iv, min_train=756)
     pd.testing.assert_frame_equal(a["folds"], b["folds"], check_exact=True)
-    for key in ("mean", "n_folds", "verdict", "candidate", "baseline",
-                "mean_crps", "original_market_pit_attested",
-                "broker_execution_allowed"):
+    for key in (
+        "mean",
+        "n_folds",
+        "verdict",
+        "candidate",
+        "baseline",
+        "mean_crps",
+        "original_market_pit_attested",
+        "broker_execution_allowed",
+    ):
         assert a["comparison"][key] == b["comparison"][key]
     # Four folds are underpowered, so the CI is intentionally NaN. NaN !=
     # NaN under Python equality; that is NOT numerical nondeterminism.
@@ -37,16 +45,19 @@ def test_complete_baselines_retain_deterministic_research_only_scores():
     assert all(np.isfinite(x).all() for x in samples.values())
 
 
-@pytest.mark.parametrize("kind,pattern", [
-    ("missing-price", "complete finite positive"),
-    ("zero-price", "complete finite positive"),
-    ("negative-price", "complete finite positive"),
-    ("infinite-price", "complete finite positive"),
-    ("missing-iv", "same-session complete"),
-    ("zero-iv", "same-session complete"),
-    ("infinite-iv", "same-session complete"),
-    ("missing-iv-row", "same-session complete"),
-])
+@pytest.mark.parametrize(
+    "kind,pattern",
+    [
+        ("missing-price", "complete finite positive"),
+        ("zero-price", "complete finite positive"),
+        ("negative-price", "complete finite positive"),
+        ("infinite-price", "complete finite positive"),
+        ("missing-iv", "same-session complete"),
+        ("zero-iv", "same-session complete"),
+        ("infinite-iv", "same-session complete"),
+        ("missing-iv-row", "same-session complete"),
+    ],
+)
 def test_no_missing_historical_stress_observation_may_be_skipped(kind, pattern):
     px, iv = _panels()
     if kind == "missing-price":
@@ -71,10 +82,18 @@ def test_no_missing_historical_stress_observation_may_be_skipped(kind, pattern):
         walk_forward_ladder(px, iv, min_train=756)
 
 
-@pytest.mark.parametrize("kind", [
-    "price-strings", "price-bools", "vix-strings", "vix-bools",
-    "duplicate-price-time", "reverse-vix-time", "mixed-timezone",
-])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "price-strings",
+        "price-bools",
+        "vix-strings",
+        "vix-bools",
+        "duplicate-price-time",
+        "reverse-vix-time",
+        "mixed-timezone",
+    ],
+)
 def test_untyped_or_conflicting_source_clocks_rejected(kind):
     px, iv = _panels()
     if kind == "price-strings":
@@ -95,12 +114,23 @@ def test_untyped_or_conflicting_source_clocks_rejected(kind):
         walk_forward_ladder(px, iv, min_train=756)
 
 
-@pytest.mark.parametrize("kwargs", [
-    {"horizon": 0}, {"horizon": True}, {"horizon": "21"},
-    {"horizon": 253}, {"min_train": True}, {"min_train": 40},
-    {"step": 0}, {"step": 1}, {"step": 20},
-    {"step": True}, {"step": "21"}, {"candidate": "unregistered"},
-])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"horizon": 0},
+        {"horizon": True},
+        {"horizon": "21"},
+        {"horizon": 253},
+        {"min_train": True},
+        {"min_train": 40},
+        {"step": 0},
+        {"step": 1},
+        {"step": 20},
+        {"step": True},
+        {"step": "21"},
+        {"candidate": "unregistered"},
+    ],
+)
 def test_invalid_or_overlapping_baseline_protocol_is_not_scored(kwargs):
     px, iv = _panels()
     with pytest.raises(ValueError, match="baseline|unsupported"):

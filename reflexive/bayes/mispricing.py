@@ -16,6 +16,7 @@ Wide posterior -> no trade, however juicy the gap looks.
 
 All implied reads are labeled with their source and proxy limitations.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -28,9 +29,9 @@ import pandas as pd
 class Assumption:
     name: str
     label: str
-    implied: float            # market-implied estimate (level)
-    implied_std: float        # typical 1-month move of the implied read
-    source: str               # where the implied read came from
+    implied: float  # market-implied estimate (level)
+    implied_std: float  # typical 1-month move of the implied read
+    source: str  # where the implied read came from
     units: str = ""
 
 
@@ -39,14 +40,14 @@ class Posterior:
     name: str
     implied: float
     implied_std: float
-    evidence_est: float       # what the 10-factor evidence implies
+    evidence_est: float  # what the 10-factor evidence implies
     evidence_std: float
     posterior: float
     posterior_std: float
-    edge: float               # posterior - implied (in native units)
-    edge_z: float             # edge / posterior_std  (the bet signal)
-    repricing_p: float         # P(the implied prior itself reprices)
-    bet_score: float           # edge_z * repricing_p
+    edge: float  # posterior - implied (in native units)
+    edge_z: float  # edge / posterior_std  (the bet signal)
+    repricing_p: float  # P(the implied prior itself reprices)
+    bet_score: float  # edge_z * repricing_p
     evidence_notes: list = field(default_factory=list)
 
 
@@ -79,48 +80,78 @@ def extract_implied_prior(state) -> dict[str, Assumption]:
     if "SPY" in state.close.columns:
         if "^VIX" in state.close.columns:
             v = _last(state.close["^VIX"])
-            out["vol"] = Assumption("vol", "Market-implied vol", v, v * 0.2,
-                                    "VIX", "pts")
+            out["vol"] = Assumption(
+                "vol", "Market-implied vol", v, v * 0.2, "VIX", "pts"
+            )
         else:
-            rv = (np.log(state.close["SPY"]).diff().rolling(21).std()
-                  * np.sqrt(252) * 100).dropna()
+            rv = (
+                np.log(state.close["SPY"]).diff().rolling(21).std() * np.sqrt(252) * 100
+            ).dropna()
             if len(rv):
                 out["vol"] = Assumption(
-                    "vol", "Realized vol (implied proxy)", _last(rv),
-                    _typical_move(rv), "21d realized vol; no options feed",
-                    "pts")
+                    "vol",
+                    "Realized vol (implied proxy)",
+                    _last(rv),
+                    _typical_move(rv),
+                    "21d realized vol; no options feed",
+                    "pts",
+                )
 
     if m is None or m.empty:
         # price-only mode: vol read only; macro assumptions need FRED
-        return {k: a for k, a in out.items()
-                if pd.notna(a.implied) and pd.notna(a.implied_std)}
+        return {
+            k: a
+            for k, a in out.items()
+            if pd.notna(a.implied) and pd.notna(a.implied_std)
+        }
 
     if "T10YIE" in m:
         s = m["T10YIE"].dropna()
         if len(s):
             out["inflation"] = Assumption(
-                "inflation", "Market-implied inflation", _last(s),
-                _typical_move(s), "10y breakeven (T10YIE); term proxy", "pp")
+                "inflation",
+                "Market-implied inflation",
+                _last(s),
+                _typical_move(s),
+                "10y breakeven (T10YIE); term proxy",
+                "pp",
+            )
     if "DGS10" in m and "T10YIE" in m:
         s = (m["DGS10"] - m["T10YIE"]).dropna()
         if len(s):
             out["real_yield"] = Assumption(
-                "real_yield", "Market-implied real yield", _last(s),
-                _typical_move(s), "10y nominal - breakeven", "pp")
+                "real_yield",
+                "Market-implied real yield",
+                _last(s),
+                _typical_move(s),
+                "10y nominal - breakeven",
+                "pp",
+            )
     if "DGS10" in m and "DGS2" in m:
         s = (m["DGS10"] - m["DGS2"]).dropna()
         if len(s):
             out["growth"] = Assumption(
-                "growth", "Market-implied growth (curve slope)", _last(s),
-                _typical_move(s), "10y-2y slope; directional proxy", "pp")
+                "growth",
+                "Market-implied growth (curve slope)",
+                _last(s),
+                _typical_move(s),
+                "10y-2y slope; directional proxy",
+                "pp",
+            )
     if "BAMLH0A0HYM2" in m:
         s = m["BAMLH0A0HYM2"].dropna()
         if len(s):
             out["credit"] = Assumption(
-                "credit", "Market-implied credit stress", _last(s),
-                _typical_move(s), "HY spread; default-concern proxy", "bps")
-    return {k: a for k, a in out.items()
-            if pd.notna(a.implied) and pd.notna(a.implied_std)}
+                "credit",
+                "Market-implied credit stress",
+                _last(s),
+                _typical_move(s),
+                "HY spread; default-concern proxy",
+                "bps",
+            )
+    return {
+        k: a for k, a in out.items() if pd.notna(a.implied) and pd.notna(a.implied_std)
+    }
 
 
 def _z(s: pd.Series, window: int = 252) -> pd.Series:
@@ -205,8 +236,7 @@ def evidence_for_assumption(state, name: str, params=None):
             add("weekend gold fear (PAXG)", oh["weekend_fear"])
         fund = f.get("fundamental")
         if fund is not None and "expect_gap_infl" in fund:
-            add("inflation expectation gap",
-                _z(fund["expect_gap_infl"].dropna()))
+            add("inflation expectation gap", _z(fund["expect_gap_infl"].dropna()))
     elif name == "real_yield":
         fc = f.get("fincond")
         if fc is not None and "real_10y" in fc:
@@ -285,8 +315,12 @@ def _channel_pressure_z(state) -> pd.Series:
         # NOTE: was `from .events import ...` -- broke in the feature-hierarchy
         # reorg (no reflexive/bayes/events.py); the function lives in core.
         from ..core.events import decompose_gold_move
-        gold_ret = state.close["GLD"].pct_change() \
-            if "GLD" in state.close else state.close["SPY"].pct_change()
+
+        gold_ret = (
+            state.close["GLD"].pct_change()
+            if "GLD" in state.close
+            else state.close["SPY"].pct_change()
+        )
         m = state.macro
         d_ry = m["DGS10"].diff() if m is not None and "DGS10" in m else None
         _, dom = decompose_gold_move(gold_ret, d_real_yield=d_ry)
@@ -296,8 +330,9 @@ def _channel_pressure_z(state) -> pd.Series:
         return pd.Series(0.0, index=idx)
 
 
-def bayesian_update(prior_mean: float, prior_var: float,
-                    obs_mean: float, obs_var: float):
+def bayesian_update(
+    prior_mean: float, prior_var: float, obs_mean: float, obs_var: float
+):
     """Gaussian conjugate update. Returns (posterior_mean, posterior_var)."""
     p_prior, p_obs = 1.0 / prior_var, 1.0 / obs_var
     post_var = 1.0 / (p_prior + p_obs)
@@ -341,24 +376,31 @@ def mispricing_report(state) -> pd.DataFrame:
     for name, a in priors.items():
         ev_est, ev_std, notes = evidence_for_assumption(state, name)
         post, post_var = bayesian_update(
-            a.implied, a.implied_std ** 2,
-            a.implied + ev_est, ev_std ** 2)
+            a.implied, a.implied_std**2, a.implied + ev_est, ev_std**2
+        )
         post_std = float(np.sqrt(post_var))
         edge = post - a.implied
         edge_z = edge / post_std if post_std > 0 else 0.0
-        rows.append({
-            "assumption": name, "label": a.label,
-            "implied": round(a.implied, 3), "implied_std": round(a.implied_std, 3),
-            "evidence_est": round(ev_est, 3),
-            "posterior": round(post, 3), "posterior_std": round(post_std, 3),
-            "edge": round(edge, 3), "edge_z": round(float(edge_z), 2),
-            "repricing_p": round(rp, 2),
-            "bet_score": round(float(edge_z) * rp, 2),
-            "source": a.source,
-            "evidence_notes": [(t, round(z, 2)) for t, z, _ in notes],
-        })
+        rows.append(
+            {
+                "assumption": name,
+                "label": a.label,
+                "implied": round(a.implied, 3),
+                "implied_std": round(a.implied_std, 3),
+                "evidence_est": round(ev_est, 3),
+                "posterior": round(post, 3),
+                "posterior_std": round(post_std, 3),
+                "edge": round(edge, 3),
+                "edge_z": round(float(edge_z), 2),
+                "repricing_p": round(rp, 2),
+                "bet_score": round(float(edge_z) * rp, 2),
+                "source": a.source,
+                "evidence_notes": [(t, round(z, 2)) for t, z, _ in notes],
+            }
+        )
     df = pd.DataFrame(rows)
     if not df.empty:
-        df = df.sort_values("bet_score", key=lambda s: s.abs(),
-                            ascending=False).reset_index(drop=True)
+        df = df.sort_values(
+            "bet_score", key=lambda s: s.abs(), ascending=False
+        ).reset_index(drop=True)
     return df

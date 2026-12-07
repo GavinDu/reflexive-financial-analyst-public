@@ -4,6 +4,7 @@ Integrity detects accidental mutation and ordinary row edits. It is NOT a
 signature against a privileged attacker who can replace the full database.
 Production custody requires external immutable storage and attestation.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -15,8 +16,13 @@ from pathlib import Path
 
 
 def _encoded(value: object) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
 
 
 def sha256_file(path: str | Path) -> str:
@@ -30,19 +36,34 @@ def sha256_file(path: str | Path) -> str:
 def git_revision(root: str | Path) -> dict:
     """Record repository commit and dirty status; cannot infer cleaned code."""
     try:
-        p = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
-                           capture_output=True, text=True, check=True)
-        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
-                               capture_output=True, text=True, check=True)
+        p = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        dirty = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     except (OSError, subprocess.CalledProcessError):
         return {"commit": None, "clean": False, "status": "unknown_revision"}
-    return {"commit": p.stdout.strip(),
-            "clean": not bool(dirty.stdout.strip()),
-            "status": "recorded"}
+    return {
+        "commit": p.stdout.strip(),
+        "clean": not bool(dirty.stdout.strip()),
+        "status": "recorded",
+    }
 
 
-def build_manifest(*, decision_asof: str, files: dict[str, str | Path],
-                   config: dict, source_version: dict) -> dict:
+def build_manifest(
+    *,
+    decision_asof: str,
+    files: dict[str, str | Path],
+    config: dict,
+    source_version: dict,
+) -> dict:
     dt = datetime.fromisoformat(decision_asof)
     if dt.tzinfo is None:
         raise ValueError("decision_asof needs an explicit timezone")
@@ -53,12 +74,14 @@ def build_manifest(*, decision_asof: str, files: dict[str, str | Path],
         key = str(name)
         if not key or key in paths:
             raise ValueError("manifest source names must be unique")
-        paths[key] = {"path": str(Path(path).resolve()),
-                      "sha256": sha256_file(path)}
-    data = {"schema": "rfa/run-manifest/1",
-            "decision_asof": dt.astimezone(UTC).isoformat(),
-            "inputs": paths, "config": config,
-            "source_version": source_version}
+        paths[key] = {"path": str(Path(path).resolve()), "sha256": sha256_file(path)}
+    data = {
+        "schema": "rfa/run-manifest/1",
+        "decision_asof": dt.astimezone(UTC).isoformat(),
+        "inputs": paths,
+        "config": config,
+        "source_version": source_version,
+    }
     data["manifest_sha256"] = hashlib.sha256(_encoded(data)).hexdigest()
     return data
 
@@ -120,13 +143,16 @@ class AuditLog:
         """)
         self.conn.commit()
 
-    def append(self, event_type: str, payload: dict,
-               recorded_at: str | None = None) -> str:
-        if (not isinstance(event_type, str) or not event_type.strip()
-                or not isinstance(payload, dict)):
+    def append(
+        self, event_type: str, payload: dict, recorded_at: str | None = None
+    ) -> str:
+        if (
+            not isinstance(event_type, str)
+            or not event_type.strip()
+            or not isinstance(payload, dict)
+        ):
             raise ValueError("invalid audit event")
-        when = (datetime.now(UTC).isoformat()
-                if recorded_at is None else recorded_at)
+        when = datetime.now(UTC).isoformat() if recorded_at is None else recorded_at
         if not isinstance(when, str) or not when:
             raise ValueError("audit event needs UTC timestamp")
         dt = datetime.fromisoformat(when)
@@ -142,19 +168,22 @@ class AuditLog:
             self.verify()
             prior = self.conn.execute(
                 "SELECT sequence,event_sha256,recorded_at FROM audit_events "
-                "ORDER BY sequence DESC LIMIT 1").fetchone()
+                "ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
             # A caller-provided historic timestamp must not reorder the local
             # chain, even though external trusted clock custody is absent.
             if prior and dt < datetime.fromisoformat(prior[2]):
                 raise ValueError("audit clock moved backward")
             next_sequence = int(prior[0]) + 1 if prior else 1
             previous = str(prior[1]) if prior else "0" * 64
-            digest = hashlib.sha256(_encoded(
-                [next_sequence, when, event_type, encoded_payload, previous])).hexdigest()
+            digest = hashlib.sha256(
+                _encoded([next_sequence, when, event_type, encoded_payload, previous])
+            ).hexdigest()
             self.conn.execute(
                 "INSERT INTO audit_events(sequence,recorded_at,event_type,"
                 "payload,previous_sha256,event_sha256) VALUES(?,?,?,?,?,?)",
-                (next_sequence, when, event_type, encoded_payload, previous, digest))
+                (next_sequence, when, event_type, encoded_payload, previous, digest),
+            )
             self.conn.commit()
             return digest
         except BaseException:
@@ -169,12 +198,15 @@ class AuditLog:
         integrity check, never a WORM attestation.
         """
         if expected_tip_sha256 is not None and (
-                len(expected_tip_sha256) != 64 or
-                any(ch not in "0123456789abcdef" for ch in expected_tip_sha256)):
+            len(expected_tip_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in expected_tip_sha256)
+        ):
             raise ValueError("expected audit tip must be SHA-256")
-        rows = self.conn.execute("SELECT sequence,recorded_at,event_type,payload,"
-                                 "previous_sha256,event_sha256 "
-                                 "FROM audit_events ORDER BY sequence").fetchall()
+        rows = self.conn.execute(
+            "SELECT sequence,recorded_at,event_type,payload,"
+            "previous_sha256,event_sha256 "
+            "FROM audit_events ORDER BY sequence"
+        ).fetchall()
         prior = "0" * 64
         last_instant: datetime | None = None
         for expected, row in enumerate(rows, start=1):
@@ -185,28 +217,34 @@ class AuditLog:
             try:
                 instant = datetime.fromisoformat(when)
                 decoded = json.loads(payload)
-                if (instant.tzinfo is None
-                        or instant.astimezone(UTC).isoformat() != when
-                        or not isinstance(event_type, str)
-                        or not event_type.strip()
-                        or not isinstance(decoded, dict)
-                        or _encoded(decoded).decode() != payload):
+                if (
+                    instant.tzinfo is None
+                    or instant.astimezone(UTC).isoformat() != when
+                    or not isinstance(event_type, str)
+                    or not event_type.strip()
+                    or not isinstance(decoded, dict)
+                    or _encoded(decoded).decode() != payload
+                ):
                     raise ValueError("invalid audit event contract")
             except (ValueError, TypeError, AttributeError) as exc:
                 raise ValueError("invalid audit event chronology or payload") from exc
             if last_instant is not None and instant < last_instant:
                 raise ValueError("audit event timeline moved backward")
-            correct = hashlib.sha256(_encoded(
-                [sequence, when, event_type, payload, previous])).hexdigest()
+            correct = hashlib.sha256(
+                _encoded([sequence, when, event_type, payload, previous])
+            ).hexdigest()
             if sequence != expected or previous != prior or stored != correct:
                 raise ValueError("audit event chain tampered or missing")
             prior = stored
             last_instant = instant
         if expected_tip_sha256 is not None and prior != expected_tip_sha256:
             raise ValueError("audit chain disagrees with externally pinned tip")
-        return {"n_events": len(rows), "tip_sha256": prior,
-                "verified": bool(rows),
-                "external_tip_checked": expected_tip_sha256 is not None}
+        return {
+            "n_events": len(rows),
+            "tip_sha256": prior,
+            "verified": bool(rows),
+            "external_tip_checked": expected_tip_sha256 is not None,
+        }
 
     def close(self) -> None:
         self.conn.close()

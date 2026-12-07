@@ -1,6 +1,5 @@
 """Price-only mode (no FRED) must not crash any strategy (README promises it)."""
 
-import numpy as np
 import pandas as pd
 
 from reflexive.core import strategies as S

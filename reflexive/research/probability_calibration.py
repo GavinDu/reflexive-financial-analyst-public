@@ -4,9 +4,8 @@ A calibration report is research evidence, NOT trade authorization. The fitter
 only uses labels that were already observable at the first holdout forecast.
 All evaluation metrics are measured on a disjoint later chronological holdout.
 """
-from __future__ import annotations
 
-from datetime import datetime, timezone
+from __future__ import annotations
 
 import numpy as np
 import pandas as pd
@@ -32,20 +31,28 @@ def brier_decomposition(probabilities, outcomes, bins: int = 10) -> dict:
     # np.asarray(..., dtype=float) silently promotes "0.9" and True to
     # credible quantitative observations, bypassing the typed ledger.
     raw_p, raw_y = np.asarray(probabilities), np.asarray(outcomes)
-    if (type(bins) is not int or not 2 <= bins <= 1000
-            or raw_p.ndim != 1 or raw_y.shape != raw_p.shape
-            or not len(raw_p)
-            or raw_p.dtype.kind not in "iuf"
-            or raw_y.dtype.kind not in "iuf"):
+    if (
+        type(bins) is not int
+        or not 2 <= bins <= 1000
+        or raw_p.ndim != 1
+        or raw_y.shape != raw_p.shape
+        or not len(raw_p)
+        or raw_p.dtype.kind not in "iuf"
+        or raw_y.dtype.kind not in "iuf"
+    ):
         raise ValueError("invalid binary probabilities, labels, or bins")
     try:
         p = np.asarray(raw_p, dtype=float)
         y = np.asarray(raw_y, dtype=float)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("invalid binary probabilities, labels, or bins") from exc
-    if (not np.isfinite(p).all() or not np.isfinite(y).all()
-            or (p < 0).any() or (p > 1).any()
-            or not np.isin(y, [0.0, 1.0]).all()):
+    if (
+        not np.isfinite(p).all()
+        or not np.isfinite(y).all()
+        or (p < 0).any()
+        or (p > 1).any()
+        or not np.isin(y, [0.0, 1.0]).all()
+    ):
         raise ValueError("invalid binary probabilities, labels, or bins")
     n = len(p)
     base = float(y.mean())
@@ -76,8 +83,12 @@ def brier_decomposition(probabilities, outcomes, bins: int = 10) -> dict:
         "murphy_residual": float(brier - (reliability - resolution + uncertainty)),
         "ece_equal_width": ece,
         "bin_counts": bucket_counts,
-        "log_loss": float(-np.mean(y * np.log(np.clip(p, 1e-12, 1.0))
-                                   + (1 - y) * np.log(np.clip(1 - p, 1e-12, 1.0)))),
+        "log_loss": float(
+            -np.mean(
+                y * np.log(np.clip(p, 1e-12, 1.0))
+                + (1 - y) * np.log(np.clip(1 - p, 1e-12, 1.0))
+            )
+        ),
     }
 
 
@@ -85,12 +96,18 @@ def _fit_platt(scores: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
     """Regularized logistic calibration of existing logit-like forecast scores."""
     x = (scores - scores.mean()) / max(scores.std(), 1e-8)
     y = labels
+
     def objective(ab):
         probability = np.clip(expit(ab[0] * x + ab[1]), 1e-12, 1 - 1e-12)
         nll = -np.mean(y * np.log(probability) + (1 - y) * np.log(1 - probability))
         return float(nll + 0.01 * ab[0] ** 2)
-    fit = minimize(objective, [0.0, float(np.log(y.mean() / (1 - y.mean())))],
-                   method="L-BFGS-B", bounds=[(-20.0, 20.0), (-20.0, 20.0)])
+
+    fit = minimize(
+        objective,
+        [0.0, float(np.log(y.mean() / (1 - y.mean())))],
+        method="L-BFGS-B",
+        bounds=[(-20.0, 20.0), (-20.0, 20.0)],
+    )
     if not fit.success or not np.isfinite(fit.x).all():
         raise ValueError("Platt optimization failed: cannot attest calibration")
     return float(fit.x[0]), float(fit.x[1])
@@ -99,7 +116,8 @@ def _fit_platt(scores: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
 def _validated_records(records: list[dict]) -> list[tuple]:
     """Validate timestamped forecast/label evidence once for all evaluators."""
     if not isinstance(records, list) or not all(
-            isinstance(row, dict) for row in records):
+        isinstance(row, dict) for row in records
+    ):
         raise ValueError("calibration records must be an array of observations")
     parsed = []
     for row in records:
@@ -110,7 +128,9 @@ def _validated_records(records: list[dict]) -> list[tuple]:
         if type(retrospective) is not bool:
             raise ValueError("recorded_after_outcome must be a strict boolean")
         if retrospective:
-            raise ValueError("retrospective forecast evidence is ineligible for calibration")
+            raise ValueError(
+                "retrospective forecast evidence is ineligible for calibration"
+            )
         issue = _utc(row["issued_at"])
         available = _utc(row["label_available_at"])
         # Do not silently turn an LLM-provided text probability, boolean or
@@ -121,11 +141,15 @@ def _validated_records(records: list[dict]) -> list[tuple]:
         try:
             score = float(score_raw)
         except (ValueError, TypeError, OverflowError) as exc:
-            raise ValueError("forecast score must be typed finite numeric evidence") from exc
+            raise ValueError(
+                "forecast score must be typed finite numeric evidence"
+            ) from exc
         outcome_raw = row["outcome"]
-        if (isinstance(outcome_raw, bool)
-                or not isinstance(outcome_raw, (int, float))
-                or outcome_raw not in (0, 1, 0.0, 1.0)):
+        if (
+            isinstance(outcome_raw, bool)
+            or not isinstance(outcome_raw, (int, float))
+            or outcome_raw not in (0, 1, 0.0, 1.0)
+        ):
             raise ValueError("outcome must be exactly binary numeric evidence")
         outcome = int(outcome_raw)
         if not np.isfinite(score) or available <= issue:
@@ -134,15 +158,16 @@ def _validated_records(records: list[dict]) -> list[tuple]:
         if not isinstance(regime, str) or not regime.strip():
             raise ValueError("regime must be an explicit nonblank label")
         case_id = row.get("case_id", "")
-        if "case_id" in row and (not isinstance(case_id, str)
-                                  or not case_id.strip()):
+        if "case_id" in row and (not isinstance(case_id, str) or not case_id.strip()):
             raise ValueError("event case_id must be a nonblank string")
         # Absent case identity is retained as an explicitly incomplete
         # *descriptive* sample. It must never receive positive OOS eligibility.
         parsed.append((issue, available, score, outcome, regime, case_id))
     parsed.sort(key=lambda x: x[0])
     if len(set(x[0] for x in parsed)) != len(parsed):
-        raise ValueError("duplicate forecast issue timestamps: define unique forecast cohort")
+        raise ValueError(
+            "duplicate forecast issue timestamps: define unique forecast cohort"
+        )
     # Distinct issuance times do not make observations of the SAME event
     # independent. When supplied, case_id must be unique across folds.
     event_keys = [x[5] for x in parsed if x[5]]
@@ -151,34 +176,48 @@ def _validated_records(records: list[dict]) -> list[tuple]:
     return parsed
 
 
-def chronological_calibration(records: list[dict], *,
-                              train_fraction: float = 0.7,
-                              min_train: int = 80,
-                              min_test: int = 40,
-                              min_class_count: int = 10,
-                              min_brier_skill: float = 0.0) -> dict:
+def chronological_calibration(
+    records: list[dict],
+    *,
+    train_fraction: float = 0.7,
+    min_train: int = 80,
+    min_test: int = 40,
+    min_class_count: int = 10,
+    min_brier_skill: float = 0.0,
+) -> dict:
     """Fit only on past labeled examples and assess a chronological holdout.
 
     records: issued_at, label_available_at, score, outcome (0/1), optional
     regime and case_id. All times must include UTC offsets. Score is NOT
     interpreted as a probability and must not contain post-outcome features.
     """
-    if (type(train_fraction) not in (float, int)
-            or not np.isfinite(train_fraction)
-            or not 0.4 <= train_fraction <= 0.9):
+    if (
+        type(train_fraction) not in (float, int)
+        or not np.isfinite(train_fraction)
+        or not 0.4 <= train_fraction <= 0.9
+    ):
         raise ValueError("train_fraction outside validated range")
-    if (any(type(k) is not int for k in (
-            min_train, min_test, min_class_count))
-            or min_train < 10 or min_test < 10 or min_class_count < 2):
+    if (
+        any(type(k) is not int for k in (min_train, min_test, min_class_count))
+        or min_train < 10
+        or min_test < 10
+        or min_class_count < 2
+    ):
         raise ValueError("minimum samples must be positive and meaningful")
-    if (type(min_brier_skill) not in (float, int)
-            or not np.isfinite(min_brier_skill)
-            or not 0 <= min_brier_skill <= 1):
+    if (
+        type(min_brier_skill) not in (float, int)
+        or not np.isfinite(min_brier_skill)
+        or not 0 <= min_brier_skill <= 1
+    ):
         raise ValueError("invalid minimum Brier skill threshold")
     parsed = _validated_records(records)
     if len(parsed) < min_train + min_test:
-        return {"status": "insufficient_evidence", "calibration_eligible": False,
-                "reason_codes": ["too_few_forecasts"], "n": len(parsed)}
+        return {
+            "status": "insufficient_evidence",
+            "calibration_eligible": False,
+            "reason_codes": ["too_few_forecasts"],
+            "n": len(parsed),
+        }
     boundary = max(1, int(len(parsed) * train_fraction))
     t0 = parsed[boundary][0]
     # At an identical timestamp the label and next forecast have unknown
@@ -193,12 +232,20 @@ def chronological_calibration(records: list[dict], *,
     if len(test) < min_test:
         reasons.append("too_few_holdout_forecasts")
     y_train = np.array([x[3] for x in training], dtype=float)
-    if len(y_train) and min(int(y_train.sum()), len(y_train) - int(y_train.sum())) < min_class_count:
+    if (
+        len(y_train)
+        and min(int(y_train.sum()), len(y_train) - int(y_train.sum())) < min_class_count
+    ):
         reasons.append("insufficient_training_class_balance")
     if reasons:
-        return {"status": "insufficient_evidence", "calibration_eligible": False,
-                "reason_codes": reasons, "n": len(parsed),
-                "n_time_eligible_train": len(training), "n_holdout": len(test)}
+        return {
+            "status": "insufficient_evidence",
+            "calibration_eligible": False,
+            "reason_codes": reasons,
+            "n": len(parsed),
+            "n_time_eligible_train": len(training),
+            "n_holdout": len(test),
+        }
     x_train = np.array([x[2] for x in training], dtype=float)
     x_test = np.array([x[2] for x in test], dtype=float)
     y_test = np.array([x[3] for x in test], dtype=float)
@@ -226,15 +273,22 @@ def chronological_calibration(records: list[dict], *,
         "calibration_eligible": not reasons,
         "reason_codes": reasons or ["positive_holdout_brier_skill"],
         "method": "regularized_platt_chronological_one_holdout",
-        "model": {"slope": slope, "intercept": intercept,
-                  "score_mean": mean, "score_std": std},
-        "n": len(parsed), "n_time_eligible_train": len(training),
+        "model": {
+            "slope": slope,
+            "intercept": intercept,
+            "score_mean": mean,
+            "score_std": std,
+        },
+        "n": len(parsed),
+        "n_time_eligible_train": len(training),
         "n_holdout": len(test),
         "first_holdout_issued_at": t0.isoformat(),
         "last_holdout_issued_at": test[-1][0].isoformat(),
-        "training_prior": base, "holdout_baseline_brier": base_brier,
+        "training_prior": base,
+        "holdout_baseline_brier": base_brier,
         "holdout_brier_skill": skill,
-        "holdout": metrics, "regimes": regime_scores,
+        "holdout": metrics,
+        "regimes": regime_scores,
         "limitations": [
             "Single chronological holdout: use repeated nested rolling folds for promotion.",
             "Scores and outcome labels require independent point-in-time provenance.",
@@ -246,14 +300,17 @@ def chronological_calibration(records: list[dict], *,
     }
 
 
-def rolling_origin_calibration(records: list[dict], *,
-                               min_train: int = 80,
-                               test_size: int = 20,
-                               min_class_count: int = 10,
-                               min_folds: int = 8,
-                               min_regime_n: int = 40,
-                               min_brier_skill: float = 0.0,
-                               n_boot: int = 1000) -> dict:
+def rolling_origin_calibration(
+    records: list[dict],
+    *,
+    min_train: int = 80,
+    test_size: int = 20,
+    min_class_count: int = 10,
+    min_folds: int = 8,
+    min_regime_n: int = 40,
+    min_brier_skill: float = 0.0,
+    n_boot: int = 1000,
+) -> dict:
     """Walk-forward calibrated reliability without overlapping holdout folds.
 
     The Platt parameters are re-estimated using only forecasts whose labels
@@ -263,22 +320,39 @@ def rolling_origin_calibration(records: list[dict], *,
     """
     from .baselines import paired_block_bootstrap
 
-    if (any(type(k) is not int for k in (
-            min_train, test_size, min_folds, min_regime_n,
-            min_class_count, n_boot))
-            or min_train < 20 or test_size < 5 or min_folds < 3
-            or min_regime_n < 1 or min_class_count < 2
-            or not 1 <= n_boot <= 100_000
-            or type(min_brier_skill) not in (float, int)
-            or not np.isfinite(min_brier_skill)
-            or not 0 <= min_brier_skill <= 1):
+    if (
+        any(
+            type(k) is not int
+            for k in (
+                min_train,
+                test_size,
+                min_folds,
+                min_regime_n,
+                min_class_count,
+                n_boot,
+            )
+        )
+        or min_train < 20
+        or test_size < 5
+        or min_folds < 3
+        or min_regime_n < 1
+        or min_class_count < 2
+        or not 1 <= n_boot <= 100_000
+        or type(min_brier_skill) not in (float, int)
+        or not np.isfinite(min_brier_skill)
+        or not 0 <= min_brier_skill <= 1
+    ):
         raise ValueError("invalid rolling calibration sample requirements")
     parsed = _validated_records(records)
     folds = []
     predictions = []
     if len(parsed) < min_train + test_size:
-        return {"status": "insufficient_evidence", "calibration_eligible": False,
-                "reason_codes": ["too_few_forecasts"], "n": len(parsed)}
+        return {
+            "status": "insufficient_evidence",
+            "calibration_eligible": False,
+            "reason_codes": ["too_few_forecasts"],
+            "n": len(parsed),
+        }
     fold_starts = list(range(min_train, len(parsed) - test_size + 1, test_size))
     # A partial final holdout cannot be silently discarded: its outcomes
     # may contain the model's worst errors. A preregistered roll-forward
@@ -290,38 +364,55 @@ def rolling_origin_calibration(records: list[dict], *,
         # the source label to have matured strictly before this fold.
         available = [x for x in parsed[:start] if x[1] < now]
         if len(available) < min_train:
-            folds.append({"first_holdout_issued_at": now.isoformat(),
-                          "status": "insufficient_time_eligible_labels",
-                          "n_training": len(available)})
+            folds.append(
+                {
+                    "first_holdout_issued_at": now.isoformat(),
+                    "status": "insufficient_time_eligible_labels",
+                    "n_training": len(available),
+                }
+            )
             continue
         train_labels = np.asarray([x[3] for x in available], dtype=float)
-        if min(int(train_labels.sum()),
-               len(train_labels) - int(train_labels.sum())) < min_class_count:
-            folds.append({"first_holdout_issued_at": now.isoformat(),
-                          "status": "insufficient_class_balance",
-                          "n_training": len(available)})
+        if (
+            min(int(train_labels.sum()), len(train_labels) - int(train_labels.sum()))
+            < min_class_count
+        ):
+            folds.append(
+                {
+                    "first_holdout_issued_at": now.isoformat(),
+                    "status": "insufficient_class_balance",
+                    "n_training": len(available),
+                }
+            )
             continue
         train_scores = np.asarray([x[2] for x in available], dtype=float)
-        test = parsed[start:start + test_size]
+        test = parsed[start : start + test_size]
         slope, intercept = _fit_platt(train_scores, train_labels)
         center = float(train_scores.mean())
         scale = max(float(train_scores.std()), 1e-8)
-        prob = expit(slope * ((np.asarray([x[2] for x in test]) -
-                                center) / scale) + intercept)
+        prob = expit(
+            slope * ((np.asarray([x[2] for x in test]) - center) / scale) + intercept
+        )
         true = np.asarray([x[3] for x in test], dtype=float)
         prior = float(train_labels.mean())
         score = float(np.mean((prob - true) ** 2))
         reference = float(np.mean((prior - true) ** 2))
-        folds.append({
-            "first_holdout_issued_at": now.isoformat(),
-            "last_holdout_issued_at": test[-1][0].isoformat(),
-            "status": "evaluated",
-            "n_training": len(available), "n_holdout": len(test),
-            "brier": score, "base_rate_brier": reference,
-            "paired_improvement": reference - score,
-        })
-        predictions.extend((float(p), float(t), float(prior), item[4])
-                           for p, t, item in zip(prob, true, test))
+        folds.append(
+            {
+                "first_holdout_issued_at": now.isoformat(),
+                "last_holdout_issued_at": test[-1][0].isoformat(),
+                "status": "evaluated",
+                "n_training": len(available),
+                "n_holdout": len(test),
+                "brier": score,
+                "base_rate_brier": reference,
+                "paired_improvement": reference - score,
+            }
+        )
+        predictions.extend(
+            (float(p), float(t), float(prior), item[4])
+            for p, t, item in zip(prob, true, test)
+        )
     valid = [f for f in folds if f["status"] == "evaluated"]
     n_skipped = len(folds) - len(valid)
     reasons = []
@@ -345,20 +436,23 @@ def rolling_origin_calibration(records: list[dict], *,
             "status": "insufficient_evidence",
             "calibration_eligible": False,
             "reason_codes": reasons or ["no_valid_rolling_folds"],
-            "n": len(parsed), "n_valid_folds": 0,
-            "n_scheduled_folds": len(folds), "n_skipped_folds": n_skipped,
-            "n_unscored_forecasts": n_unscored, "folds": folds,
-            "promotion_authorized": False, "broker_execution_allowed": False,
+            "n": len(parsed),
+            "n_valid_folds": 0,
+            "n_scheduled_folds": len(folds),
+            "n_skipped_folds": n_skipped,
+            "n_unscored_forecasts": n_unscored,
+            "folds": folds,
+            "promotion_authorized": False,
+            "broker_execution_allowed": False,
         }
-    p, y, base = (np.asarray([x[i] for x in predictions])
-                  for i in (0, 1, 2))
+    p, y, base = (np.asarray([x[i] for x in predictions]) for i in (0, 1, 2))
     metrics = brier_decomposition(p, y)
     base_brier = float(np.mean((base - y) ** 2))
     skill = 1 - metrics["brier"] / base_brier if base_brier > 0 else float("nan")
     fold_diffs = np.asarray([f["paired_improvement"] for f in valid])
     ci = paired_block_bootstrap(
-        fold_diffs, block=min(4, max(1, len(valid) // 2)),
-        n_boot=n_boot, seed=0)
+        fold_diffs, block=min(4, max(1, len(valid) // 2)), n_boot=n_boot, seed=0
+    )
     if ci["verdict"] != "BETTER" or not np.isfinite(skill) or skill <= min_brier_skill:
         reasons.append("no_significant_paired_brier_improvement")
     regimes = {}
@@ -369,10 +463,13 @@ def rolling_origin_calibration(records: list[dict], *,
         coverage = int(mask.sum())
         group_skill = 1 - group_brier / group_base if group_base else float("nan")
         regimes[regime] = {
-            "n": coverage, "brier": group_brier,
-            "base_rate_brier": group_base, "brier_skill": group_skill,
-            "adequate": coverage >= min_regime_n and
-                        np.isfinite(group_skill) and group_skill > min_brier_skill,
+            "n": coverage,
+            "brier": group_brier,
+            "base_rate_brier": group_base,
+            "brier_skill": group_skill,
+            "adequate": coverage >= min_regime_n
+            and np.isfinite(group_skill)
+            and group_skill > min_brier_skill,
         }
         if not regimes[regime]["adequate"]:
             reasons.append("regime_coverage_or_skill_failed")
@@ -381,12 +478,14 @@ def rolling_origin_calibration(records: list[dict], *,
         "calibration_eligible": not reasons,
         "reason_codes": sorted(set(reasons)) or ["rolling_skill_and_coverage_passed"],
         "method": "regularized_platt_rolling_origin",
-        "n": len(parsed), "n_valid_folds": len(valid),
+        "n": len(parsed),
+        "n_valid_folds": len(valid),
         "n_scheduled_folds": len(folds),
         "n_skipped_folds": n_skipped,
         "n_unscored_forecasts": n_unscored,
         "n_holdout_predictions": len(predictions),
-        "folds": folds, "holdout": metrics,
+        "folds": folds,
+        "holdout": metrics,
         "holdout_baseline_brier": base_brier,
         "holdout_brier_skill": float(skill),
         "paired_block_bootstrap": ci,
@@ -397,5 +496,6 @@ def rolling_origin_calibration(records: list[dict], *,
             "Strong tail-dependence, data snooping and deploy-time drift are not resolved.",
             "Every scheduled holdout must be evaluated: skipped or trailing folds fail the screen.",
         ],
-        "promotion_authorized": False, "broker_execution_allowed": False,
+        "promotion_authorized": False,
+        "broker_execution_allowed": False,
     }

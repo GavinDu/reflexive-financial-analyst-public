@@ -21,54 +21,57 @@ candidate -> backtested -> in_review -> promoted
 Guards raise on any out-of-order transition; promotion without an APPROVE
 review raises PermissionError.
 """
+
 from __future__ import annotations
 
 import hashlib
 import importlib
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
 import pandas as pd
 
 from ..bayes.investigate.engine import review_hypothesis
-from ..bayes.investigate.models import (Case, Evidence, Node, NodeType,
-                                 ReviewDecision)
+from ..bayes.investigate.models import Case, Evidence, Node, NodeType, ReviewDecision
 from ..bayes.investigate.store import Store
-from .risk import (benchmark_report, promotion_gates, regime_report,
-                   risk_report, walk_forward)
 from ..core.strategies import strategy_quarterly_accelerator
-
+from .risk import (
+    benchmark_report,
+    promotion_gates,
+    regime_report,
+    walk_forward,
+)
 
 # Promotion thresholds. Conservative by design: the sandbox exists to say no.
 DEFAULT_THRESHOLDS = {
-    "min_oos_sharpe": 0.50,        # walk-forward out-of-sample Sharpe
-    "max_oos_drawdown": -0.30,     # worst acceptable OOS drawdown
-    "min_oos_var95": -0.04,        # daily 95% VaR no worse than -4%
-    "min_regime_sharpe": -0.75,    # no regime where it collapses
+    "min_oos_sharpe": 0.50,  # walk-forward out-of-sample Sharpe
+    "max_oos_drawdown": -0.30,  # worst acceptable OOS drawdown
+    "min_oos_var95": -0.04,  # daily 95% VaR no worse than -4%
+    "min_regime_sharpe": -0.75,  # no regime where it collapses
     "min_information_ratio": 0.0,  # must not lose to the benchmark
-    "min_oos_calmar": 0.30,        # return per unit of worst pain
+    "min_oos_calmar": 0.30,  # return per unit of worst pain
 }
 
 CANDIDATE_KINDS = {"factor", "strategy", "params", "universe"}
 
 
 def _utcnow() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 @dataclass
 class Candidate:
     id: str
     name: str
-    kind: str                      # factor | strategy | params | universe
-    target: str                    # "reflexive.core.strategies.strategy_weekly_trend"
+    kind: str  # factor | strategy | params | universe
+    target: str  # "reflexive.core.strategies.strategy_weekly_trend"
     params: dict = field(default_factory=dict)
     description: str = ""
     created_at: str = field(default_factory=_utcnow)
-    status: str = "candidate"      # candidate|backtested|in_review|promoted|rejected
+    status: str = "candidate"  # candidate|backtested|in_review|promoted|rejected
     report_path: str = ""
     case_id: str = ""
 
@@ -84,16 +87,28 @@ class Registry:
     def _path(self, cid: str) -> Path:
         return self.root / "candidates" / f"{cid}.json"
 
-    def register(self, name: str, kind: str, target: str,
-                 params: dict | None = None, description: str = "") -> Candidate:
+    def register(
+        self,
+        name: str,
+        kind: str,
+        target: str,
+        params: dict | None = None,
+        description: str = "",
+    ) -> Candidate:
         if kind not in CANDIDATE_KINDS:
             raise ValueError(f"kind must be one of {sorted(CANDIDATE_KINDS)}")
-        day = datetime.now(timezone.utc).strftime("%Y%m%d")
+        day = datetime.now(UTC).strftime("%Y%m%d")
         # stable across processes: hashlib, not salted builtin hash()
         digest = hashlib.sha256(f"{name}|{target}".encode()).hexdigest()
         cid = f"{kind[:3].upper()}-{day}-{int(digest[:8], 16) % 10_000:04d}"
-        cand = Candidate(id=cid, name=name, kind=kind, target=target,
-                         params=params or {}, description=description)
+        cand = Candidate(
+            id=cid,
+            name=name,
+            kind=kind,
+            target=target,
+            params=params or {},
+            description=description,
+        )
         self.save(cand)
         return cand
 
@@ -144,16 +159,21 @@ def _regime_labels(close: pd.DataFrame, build_state) -> pd.Series:
     return w["_state"]
 
 
-def run_promotion_protocol(cid: str, close: pd.DataFrame, build_state,
-                           registry: Registry,
-                           thresholds: dict | None = None,
-                           train_days: int = 756, test_days: int = 63,
-                           cost_bps: float = 5,
-                           benchmark_ticker: str = "SPY",
-                           volume: pd.DataFrame | None = None,
-                           macro: pd.DataFrame | None = None,
-                           ohlc: dict | None = None,
-                           engine: str = "vectorized") -> dict:
+def run_promotion_protocol(
+    cid: str,
+    close: pd.DataFrame,
+    build_state,
+    registry: Registry,
+    thresholds: dict | None = None,
+    train_days: int = 756,
+    test_days: int = 63,
+    cost_bps: float = 5,
+    benchmark_ticker: str = "SPY",
+    volume: pd.DataFrame | None = None,
+    macro: pd.DataFrame | None = None,
+    ohlc: dict | None = None,
+    engine: str = "vectorized",
+) -> dict:
     """Run the full quantitative protocol for a candidate. Returns the report.
 
     engine: "vectorized" (fast screening, the default) or "nautilus"
@@ -174,14 +194,29 @@ def run_promotion_protocol(cid: str, close: pd.DataFrame, build_state,
 
     if engine == "nautilus":
         from .nautilus import walk_forward_nautilus
+
         wf = walk_forward_nautilus(
-            close, build_state, weight_fn, ohlc=ohlc, volume=volume,
-            macro=macro, train_days=train_days, test_days=test_days,
-            cost_bps=cost_bps)
+            close,
+            build_state,
+            weight_fn,
+            ohlc=ohlc,
+            volume=volume,
+            macro=macro,
+            train_days=train_days,
+            test_days=test_days,
+            cost_bps=cost_bps,
+        )
     else:
-        wf = walk_forward(close, build_state, weight_fn, train_days=train_days,
-                          test_days=test_days, cost_bps=cost_bps,
-                          volume=volume, macro=macro)
+        wf = walk_forward(
+            close,
+            build_state,
+            weight_fn,
+            train_days=train_days,
+            test_days=test_days,
+            cost_bps=cost_bps,
+            volume=volume,
+            macro=macro,
+        )
     rets = wf["returns"]
     regimes = _regime_labels(close.reindex(rets.index), build_state)
     reg = regime_report(rets, regimes)
@@ -192,11 +227,16 @@ def run_promotion_protocol(cid: str, close: pd.DataFrame, build_state,
     # settlement, fees, broker cash or investable alpha. Fail this separate
     # empirical check regardless of modeled Sharpe or fabricated PASS gates.
     if engine == "nautilus":
-        gates.append({
-            "gate": "native_cross_fold_account_continuity",
-            "value": None, "threshold": 1.0, "op": ">=", "passed": False,
-            "reason": "original PIT market, venue fills and broker custody unattested",
-        })
+        gates.append(
+            {
+                "gate": "native_cross_fold_account_continuity",
+                "value": None,
+                "threshold": 1.0,
+                "op": ">=",
+                "passed": False,
+                "reason": "original PIT market, venue fills and broker custody unattested",
+            }
+        )
 
     report = {
         "candidate_id": cid,
@@ -218,9 +258,12 @@ def run_promotion_protocol(cid: str, close: pd.DataFrame, build_state,
         "broker_execution_allowed": False,
         "native_modeled_cross_fold_account_continuity": (
             bool(wf.get("modeled_cross_fold_account_continuity", False))
-            if engine == "nautilus" else None),
+            if engine == "nautilus"
+            else None
+        ),
         "native_cross_fold_account_continuity_verified": (
-            False if engine == "nautilus" else None),
+            False if engine == "nautilus" else None
+        ),
         "cost_bps": cost_bps,
         "evaluated_at": _utcnow(),
     }
@@ -232,8 +275,9 @@ def run_promotion_protocol(cid: str, close: pd.DataFrame, build_state,
     return report
 
 
-def request_approval(cid: str, registry: Registry, store: Store,
-                     actor: str = "research") -> str:
+def request_approval(
+    cid: str, registry: Registry, store: Store, actor: str = "research"
+) -> str:
     """Open an approval case for a backtested candidate. Returns case id."""
     cand = registry.get(cid)
     if cand.status != "backtested":
@@ -248,48 +292,78 @@ def request_approval(cid: str, registry: Registry, store: Store,
 
     gate_lines = "\n".join(
         f"- {g['gate']}: {g['value']} {g['op']} {g['threshold']} "
-        f"({'PASS' if g['passed'] else 'FAIL'})" for g in report["gates"])
-    store.create_case(Case(
-        id=case_id,
-        title=f"Promote feature '{cand.name}' to live portfolio logic",
-        description=(
-            f"Target: {cand.target} params={cand.params}\n"
-            f"OOS Sharpe {report['oos_risk']['sharpe']:.2f}, "
-            f"max DD {report['oos_risk']['max_drawdown']:.2%}, "
-            f"{report['n_folds']} walk-forward folds.\n"
-            f"Gates:\n{gate_lines}\n"
-            f"HYP: this feature improves the live portfolio's risk/reward. "
-            f"Approval promotes it into the daily loop's live feature set."
-        )), actor=actor)
+        f"({'PASS' if g['passed'] else 'FAIL'})"
+        for g in report["gates"]
+    )
+    store.create_case(
+        Case(
+            id=case_id,
+            title=f"Promote feature '{cand.name}' to live portfolio logic",
+            description=(
+                f"Target: {cand.target} params={cand.params}\n"
+                f"OOS Sharpe {report['oos_risk']['sharpe']:.2f}, "
+                f"max DD {report['oos_risk']['max_drawdown']:.2%}, "
+                f"{report['n_folds']} walk-forward folds.\n"
+                f"Gates:\n{gate_lines}\n"
+                f"HYP: this feature improves the live portfolio's risk/reward. "
+                f"Approval promotes it into the daily loop's live feature set."
+            ),
+        ),
+        actor=actor,
+    )
     hyp_id = f"{case_id}-HYP"
-    store.add_node(Node(id=hyp_id, case_id=case_id, type=NodeType.HYPOTHESIS,
-                        label=f"Promote {cand.name} to live"),
-                   actor=actor)
+    store.add_node(
+        Node(
+            id=hyp_id,
+            case_id=case_id,
+            type=NodeType.HYPOTHESIS,
+            label=f"Promote {cand.name} to live",
+        ),
+        actor=actor,
+    )
     for g in report["gates"]:
-        store.add_evidence(Evidence(
-            id=f"{case_id}-G-{g['gate']}", case_id=case_id,
-            title=f"gate {g['gate']}: {'PASS' if g['passed'] else 'FAIL'}",
-            source="research-sandbox",
-            content_ref=cand.report_path,
-            reliability=0.9), actor=actor)
+        store.add_evidence(
+            Evidence(
+                id=f"{case_id}-G-{g['gate']}",
+                case_id=case_id,
+                title=f"gate {g['gate']}: {'PASS' if g['passed'] else 'FAIL'}",
+                source="research-sandbox",
+                content_ref=cand.report_path,
+                reliability=0.9,
+            ),
+            actor=actor,
+        )
     cand.status = "in_review"
     cand.case_id = case_id
     registry.save(cand)
     return case_id
 
 
-def record_decision(cid: str, registry: Registry, store: Store,
-                    decision: str, reviewer: str, note: str = "") -> None:
+def record_decision(
+    cid: str,
+    registry: Registry,
+    store: Store,
+    decision: str,
+    reviewer: str,
+    note: str = "",
+) -> None:
     """Record the human's decision on a candidate under review."""
     cand = registry.get(cid)
     if cand.status != "in_review" or not cand.case_id:
         raise ValueError(f"candidate {cid} is not under review")
-    review_hypothesis(store, cand.case_id, f"{cand.case_id}-HYP",
-                      ReviewDecision(decision), reviewer=reviewer, note=note,
-                      evidence_considered=[f"{cand.case_id}-G-{g['gate']}"
-                                           for g in json.loads(
-                                               Path(cand.report_path).read_text())["gates"]],
-                      actor=reviewer)
+    review_hypothesis(
+        store,
+        cand.case_id,
+        f"{cand.case_id}-HYP",
+        ReviewDecision(decision),
+        reviewer=reviewer,
+        note=note,
+        evidence_considered=[
+            f"{cand.case_id}-G-{g['gate']}"
+            for g in json.loads(Path(cand.report_path).read_text())["gates"]
+        ],
+        actor=reviewer,
+    )
     if ReviewDecision(decision) == ReviewDecision.REJECT:
         cand.status = "rejected"
         registry.save(cand)
@@ -309,13 +383,15 @@ def finalize_promotion(cid: str, registry: Registry, store: Store) -> Candidate:
         # The independent source-evidence gate is deliberately impossible
         # to pass from the native simulator's self-generated report.
         raise PermissionError(
-            "native simulator is research-only; cannot promote modeled fills")
+            "native simulator is research-only; cannot promote modeled fills"
+        )
     reviews = store.list_reviews(cand.case_id)
     approved = any(r.decision == ReviewDecision.APPROVE for r in reviews)
     if not approved:
         raise PermissionError(
             f"candidate {cid} has no APPROVE review on {cand.case_id}; "
-            "promotion blocked")
+            "promotion blocked"
+        )
     cand.status = "promoted"
     registry.save(cand)
     return cand

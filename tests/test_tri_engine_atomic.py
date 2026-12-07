@@ -107,9 +107,7 @@ def test_unverified_result_cannot_authorize_execution_via_comparison():
     pytest.importorskip("vectorbt")
     pytest.importorskip("nautilus_trader")
     close, target = fixture()
-    out = run_engine_comparison(
-        close, target, assumed_volume_per_bar=100_000
-    )
+    out = run_engine_comparison(close, target, assumed_volume_per_bar=100_000)
     assert out["comparison"]["candidate_oos_verified"] is False
     assert out["comparison"]["promotion_authorized"] is False
     assert out["comparison"]["broker_execution_allowed"] is False

@@ -19,19 +19,21 @@ between us.
 from data_loader import NewsDB, NewsEvent, EventType
 
 db = NewsDB()  # default path; or NewsDB("news/news.sqlite3")
-db.upsert(NewsEvent(
-    published_at="2026-10-18T14:30:00+00:00",   # when it broke, UTC
-    source="Reuters",
-    url="https://...",
-    headline="Brent spikes 5% as Hormuz tanker attacks resume",
-    summary="Two tankers struck near the Strait of Hormuz; Brent +5% intraday.",
-    entities=["BZ=F", "SPY"],                    # tickers/codes, [] if none
-    event_type=EventType.ENERGY,
-    sentiment=-0.6,      # market-impact framing: -1 risk-off .. +1 risk-on
-    severity=0.8,        # expected market-moving magnitude 0..1
-    reliability=0.9,     # source + corroboration trust 0..1
-    dedup_key="reuters|2026-10-18|brent-spikes-hormuz-tanker-attacks",
-))
+db.upsert(
+    NewsEvent(
+        published_at="2026-10-18T14:30:00+00:00",  # when it broke, UTC
+        source="Reuters",
+        url="https://...",
+        headline="Brent spikes 5% as Hormuz tanker attacks resume",
+        summary="Two tankers struck near the Strait of Hormuz; Brent +5% intraday.",
+        entities=["BZ=F", "SPY"],  # tickers/codes, [] if none
+        event_type=EventType.ENERGY,
+        sentiment=-0.6,  # market-impact framing: -1 risk-off .. +1 risk-on
+        severity=0.8,  # expected market-moving magnitude 0..1
+        reliability=0.9,  # source + corroboration trust 0..1
+        dedup_key="reuters|2026-10-18|brent-spikes-hormuz-tanker-attacks",
+    )
+)
 db.close()
 ```
 

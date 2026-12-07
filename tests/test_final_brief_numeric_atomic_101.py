@@ -1,11 +1,12 @@
 """Atomic #101: last-mile human-facing research report numeric safety."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import subprocess
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -35,26 +36,41 @@ def _doc():
     }
 
 
-@pytest.mark.parametrize("change,expected", [
-    (lambda d: d.update(regime="ACT LIVE NOW"), "regime section"),
-    (lambda d: d.update(book=["cash"]), "book section"),
-    (lambda d: d.update(proposal=True), "proposal section"),
-    (lambda d: d.update(tax_costs="no taxes"), "tax_costs section"),
-    (lambda d: d.update(order_plan=["submit"]), "order_plan section"),
-    (lambda d: d["tax_costs"].update(evaluation="no tax"), "evaluation section"),
-    (lambda d: d["regime"].update(scalar=True), "percent metric"),
-    (lambda d: d["regime"].update(scalar="0.8"), "percent metric"),
-    (lambda d: d["regime"].update(scalar=float("nan")), "percent metric"),
-    (lambda d: d["book"].update(total_market_value="10000"), "total market value"),
-    (lambda d: d["book"].update(total_market_value=True), "total market value"),
-    (lambda d: d["book"].update(total_market_value=float("inf")), "total market value"),
-    (lambda d: d["book"].update(total_market_value=-1), "total market value"),
-    (lambda d: d["tax_costs"]["evaluation"].update(estimated_tax=False), "estimated tax"),
-    (lambda d: d["tax_costs"]["evaluation"].update(
-        estimated_trading_cost="12"), "trading cost"),
-    (lambda d: d["tax_costs"]["evaluation"].update(
-        estimated_all_in_cost=float("nan")), "all-in cost"),
-])
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        (lambda d: d.update(regime="ACT LIVE NOW"), "regime section"),
+        (lambda d: d.update(book=["cash"]), "book section"),
+        (lambda d: d.update(proposal=True), "proposal section"),
+        (lambda d: d.update(tax_costs="no taxes"), "tax_costs section"),
+        (lambda d: d.update(order_plan=["submit"]), "order_plan section"),
+        (lambda d: d["tax_costs"].update(evaluation="no tax"), "evaluation section"),
+        (lambda d: d["regime"].update(scalar=True), "percent metric"),
+        (lambda d: d["regime"].update(scalar="0.8"), "percent metric"),
+        (lambda d: d["regime"].update(scalar=float("nan")), "percent metric"),
+        (lambda d: d["book"].update(total_market_value="10000"), "total market value"),
+        (lambda d: d["book"].update(total_market_value=True), "total market value"),
+        (
+            lambda d: d["book"].update(total_market_value=float("inf")),
+            "total market value",
+        ),
+        (lambda d: d["book"].update(total_market_value=-1), "total market value"),
+        (
+            lambda d: d["tax_costs"]["evaluation"].update(estimated_tax=False),
+            "estimated tax",
+        ),
+        (
+            lambda d: d["tax_costs"]["evaluation"].update(estimated_trading_cost="12"),
+            "trading cost",
+        ),
+        (
+            lambda d: d["tax_costs"]["evaluation"].update(
+                estimated_all_in_cost=float("nan")
+            ),
+            "all-in cost",
+        ),
+    ],
+)
 def test_invalid_brief_sections_and_financial_fields_fail_closed(change, expected):
     doc = _doc()
     change(doc)
@@ -64,20 +80,34 @@ def test_invalid_brief_sections_and_financial_fields_fail_closed(change, expecte
     assert doc == original
 
 
-@pytest.mark.parametrize("change,expected", [
-    (lambda d: d.update(book={"total_market_value": "10000"}), "total market value"),
-    (lambda d: d.update(regime={"scalar": True}), "percent metric"),
-    (lambda d: d.update(tax_costs={"status": "needs_confirmation",
-                                  "evaluation": "approved"}), "evaluation section"),
-    (lambda d: d.update(proposal=["trading"]), "proposal section"),
-])
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        (
+            lambda d: d.update(book={"total_market_value": "10000"}),
+            "total market value",
+        ),
+        (lambda d: d.update(regime={"scalar": True}), "percent metric"),
+        (
+            lambda d: d.update(
+                tax_costs={"status": "needs_confirmation", "evaluation": "approved"}
+            ),
+            "evaluation section",
+        ),
+        (lambda d: d.update(proposal=["trading"]), "proposal section"),
+    ],
+)
 def test_installed_rfa_brief_cli_emits_no_partial_report_on_invalid_data(
-        change, expected):
+    change, expected
+):
     doc = _doc()
     change(doc)
     result = subprocess.run(
         [sys.executable, "scripts/rfa-brief"],
-        cwd=ROOT, input=json.dumps(doc), text=True, capture_output=True,
+        cwd=ROOT,
+        input=json.dumps(doc),
+        text=True,
+        capture_output=True,
     )
     assert result.returncode != 0
     assert expected in result.stderr
@@ -99,8 +129,12 @@ def test_valid_report_is_nonauthorizing_and_input_unchanged():
     assert output["broker_execution_allowed"] is False
     assert output["new_risk_authorized"] is False
     cli = subprocess.run(
-        [sys.executable, "scripts/rfa-brief"], cwd=ROOT,
-        input=json.dumps(doc), text=True, capture_output=True, check=True,
+        [sys.executable, "scripts/rfa-brief"],
+        cwd=ROOT,
+        input=json.dumps(doc),
+        text=True,
+        capture_output=True,
+        check=True,
     )
     assert json.loads(cli.stdout) == output
 

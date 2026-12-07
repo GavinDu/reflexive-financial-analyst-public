@@ -1,8 +1,6 @@
 """Configuration: universes, FRED series, shock templates."""
-from __future__ import annotations
 
-import numpy as np
-import pandas as pd
+from __future__ import annotations
 
 UNIVERSE = {
     "SPY": "US large-cap equities",
@@ -53,7 +51,7 @@ OFFHOURS = {
 # See events/oct2026_hormuz_ukraine.md for the full case study.
 ENERGY_SHOCK_TEMPLATE = {
     "name": "oct2026_hormuz_ukraine",
-    "brent_spike_thresh": 0.04,   # +4% daily Brent move
-    "gold_24h_divergence": True,   # PAXG fell while haven bid was expected
+    "brent_spike_thresh": 0.04,  # +4% daily Brent move
+    "gold_24h_divergence": True,  # PAXG fell while haven bid was expected
     "channels": ["rates", "haven", "liquidation"],
 }

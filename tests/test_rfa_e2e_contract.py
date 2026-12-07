@@ -96,8 +96,9 @@ def test_fixture_golden_outputs_and_backtest_are_reproducible() -> None:
     second_result = backtest(second.close, second.weights, cost_bps=0.0)
     assert first_result["equity"].equals(second_result["equity"])
     final_equity = float(first_result["equity"].iloc[-1])
-    assert abs(final_equity - first.expected_outputs["final_equity"]) <= (
-        first.numerical_tolerances["final_equity"]
+    assert (
+        abs(final_equity - first.expected_outputs["final_equity"])
+        <= (first.numerical_tolerances["final_equity"])
     )
 
 

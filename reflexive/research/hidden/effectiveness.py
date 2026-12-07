@@ -16,10 +16,11 @@ Pipeline (all real data, no look-ahead):
 Usage:
     python -m reflexive.research.hidden.effectiveness [--years 5]
 """
+
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -30,8 +31,12 @@ from .universe import FOCUS_ASSETS, LATENT_UNIVERSE
 from .walkforward import summarize_walk_forward, walk_forward_event_score
 
 
-def run_effectiveness(years: int = 5, horizon: int = 5, step: int = 63,
-                      out_dir: str | Path = "research/reports") -> dict:
+def run_effectiveness(
+    years: int = 5,
+    horizon: int = 5,
+    step: int = 63,
+    out_dir: str | Path = "research/reports",
+) -> dict:
     """Run the full proof. Returns the result dict (also written to disk)."""
     from data_loader.market import fetch_prices_sequential
 
@@ -39,8 +44,10 @@ def run_effectiveness(years: int = 5, horizon: int = 5, step: int = 63,
     print(f"[effectiveness] fetching {len(tickers)} tickers, {years}y ...")
     frames = fetch_prices_sequential(tickers, period=f"{years}y")
     close = frames["close"].dropna(axis=1, how="all")
-    print(f"[effectiveness] panel: {close.shape[1]} tickers x "
-          f"{len(close)} days ({close.index[0].date()}..{close.index[-1].date()})")
+    print(
+        f"[effectiveness] panel: {close.shape[1]} tickers x "
+        f"{len(close)} days ({close.index[0].date()}..{close.index[-1].date()})"
+    )
 
     print("[effectiveness] running MVP pipeline ...")
     # An empty list disables news ingestion; omit it to read the configured DB.
@@ -48,49 +55,56 @@ def run_effectiveness(years: int = 5, horizon: int = 5, step: int = 63,
 
     wf: dict[str, dict] = {}
     from data_loader import NewsDB, default_db_path
+
     news_db = NewsDB(default_db_path())
     try:
-      for asset in FOCUS_ASSETS:
-        if asset not in close.columns:
-            print(f"[effectiveness] skip {asset}: not in panel")
-            continue
-        print(f"[effectiveness] walk-forward: {asset} (price-only baseline) ...")
-        base = walk_forward_event_score(close, asset, horizon=horizon,
-                                        step=step)
-        print(f"[effectiveness] walk-forward: {asset} (news-augmented) ...")
-        df = walk_forward_event_score(close, asset, horizon=horizon,
-                                      step=step, news_db=news_db)
-        print(f"[effectiveness] walk-forward: {asset} (news-augmented, shrunk k=20) ...")
-        df_s = walk_forward_event_score(close, asset, horizon=horizon,
-                                        step=step, shrink_k=20.0,
-                                        news_db=news_db)
-        wf[asset] = {
-            "price_only": summarize_walk_forward(base),
-            "news_augmented": summarize_walk_forward(df),
-            "news_augmented_shrunk_k20": summarize_walk_forward(df_s),
-            "news_incremental": _summarize_incremental(base, df),
-            "news_incremental_shrunk_k20": _summarize_incremental(base, df_s),
-        }
+        for asset in FOCUS_ASSETS:
+            if asset not in close.columns:
+                print(f"[effectiveness] skip {asset}: not in panel")
+                continue
+            print(f"[effectiveness] walk-forward: {asset} (price-only baseline) ...")
+            base = walk_forward_event_score(close, asset, horizon=horizon, step=step)
+            print(f"[effectiveness] walk-forward: {asset} (news-augmented) ...")
+            df = walk_forward_event_score(
+                close, asset, horizon=horizon, step=step, news_db=news_db
+            )
+            print(
+                f"[effectiveness] walk-forward: {asset} (news-augmented, shrunk k=20) ..."
+            )
+            df_s = walk_forward_event_score(
+                close, asset, horizon=horizon, step=step, shrink_k=20.0, news_db=news_db
+            )
+            wf[asset] = {
+                "price_only": summarize_walk_forward(base),
+                "news_augmented": summarize_walk_forward(df),
+                "news_augmented_shrunk_k20": summarize_walk_forward(df_s),
+                "news_incremental": _summarize_incremental(base, df),
+                "news_incremental_shrunk_k20": _summarize_incremental(base, df_s),
+            }
     finally:
         news_db.close()
 
     result = {
-        "run_at": datetime.now(timezone.utc).isoformat(),
-        "years": years, "horizon": horizon, "step": step,
+        "run_at": datetime.now(UTC).isoformat(),
+        "years": years,
+        "horizon": horizon,
+        "step": step,
         "n_tickers": close.shape[1],
-        "start": str(close.index[0].date()), "end": str(close.index[-1].date()),
+        "start": str(close.index[0].date()),
+        "end": str(close.index[-1].date()),
         "n_events": mvp["n_events"],
         "n_news_events": mvp.get("n_news_events", 0),
         "groups": mvp["groups"],
         "kl_report": mvp["kl_report"].to_dict("records")
-        if len(mvp["kl_report"]) else [],
+        if len(mvp["kl_report"])
+        else [],
         "scenarios": mvp["scenarios"],
         "walkforward": wf,
         "verdict": _verdict(wf),
     }
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
     path = out / f"hidden_effectiveness_{stamp}.md"
     path.write_text(_render_report(result))
     result["report_path"] = str(path)
@@ -105,15 +119,16 @@ def _validate_incremental_folds(name: str, frame: pd.DataFrame) -> pd.DataFrame:
     Do not coerce text/bool scores or silently drop missing crisis folds.
     The news source's original publisher availability is NOT verified here.
     """
-    if (not isinstance(frame, pd.DataFrame)
-            or not {"date", "ll_gain"}.issubset(frame.columns)
-            or not frame.columns.is_unique
-            or not pd.api.types.is_datetime64_any_dtype(frame["date"])
-            or getattr(frame["ll_gain"].dtype, "kind", "") not in "iuf"):
+    if (
+        not isinstance(frame, pd.DataFrame)
+        or not {"date", "ll_gain"}.issubset(frame.columns)
+        or not frame.columns.is_unique
+        or not pd.api.types.is_datetime64_any_dtype(frame["date"])
+        or getattr(frame["ll_gain"].dtype, "kind", "") not in "iuf"
+    ):
         raise ValueError(f"{name} folds require dated typed numeric OOS evidence")
     dates = pd.DatetimeIndex(frame["date"])
-    if (dates.hasnans or not dates.is_unique
-            or not dates.is_monotonic_increasing):
+    if dates.hasnans or not dates.is_unique or not dates.is_monotonic_increasing:
         raise ValueError(f"{name} OOS fold dates must be unique sorted and complete")
     scores = frame["ll_gain"].to_numpy(dtype=float)
     if not np.isfinite(scores).all():
@@ -151,23 +166,38 @@ def _summarize_incremental(base: pd.DataFrame, candidate: pd.DataFrame) -> dict:
             "unexpected_news_folds": int((~news_dates.isin(base_dates)).sum()),
         }
     if base.empty:
-        return {**common,
-                "verdict": "INCONCLUSIVE (no matched folds)", "n_folds": 0}
+        return {**common, "verdict": "INCONCLUSIVE (no matched folds)", "n_folds": 0}
     delta = candidate["ll_gain"].to_numpy(dtype=float) - (
-        base["ll_gain"].to_numpy(dtype=float))
+        base["ll_gain"].to_numpy(dtype=float)
+    )
     if not np.isfinite(delta).all():
         raise ValueError("paired news OOS gains must be finite and complete")
     mean = float(delta.mean())
-    se = float(delta.std(ddof=1) / (len(delta) ** 0.5)) if len(delta) > 1 else float("nan")
+    se = (
+        float(delta.std(ddof=1) / (len(delta) ** 0.5))
+        if len(delta) > 1
+        else float("nan")
+    )
     lower, upper = mean - 1.96 * se, mean + 1.96 * se
-    verdict = ("INCONCLUSIVE (fewer than 5 folds)" if len(delta) < 5 else
-               "EFFECTIVE" if mean > 0.02 and lower > 0 else
-               "NOT EFFECTIVE" if upper < 0 else "INCONCLUSIVE")
-    return {**common, "n_folds": len(delta),
-            "mean_ll_gain": round(mean, 4),
-            "hit_rate": round(float((delta > 0).mean()), 3),
-            "ci95_lower": round(lower, 4), "ci95_upper": round(upper, 4),
-            "delta_values": [float(x) for x in delta], "verdict": verdict}
+    verdict = (
+        "INCONCLUSIVE (fewer than 5 folds)"
+        if len(delta) < 5
+        else "EFFECTIVE"
+        if mean > 0.02 and lower > 0
+        else "NOT EFFECTIVE"
+        if upper < 0
+        else "INCONCLUSIVE"
+    )
+    return {
+        **common,
+        "n_folds": len(delta),
+        "mean_ll_gain": round(mean, 4),
+        "hit_rate": round(float((delta > 0).mean()), 3),
+        "ci95_lower": round(lower, 4),
+        "ci95_upper": round(upper, 4),
+        "delta_values": [float(x) for x in delta],
+        "verdict": verdict,
+    }
 
 
 def _verdict(wf: dict[str, dict]) -> str:
@@ -225,22 +255,30 @@ def _render_report(r: dict) -> str:
     for row in r["kl_report"][:10]:
         lines.append(
             f"- {row['asset']}: KL={row['kl_cond_vs_uncond']}, "
-            f"mean shift {row['mean_shift_sigma']:+.2f} sigma")
-    lines += ["", "## Walk-forward (anchored, no look-ahead)", "",
-              "Two specs: naive conditional KDE, and shrunk toward the",
-              "unconditional by ESS (k=20).", ""]
+            f"mean shift {row['mean_shift_sigma']:+.2f} sigma"
+        )
+    lines += [
+        "",
+        "## Walk-forward (anchored, no look-ahead)",
+        "",
+        "Two specs: naive conditional KDE, and shrunk toward the",
+        "unconditional by ESS (k=20).",
+        "",
+    ]
     for asset, specs in r["walkforward"].items():
         for spec, s in specs.items():
             lines.append(
                 f"- {asset} [{spec}]: {s['n_folds']} folds, mean ll gain "
                 f"{s.get('mean_ll_gain', float('nan')):+.4f}, "
                 f"hit rate {s.get('hit_rate', float('nan')):.0%}, "
-                f"verdict: {s.get('verdict')}")
+                f"verdict: {s.get('verdict')}"
+            )
     lines += ["", "## Focus-asset scenarios (conditional distribution)", ""]
     for asset, sc in r["scenarios"].items():
         segs = "; ".join(
             f"{x['label']} p={x['probability']:.2f} mean {x['mean_return']:+.2%}"
-            for x in sc["scenarios"])
+            for x in sc["scenarios"]
+        )
         lines.append(f"- {asset}: {segs}")
     lines += [
         "",

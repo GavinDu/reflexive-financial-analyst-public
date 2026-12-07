@@ -5,13 +5,13 @@ This is a stylized stress test, not a calibrated forecast or venue-specific
 liquidation engine. It uses a read-only BTC-USD reference price and explicit
 isolated-margin assumptions.
 """
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 import numpy as np
-
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "research/runs/2026-11-08/btc_policy_liquidation"
@@ -58,7 +58,11 @@ def run_scenario(name: str, cfg: dict) -> dict:
             "liquidation_price": lp,
             "distance_below_reference_pct": (1.0 - lp / P0) * 100,
             "probability_breached_14d": float(breached.mean()),
-            "median_first_breach_day": (np.argmax(prices <= lp, axis=1)[breached] + 1).mean().item() if breached.any() else None,
+            "median_first_breach_day": (np.argmax(prices <= lp, axis=1)[breached] + 1)
+            .mean()
+            .item()
+            if breached.any()
+            else None,
         }
 
     terminal = prices[:, -1]
@@ -120,7 +124,9 @@ def main() -> None:
     ]
     for label in LEV:
         b = result["scenarios"]["base"]["bands"][label]
-        lines.append(f"| {label} | {b['maintenance_margin']:.2%} | ${b['liquidation_price']:,.0f} | {b['distance_below_reference_pct']:.1f}% |")
+        lines.append(
+            f"| {label} | {b['maintenance_margin']:.2%} | ${b['liquidation_price']:,.0f} | {b['distance_below_reference_pct']:.1f}% |"
+        )
     lines += [
         "",
         "## Probability of threshold breach within 14 days",
@@ -130,7 +136,9 @@ def main() -> None:
     for name, x in result["scenarios"].items():
         b = x["bands"]
         med = x["terminal_price_percentiles"]["p50"]
-        lines.append(f"| {name.title()} | -{x['policy_repricing_shock']:.0%} | {b['2x']['probability_breached_14d']:.1%} | {b['3x']['probability_breached_14d']:.1%} | {b['5x']['probability_breached_14d']:.1%} | {b['10x']['probability_breached_14d']:.1%} | ${med:,.0f} |")
+        lines.append(
+            f"| {name.title()} | -{x['policy_repricing_shock']:.0%} | {b['2x']['probability_breached_14d']:.1%} | {b['3x']['probability_breached_14d']:.1%} | {b['5x']['probability_breached_14d']:.1%} | {b['10x']['probability_breached_14d']:.1%} | ${med:,.0f} |"
+        )
     lines += [
         "",
         "## Interpretation",
@@ -148,7 +156,18 @@ def main() -> None:
     ]
     (OUT / "report.md").write_text("\n".join(lines) + "\n")
     print(f"wrote {OUT / 'report.md'}")
-    print(json.dumps({name: {label: round(x['bands'][label]['probability_breached_14d'], 4) for label in LEV} for name, x in result['scenarios'].items()}, indent=2))
+    print(
+        json.dumps(
+            {
+                name: {
+                    label: round(x["bands"][label]["probability_breached_14d"], 4)
+                    for label in LEV
+                }
+                for name, x in result["scenarios"].items()
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

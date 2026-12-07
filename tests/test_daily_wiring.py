@@ -1,10 +1,10 @@
 """Daily-loop wiring: offhours gauge attached; regime honesty when the
 macro feed is missing (quant-lead review N2/N4, 2026-10-23)."""
+
 import pandas as pd
 import pytest
 
-from reflexive.core.state import (build_state_from_frames,
-                                  make_synthetic_bars)
+from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 from reflexive.platform import daily
 
 
@@ -15,14 +15,15 @@ def syn():
 
 def test_attach_offhours_adds_weekend_fear(syn, monkeypatch):
     from data_loader.market import make_synthetic_paxg
-    st = build_state_from_frames(syn["close"], syn["volume"], syn["ohlc"],
-                                 syn["macro"])
+
+    st = build_state_from_frames(syn["close"], syn["volume"], syn["ohlc"], syn["macro"])
     assert "offhours" not in st.factors
     paxg = make_synthetic_paxg(syn["close"]["GLD"])
     monkeypatch.setattr(
-        daily, "fetch_offhours",
-        lambda tickers=None, period="3mo": {"close": pd.DataFrame(
-            {"PAXG-USD": paxg})})
+        daily,
+        "fetch_offhours",
+        lambda tickers=None, period="3mo": {"close": pd.DataFrame({"PAXG-USD": paxg})},
+    )
     out = daily._attach_offhours(st)
     assert "offhours" in out.factors
     assert "weekend_fear" in out.factors["offhours"].columns
@@ -32,6 +33,7 @@ def _fake_prices(syn):
     def _fetch(tickers, period="2y"):
         cols = [t for t in tickers if t in syn["close"].columns]
         return {"close": syn["close"][cols], "volume": syn["volume"][cols]}
+
     return _fetch
 
 
@@ -39,17 +41,19 @@ def _run(syn, monkeypatch, tmp_path, macro):
     monkeypatch.setenv("LEDGER_DB_PATH", str(tmp_path / "ledger.sqlite3"))
     monkeypatch.setattr(daily, "fetch_prices", _fake_prices(syn))
     monkeypatch.setattr(daily, "fetch_macro", lambda: macro)
-    monkeypatch.setattr(daily, "fetch_offhours",
-                        lambda tickers=None, period="3mo": {"close":
-                                                            pd.DataFrame()})
+    monkeypatch.setattr(
+        daily,
+        "fetch_offhours",
+        lambda tickers=None, period="3mo": {"close": pd.DataFrame()},
+    )
     return daily.run_daily(briefing_dir=tmp_path)
 
 
-def test_regime_none_and_degraded_when_macro_missing(syn, monkeypatch,
-                                                     tmp_path):
+def test_regime_none_and_degraded_when_macro_missing(syn, monkeypatch, tmp_path):
     res = _run(syn, monkeypatch, tmp_path, pd.DataFrame())
     assert res["regime"] is None
     from pathlib import Path
+
     text = Path(res["briefing_path"]).read_text()
     assert "degraded" in text
 
@@ -62,7 +66,6 @@ def test_regime_present_with_macro(syn, monkeypatch, tmp_path):
 def test_allocation_proposal_respects_caps_and_budget(syn):
     """100% BTC book: the proposal must cut BTC to its 15% cap and hold
     the monthly ES95 inside the 4% budget."""
-    import numpy as np
     close = syn["close"].copy()
     close["BTC-USD"] = syn["close"]["SPY"] * 2.0
     pos = pd.DataFrame([{"ticker": "BTC-USD", "weight": 1.0}])

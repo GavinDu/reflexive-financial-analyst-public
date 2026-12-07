@@ -3,6 +3,7 @@
 Public RFA sidecars and portfolio loader consume the same exact safety
 contract. Content hashes and source first-availability remain unverified.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -32,7 +33,8 @@ class _UniqueKeySafeLoader(yaml.SafeLoader):
         try:
             if self._source_depth > MAX_SOURCE_YAML_DEPTH:
                 raise ValueError(
-                    f"{self.context} YAML nesting depth exceeds safety limit")
+                    f"{self.context} YAML nesting depth exceeds safety limit"
+                )
             return super().compose_node(parent, index)
         finally:
             self._source_depth -= 1
@@ -50,18 +52,17 @@ def _unique_mapping(loader: _UniqueKeySafeLoader, node, deep=False):
         key = loader.construct_object(key_node, deep=deep)
         try:
             if key in seen:
-                kind = ("portfolio" if loader.context == "book"
-                        else loader.context)
+                kind = "portfolio" if loader.context == "book" else loader.context
                 raise ValueError(f"duplicate {kind} YAML key: {key!r}")
             seen.add(key)
         except TypeError as exc:
-            raise ValueError(
-                f"unhashable {loader.context} YAML mapping key") from exc
+            raise ValueError(f"unhashable {loader.context} YAML mapping key") from exc
     return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
 
 
 _UniqueKeySafeLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _unique_mapping)
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _unique_mapping
+)
 
 
 def _validate_alias_graph(value: Any, context: str) -> None:
@@ -95,21 +96,21 @@ def _validate_alias_graph(value: Any, context: str) -> None:
     walk(value, 0)
 
 
-
 def load_source_yaml(path: str | Path, *, context: str = "book") -> Any:
     """Parse one non-executable bounded YAML document without key collision."""
     if context not in ("book", "RFA sidecar"):
         raise ValueError("unsupported research YAML source context")
     raw = read_regular_source(
-        path, context=f"{context} YAML", max_bytes=MAX_SOURCE_YAML_BYTES)
+        path, context=f"{context} YAML", max_bytes=MAX_SOURCE_YAML_BYTES
+    )
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError(f"{context} YAML source must be valid UTF-8") from exc
     try:
         value = yaml.load(
-            text, Loader=lambda stream: _UniqueKeySafeLoader(
-                stream, context=context))
+            text, Loader=lambda stream: _UniqueKeySafeLoader(stream, context=context)
+        )
     except yaml.constructor.ConstructorError as exc:
         # PyYAML's SafeLoader may reject a recursive mapping alias during
         # construction, before our post-parse graph check can run. Normalize

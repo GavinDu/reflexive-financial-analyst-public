@@ -1,11 +1,13 @@
 """Baseline ladder: B0/B1/B2, paired block bootstrap, trial counter."""
+
 import numpy as np
 import pandas as pd
-import pytest
 
-from reflexive.research.baselines import (ladder_samples,
-                                          paired_block_bootstrap,
-                                          walk_forward_ladder)
+from reflexive.research.baselines import (
+    ladder_samples,
+    paired_block_bootstrap,
+    walk_forward_ladder,
+)
 from reflexive.research.registry import Registry
 
 
@@ -15,10 +17,14 @@ def _vol_clustered(n=2500, seed=11):
     rng = np.random.default_rng(seed)
     vol = np.where((np.arange(n) // 250) % 2 == 0, 0.006, 0.02)
     rets = rng.normal(0, vol)
-    px = pd.Series(100 * np.exp(np.cumsum(rets)),
-                   index=pd.bdate_range("2015-01-01", periods=n))
-    vix = pd.Series(vol * np.sqrt(252) * 100,
-                    index=px.index).rolling(21, min_periods=1).mean()
+    px = pd.Series(
+        100 * np.exp(np.cumsum(rets)), index=pd.bdate_range("2015-01-01", periods=n)
+    )
+    vix = (
+        pd.Series(vol * np.sqrt(252) * 100, index=px.index)
+        .rolling(21, min_periods=1)
+        .mean()
+    )
     return px, vix
 
 

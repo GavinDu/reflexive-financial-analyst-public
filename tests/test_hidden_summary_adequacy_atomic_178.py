@@ -1,4 +1,5 @@
 """#178: descriptive hidden scores cannot promote from tiny/invalid samples."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -11,10 +12,12 @@ from reflexive.research.hidden.walkforward import summarize_walk_forward
 
 
 def _folds(values):
-    return pd.DataFrame({
-        "date": pd.date_range("2022-01-03", periods=len(values), freq="21D"),
-        "ll_gain": np.asarray(values, dtype=float),
-    })
+    return pd.DataFrame(
+        {
+            "date": pd.date_range("2022-01-03", periods=len(values), freq="21D"),
+            "ll_gain": np.asarray(values, dtype=float),
+        }
+    )
 
 
 @pytest.mark.parametrize("n", [1, 2, 7])
@@ -36,14 +39,17 @@ def test_valid_eight_folds_report_descriptive_sign_not_verified_alpha():
     result = summarize_walk_forward(frame)
     assert result == summarize_walk_forward(frame)
     assert result["n_folds"] == 8
-    assert result["mean_ll_gain"] == .1
+    assert result["mean_ll_gain"] == 0.1
     assert result["verdict"] == "modeled positive pattern (unverified)"
     assert result["performance_verdict"] == "INCONCLUSIVE"
     assert result["descriptive_mean_log_score_only"] is True
-    for key in ("original_market_pit_attested",
-                "independent_event_clusters_attested",
-                "multiple_trial_adjustment_attested",
-                "broker_execution_allowed", "promotion_authorized"):
+    for key in (
+        "original_market_pit_attested",
+        "independent_event_clusters_attested",
+        "multiple_trial_adjustment_attested",
+        "broker_execution_allowed",
+        "promotion_authorized",
+    ):
         assert result[key] is False
 
 
@@ -54,13 +60,20 @@ def test_empty_typed_data_is_inconclusive():
     assert out["broker_execution_allowed"] is False
 
 
-@pytest.mark.parametrize("case,pattern", [
-    ("nan", "finite"), ("infinity", "finite"),
-    ("bool", "dated numeric"), ("text", "dated numeric"),
-    ("object", "dated numeric"), ("duplicate", "unique and ordered"),
-    ("unsorted", "unique and ordered"), ("missing_date", "unique and ordered"),
-    ("text_date", "dated numeric"),
-])
+@pytest.mark.parametrize(
+    "case,pattern",
+    [
+        ("nan", "finite"),
+        ("infinity", "finite"),
+        ("bool", "dated numeric"),
+        ("text", "dated numeric"),
+        ("object", "dated numeric"),
+        ("duplicate", "unique and ordered"),
+        ("unsorted", "unique and ordered"),
+        ("missing_date", "unique and ordered"),
+        ("text_date", "dated numeric"),
+    ],
+)
 def test_malformed_or_pseudoreplicated_oos_score_fails_closed(case, pattern):
     frame = _folds([0.1] * 8)
     if case == "nan":

@@ -3,22 +3,34 @@
 Legacy validate_proposal filters three known inline authority aliases.
 apply() is a strict trust boundary: no model text is an approval or order.
 """
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
 import re
+from copy import deepcopy
 from typing import Any
 
 SCHEMA = "rfa/hypothesis-proposal/1"
 _REQUIRED_HYPOTHESIS = {
-    "id", "label", "claim_type", "direction", "target_product", "prior",
-    "mechanism", "predictions", "falsifiers", "rationale", "source_refs",
+    "id",
+    "label",
+    "claim_type",
+    "direction",
+    "target_product",
+    "prior",
+    "mechanism",
+    "predictions",
+    "falsifiers",
+    "rationale",
+    "source_refs",
 }
 _ALLOWED_CLAIM_TYPES = {"mechanism", "null_or_transient", "alternative"}
 _ALLOWED_DIRECTIONS = {"bullish", "bearish", "neutral", "mixed"}
 _ALLOWED_PREDICTION_DIRECTIONS = {
-    "positive_for_hypothesis", "negative_for_hypothesis", "neutral",
+    "positive_for_hypothesis",
+    "negative_for_hypothesis",
+    "neutral",
 }
 _LEGACY_DISCARDED = {"posterior", "approved", "tradeable"}
 
@@ -33,10 +45,14 @@ def _text(value: Any, field: str, *, limit: int = 2048) -> str:
     return value
 
 
-def _text_list(value: Any, field: str, *, allow_empty: bool = False,
-               max_items: int = 40) -> list[str]:
-    if (not isinstance(value, list) or len(value) > max_items
-            or (not allow_empty and not value)):
+def _text_list(
+    value: Any, field: str, *, allow_empty: bool = False, max_items: int = 40
+) -> list[str]:
+    if (
+        not isinstance(value, list)
+        or len(value) > max_items
+        or (not allow_empty and not value)
+    ):
         _fail(f"{field} requires a bounded list of strings")
     return [_text(item, field) for item in value]
 
@@ -51,16 +67,24 @@ def _identity(value: Any, field: str) -> str:
 def _proposer(raw: Any) -> dict[str, str]:
     if raw is None:
         return {"name": "unidentified"}
-    if (not isinstance(raw, dict) or not raw
-            or set(raw) - {"name", "model", "effort"}
-            or "name" not in raw):
+    if (
+        not isinstance(raw, dict)
+        or not raw
+        or set(raw) - {"name", "model", "effort"}
+        or "name" not in raw
+    ):
         _fail("untrusted proposer metadata contains unknown or authority fields")
-    return {key: _text(raw[key], "proposer." + key, limit=128)
-            for key in ("name", "model", "effort") if key in raw}
+    return {
+        key: _text(raw[key], "proposer." + key, limit=128)
+        for key in ("name", "model", "effort")
+        if key in raw
+    }
 
 
 def validate_proposal(
-    raw: dict[str, Any], *, case_id: str | None = None,
+    raw: dict[str, Any],
+    *,
+    case_id: str | None = None,
     strict_untrusted: bool = False,
 ) -> dict[str, Any]:
     """Legacy direct validator strips known authority aliases; CLI is strict."""
@@ -96,14 +120,18 @@ def validate_proposal(
             _fail(f"duplicate hypothesis id: {hid!r}")
         ids.add(hid)
         prior = h["prior"]
-        if (type(prior) not in (int, float) or not 0 < prior < 1
-                or not math.isfinite(prior)):
+        if (
+            type(prior) not in (int, float)
+            or not 0 < prior < 1
+            or not math.isfinite(prior)
+        ):
             _fail(f"{hid}.prior must be finite and between 0 and 1")
-        if (type(h["claim_type"]) is not str
-                or h["claim_type"] not in _ALLOWED_CLAIM_TYPES):
+        if (
+            type(h["claim_type"]) is not str
+            or h["claim_type"] not in _ALLOWED_CLAIM_TYPES
+        ):
             _fail(f"{hid}.claim_type is unsupported")
-        if (type(h["direction"]) is not str
-                or h["direction"] not in _ALLOWED_DIRECTIONS):
+        if type(h["direction"]) is not str or h["direction"] not in _ALLOWED_DIRECTIONS:
             _fail(f"{hid}.direction is unsupported")
         preds = h["predictions"]
         if not isinstance(preds, list) or not 1 <= len(preds) <= 40:
@@ -111,42 +139,57 @@ def validate_proposal(
         parsed_predictions = []
         for pred in preds:
             if not isinstance(pred, dict) or set(pred) != {
-                    "observation_id", "expected", "direction"}:
+                "observation_id",
+                "expected",
+                "direction",
+            }:
                 _fail(f"{hid} prediction has unknown or missing fields")
-            if (type(pred["direction"]) is not str
-                    or pred["direction"] not in _ALLOWED_PREDICTION_DIRECTIONS):
+            if (
+                type(pred["direction"]) is not str
+                or pred["direction"] not in _ALLOWED_PREDICTION_DIRECTIONS
+            ):
                 _fail(f"{hid} prediction direction is unsupported")
-            parsed_predictions.append({
-                "observation_id": _identity(pred["observation_id"], "observation_id"),
-                "expected": _text(pred["expected"], "prediction expected"),
-                "direction": pred["direction"],
-            })
-        clean.append({
-            "id": hid,
-            "label": _text(h["label"], f"{hid}.label"),
-            "claim_type": h["claim_type"],
-            "direction": h["direction"],
-            "target_product": _text(h["target_product"], f"{hid}.target"),
-            "prior": float(prior),
-            "mechanism": _text_list(h["mechanism"], f"{hid}.mechanism"),
-            "predictions": parsed_predictions,
-            "falsifiers": _text_list(h["falsifiers"], f"{hid}.falsifiers"),
-            "rationale": _text(h["rationale"], f"{hid}.rationale"),
-            "source_refs": _text_list(
-                h["source_refs"], f"{hid}.source_refs",
-                allow_empty=True,
-            ),
-        })
+            parsed_predictions.append(
+                {
+                    "observation_id": _identity(
+                        pred["observation_id"], "observation_id"
+                    ),
+                    "expected": _text(pred["expected"], "prediction expected"),
+                    "direction": pred["direction"],
+                }
+            )
+        clean.append(
+            {
+                "id": hid,
+                "label": _text(h["label"], f"{hid}.label"),
+                "claim_type": h["claim_type"],
+                "direction": h["direction"],
+                "target_product": _text(h["target_product"], f"{hid}.target"),
+                "prior": float(prior),
+                "mechanism": _text_list(h["mechanism"], f"{hid}.mechanism"),
+                "predictions": parsed_predictions,
+                "falsifiers": _text_list(h["falsifiers"], f"{hid}.falsifiers"),
+                "rationale": _text(h["rationale"], f"{hid}.rationale"),
+                "source_refs": _text_list(
+                    h["source_refs"],
+                    f"{hid}.source_refs",
+                    allow_empty=True,
+                ),
+            }
+        )
     if abs(math.fsum(h["prior"] for h in clean) - 1.0) > 1e-6:
         _fail("hypothesis priors must sum to 1.0")
     if "null_or_transient" not in {h["claim_type"] for h in clean}:
         _fail("a null_or_transient hypothesis is required")
-    uncertainties = _text_list(raw.get("uncertainties", []), "uncertainties",
-                               allow_empty=True, max_items=40)
+    uncertainties = _text_list(
+        raw.get("uncertainties", []), "uncertainties", allow_empty=True, max_items=40
+    )
     return {
-        "schema": SCHEMA, "case_id": given_case,
+        "schema": SCHEMA,
+        "case_id": given_case,
         "proposer": proposer,
-        "hypotheses": clean, "uncertainties": uncertainties,
+        "hypotheses": clean,
+        "uncertainties": uncertainties,
         "validation": {
             "status": "validated_untrusted_proposal",
             "llm_can_not_set_posterior": True,
@@ -168,11 +211,13 @@ def apply(doc: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
     trusted_case = context.get("case_id") or doc.get("case_id")
     if not trusted_case:
         _fail("trusted RFA case_id required before hypothesis ingestion")
-    if (context.get("case_id") and doc.get("case_id")
-            and context["case_id"] != doc["case_id"]):
+    if (
+        context.get("case_id")
+        and doc.get("case_id")
+        and context["case_id"] != doc["case_id"]
+    ):
         _fail("conflicting RFA case_id values")
-    validated = validate_proposal(
-        proposal, case_id=trusted_case, strict_untrusted=True)
+    validated = validate_proposal(proposal, case_id=trusted_case, strict_untrusted=True)
     out = deepcopy(doc)
     out["hypotheses"] = validated
     # Stale evaluated evidence/recommendations are not a new authority.
@@ -183,19 +228,22 @@ def apply(doc: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
     out["tool_execution_allowed"] = False
     if "gate" in out:
         out["gate"] = {
-            "act": False, "new_risk_authorized": False,
+            "act": False,
+            "new_risk_authorized": False,
             "broker_execution_allowed": False,
             "reason_codes": ["untrusted_hypothesis_not_an_approval"],
         }
     if "execution_gate" in out:
         out["execution_gate"] = {
-            "paper_plan_valid": False, "new_risk_authorized": False,
+            "paper_plan_valid": False,
+            "new_risk_authorized": False,
             "broker_execution_allowed": False,
             "reason_codes": ["untrusted_hypothesis_not_an_execution_approval"],
         }
     if "order_plan" in out:
         out["order_plan"] = {
-            "status": "not_ready", "orders": [],
+            "status": "not_ready",
+            "orders": [],
             "order_submission_authorized": False,
             "new_risk_authorized": False,
             "broker_execution_allowed": False,

@@ -1,9 +1,9 @@
 """Generate a conservative strategic prior; this is not a return forecast."""
+
 from __future__ import annotations
 
-from copy import deepcopy
 import math
-from typing import Any
+from copy import deepcopy
 
 
 def apply(doc: dict) -> dict:
@@ -13,11 +13,14 @@ def apply(doc: dict) -> dict:
     regime = doc.get("regime") or {}
     allocation = policy.get("allocation", policy)
     positions = book.get("positions", [])
-    assets = list((doc.get("scenarios") or {}).get("assets") or
-                  [p.get("ticker") for p in positions if p.get("ticker")])
+    assets = list(
+        (doc.get("scenarios") or {}).get("assets")
+        or [p.get("ticker") for p in positions if p.get("ticker")]
+    )
     liabilities = book.get("liabilities", [])
-    liability_balance = sum(float(x.get("balance") or 0.0) for x in liabilities
-                            if isinstance(x, dict))
+    liability_balance = sum(
+        float(x.get("balance") or 0.0) for x in liabilities if isinstance(x, dict)
+    )
     liquid = float(book.get("total_market_value") or 0.0)
     liability_ratio = liability_balance / liquid if liquid else 0.0
     # An explicit zero from missing/unsafe regime readings MUST stay zero.
@@ -33,7 +36,11 @@ def apply(doc: dict) -> dict:
         raise ValueError("invalid regime governor")
     governor *= max(0.5, min(1.0, 1.0 - 0.35 * liability_ratio))
     configured_mu = allocation.get("mu")
-    mu = [float(x) for x in configured_mu] if configured_mu is not None else [0.0] * len(assets)
+    mu = (
+        [float(x) for x in configured_mu]
+        if configured_mu is not None
+        else [0.0] * len(assets)
+    )
     if len(mu) != len(assets):
         raise ValueError("policy allocation mu must match strategic asset count")
     prior = {a: 0.0 for a in assets}

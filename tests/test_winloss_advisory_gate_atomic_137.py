@@ -1,4 +1,5 @@
 """#137: research advisory must never pass invalid ES or regime evidence."""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -36,10 +37,21 @@ def test_valid_research_gain_and_es_stays_advisory_only():
     assert _run(proposed={**PROPOSAL, "es95": -0.4})["act"] is False
 
 
-@pytest.mark.parametrize("bad", [
-    float("nan"), float("inf"), -float("inf"), "0.01",
-    True, False, None, {}, [], np.nan,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        "0.01",
+        True,
+        False,
+        None,
+        {},
+        [],
+        np.nan,
+    ],
+)
 def test_forged_or_unmeasured_tail_risk_cannot_pass(bad):
     proposal = {**PROPOSAL, "es95": bad}
     out = _run(proposed=proposal)
@@ -55,9 +67,17 @@ def test_missing_tail_risk_never_passes_even_when_gain_is_huge():
     assert any("ES95" in reason for reason in out["flags"])
 
 
-@pytest.mark.parametrize("bad", [
-    float("nan"), float("inf"), -float("inf"), "0.2", True, None,
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        float("nan"),
+        float("inf"),
+        -float("inf"),
+        "0.2",
+        True,
+        None,
+    ],
+)
 def test_invalid_expected_return_fails_closed_without_coercion(bad):
     for section in ("current", "proposed"):
         current, proposed = deepcopy(CURRENT), deepcopy(PROPOSAL)
@@ -76,35 +96,41 @@ def test_missing_expected_return_and_nan_display_ratio_keep_legacy_semantics():
     assert np.isnan(out["reward_to_loss_proposed"])
 
 
-@pytest.mark.parametrize("invalid", [
-    pd.Series(dtype=float),
-    pd.Series({"calm": 1.0, "stress": -0.0, "extra": 0.1}),
-    pd.Series({"calm": 0.8, "stress": -0.2}),
-    pd.Series({"calm": 0.8, "stress": 0.1}),
-    pd.Series({"calm": np.nan, "stress": 0.4}),
-    pd.Series({"calm": float("inf"), "stress": 0.4}),
-    pd.Series({"calm": "0.6", "stress": "0.4"}),
-    pd.Series({"calm": True, "stress": False}),
-    pd.Series([0.6, 0.4], index=["calm", "calm"]),
-    pd.Series([0.6, 0.4], index=[1, 2]),
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        pd.Series(dtype=float),
+        pd.Series({"calm": 1.0, "stress": -0.0, "extra": 0.1}),
+        pd.Series({"calm": 0.8, "stress": -0.2}),
+        pd.Series({"calm": 0.8, "stress": 0.1}),
+        pd.Series({"calm": np.nan, "stress": 0.4}),
+        pd.Series({"calm": float("inf"), "stress": 0.4}),
+        pd.Series({"calm": "0.6", "stress": "0.4"}),
+        pd.Series({"calm": True, "stress": False}),
+        pd.Series([0.6, 0.4], index=["calm", "calm"]),
+        pd.Series([0.6, 0.4], index=[1, 2]),
+    ],
+)
 def test_bad_regime_distribution_rejected(invalid):
     with pytest.raises(ValueError, match="regime|probabilities"):
         _run(probs=invalid)
 
 
-@pytest.mark.parametrize("name,bad", [
-    ("min_confidence", float("nan")),
-    ("min_confidence", True),
-    ("min_confidence", 1.01),
-    ("min_net_gain", -0.1),
-    ("min_net_gain", "0.0"),
-    ("es_budget", float("nan")),
-    ("es_budget", -float("inf")),
-    ("es_budget", "-0.10"),
-    ("data_ok", "yes"),
-    ("data_ok", 1),
-])
+@pytest.mark.parametrize(
+    "name,bad",
+    [
+        ("min_confidence", float("nan")),
+        ("min_confidence", True),
+        ("min_confidence", 1.01),
+        ("min_net_gain", -0.1),
+        ("min_net_gain", "0.0"),
+        ("es_budget", float("nan")),
+        ("es_budget", -float("inf")),
+        ("es_budget", "-0.10"),
+        ("data_ok", "yes"),
+        ("data_ok", 1),
+    ],
+)
 def test_invalid_research_controls_are_rejected(name, bad):
     with pytest.raises(ValueError, match="invalid research advisory"):
         _run(**{name: bad})

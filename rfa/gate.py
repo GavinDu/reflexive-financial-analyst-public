@@ -4,16 +4,18 @@ Every caller, including the paper ladder, MUST re-evaluate this function
 instead of trusting a serialized `gate.act` field. There is no human release
 or independently witnessed market source in an RFA JSON document.
 """
+
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from datetime import UTC, datetime
-import math
 
 from pydantic import ValidationError
 
 from reflexive.research.final_target_risk import (
-    FinalTargetRiskPolicy, assess_final_target,
+    FinalTargetRiskPolicy,
+    assess_final_target,
 )
 
 
@@ -60,8 +62,7 @@ def _quotes(raw: object, assets: list[str]) -> dict:
             bid, ask = _number(quote["bid"]), _number(quote["ask"])
             if not (0 < bid <= ask) or not isinstance(quote["asof"], str):
                 raise ValueError("invalid bid/ask/clock")
-            converted[asset] = {"price": (bid + ask) / 2,
-                                "observed_at": quote["asof"]}
+            converted[asset] = {"price": (bid + ask) / 2, "observed_at": quote["asof"]}
         except (KeyError, ValueError, TypeError, OverflowError):
             converted[asset] = {"price": 0.0, "observed_at": ""}
     return converted
@@ -110,8 +111,7 @@ def _book_prior(doc: dict, assets: list[str], cutoff: datetime) -> list[float]:
     return prior
 
 
-def _mapping_or_deny(value: object, reason: str,
-                     reasons: list[str]) -> dict:
+def _mapping_or_deny(value: object, reason: str, reasons: list[str]) -> dict:
     """Normalize untrusted nested document structure without approving it."""
     if value is None:
         return {}
@@ -127,22 +127,24 @@ def apply(doc: dict) -> dict:
         raise TypeError("advisory gate requires a document mapping")
     out = deepcopy(doc)
     reasons: list[str] = []
-    proposal = _mapping_or_deny(doc.get("proposal"),
-                                "malformed_proposal", reasons)
-    policy = _mapping_or_deny(doc.get("policy"),
-                              "malformed_policy", reasons)
-    allocation = _mapping_or_deny(policy.get("allocation", policy),
-                                  "malformed_allocation_policy", reasons)
-    controls = _mapping_or_deny(policy.get("gate"),
-                                "malformed_gate_controls", reasons)
-    tax_costs = _mapping_or_deny(doc.get("tax_costs"),
-                                 "malformed_tax_costs", reasons)
-    tax_eval = _mapping_or_deny(tax_costs.get("evaluation"),
-                                "malformed_tax_evaluation", reasons)
+    proposal = _mapping_or_deny(doc.get("proposal"), "malformed_proposal", reasons)
+    policy = _mapping_or_deny(doc.get("policy"), "malformed_policy", reasons)
+    allocation = _mapping_or_deny(
+        policy.get("allocation", policy), "malformed_allocation_policy", reasons
+    )
+    controls = _mapping_or_deny(policy.get("gate"), "malformed_gate_controls", reasons)
+    tax_costs = _mapping_or_deny(doc.get("tax_costs"), "malformed_tax_costs", reasons)
+    tax_eval = _mapping_or_deny(
+        tax_costs.get("evaluation"), "malformed_tax_evaluation", reasons
+    )
     configured = policy.get("final_target_risk")
-    screen: dict = {"numeric_screen_passed": False,
-                    "new_risk_authorized": False, "broker_execution_allowed": False,
-                    "reason_codes": ["missing_final_target_policy"], "metrics": {}}
+    screen: dict = {
+        "numeric_screen_passed": False,
+        "new_risk_authorized": False,
+        "broker_execution_allowed": False,
+        "reason_codes": ["missing_final_target_policy"],
+        "metrics": {},
+    }
     classification = "unclassified"
     turnover: float | None = None
     budget = allocation.get("es_budget")
@@ -166,20 +168,25 @@ def apply(doc: dict) -> dict:
             assets = proposal["assets"]
             weights = proposal["weights"]
             scenarios = doc["scenarios"]
-            if (not isinstance(scenarios, dict)
-                    or scenarios.get("assets") != assets):
+            if not isinstance(scenarios, dict) or scenarios.get("assets") != assets:
                 reasons.append("scenario_asset_mismatch")
                 returns = []
             else:
                 returns = scenarios["returns"]
             screen = assess_final_target(
-                assets=assets, weights=weights, scenarios=returns,
+                assets=assets,
+                weights=weights,
+                scenarios=returns,
                 quotes=_quotes(doc.get("quotes"), assets),
-                decision_asof=doc["asof"], policy=bounds,
+                decision_asof=doc["asof"],
+                policy=bounds,
                 reported_cvar_loss=proposal.get("cvar"),
             )
-            reasons.extend(code for code in screen["reason_codes"]
-                           if code != "numeric_screen_only_independent_approval_required")
+            reasons.extend(
+                code
+                for code in screen["reason_codes"]
+                if code != "numeric_screen_only_independent_approval_required"
+            )
             if allocation.get("alpha") is not None:
                 if abs(_number(allocation["alpha"]) - bounds.tail_confidence) > 1e-12:
                     reasons.append("tail_confidence_policy_mismatch")
@@ -198,11 +205,12 @@ def apply(doc: dict) -> dict:
             if cap is not None and turnover > _number(cap) + 1e-12:
                 reasons.append("turnover_cap_exceeded")
             risky = [i for i, asset in enumerate(assets) if asset != "CASH"]
-            classification = ("de_risk_only" if
-                              all(new_weights[i] <= prior[i] + 1e-9 for i in risky)
-                              else "risk_increase_or_rotation")
-            band = controls.get("no_trade_band",
-                                allocation.get("no_trade_band", 0.0))
+            classification = (
+                "de_risk_only"
+                if all(new_weights[i] <= prior[i] + 1e-9 for i in risky)
+                else "risk_increase_or_rotation"
+            )
+            band = controls.get("no_trade_band", allocation.get("no_trade_band", 0.0))
             band = _number(band) if band is not None else 0.0
             if band < 0 or band > 1:
                 reasons.append("invalid_no_trade_band")
@@ -218,18 +226,25 @@ def apply(doc: dict) -> dict:
         else:
             try:
                 cost = _number(tax_eval.get("estimated_all_in_cost") or 0.0)
-                benefit = proposal.get("expected_benefit",
-                                       proposal.get("net_expected_return"))
+                benefit = proposal.get(
+                    "expected_benefit", proposal.get("net_expected_return")
+                )
                 total = _number((doc.get("book") or {})["total_market_value"])
                 if cost < 0:
                     raise ValueError("negative cost")
-                if (benefit is not None and cost > 0
-                        and _number(benefit) * total < 2 * cost):
+                if (
+                    benefit is not None
+                    and cost > 0
+                    and _number(benefit) * total < 2 * cost
+                ):
                     reasons.append("benefit_less_than_2x_all_in_cost")
             except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
                 reasons.append("invalid_tax_or_benefit_evidence")
-    checks_passed = (not reasons and bool(screen["numeric_screen_passed"])
-                     and proposal.get("status") == "candidate")
+    checks_passed = (
+        not reasons
+        and bool(screen["numeric_screen_passed"])
+        and proposal.get("status") == "candidate"
+    )
     # Never forward caller-written top-level authority aliases.
     out["broker_execution_allowed"] = False
     out["new_risk_authorized"] = False
@@ -241,13 +256,17 @@ def apply(doc: dict) -> dict:
                 out[node]["order_submission_authorized"] = False
     out["gate"] = {
         "schema": "rfa/advisory-final-target-gate/1",
-        "act": False, "research_risk_screen_passed": checks_passed,
-        "new_risk_authorized": False, "broker_execution_allowed": False,
+        "act": False,
+        "research_risk_screen_passed": checks_passed,
+        "new_risk_authorized": False,
+        "broker_execution_allowed": False,
         "candidate_classification": classification,
-        "mode": "de_risk_review_only" if classification == "de_risk_only"
-                else "block_new_risk",
+        "mode": "de_risk_review_only"
+        if classification == "de_risk_only"
+        else "block_new_risk",
         "reason_codes": sorted(set(reasons)) or ["independent_approval_required"],
-        "es_budget": budget, "recomputed_turnover": turnover,
+        "es_budget": budget,
+        "recomputed_turnover": turnover,
         "recomputed_cvar": screen["metrics"].get("empirical_cvar_loss"),
         "final_target_screen": screen,
         "scenario_source_truth_attested": False,

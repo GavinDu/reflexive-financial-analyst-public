@@ -31,29 +31,62 @@ def test_book_uses_existing_portfolio_inputs(tmp_path):
 
 def test_policy_null_does_not_override(tmp_path):
     policy_file = tmp_path / "policy.yaml"
-    policy_file.write_text(yaml.safe_dump({"allocation": {"es_budget": None, "alpha": 0.9}}))
-    out = apply_policy({"schema": "rfa/1", "policy": {"allocation": {"es_budget": 0.04}}}, str(policy_file))
+    policy_file.write_text(
+        yaml.safe_dump({"allocation": {"es_budget": None, "alpha": 0.9}})
+    )
+    out = apply_policy(
+        {"schema": "rfa/1", "policy": {"allocation": {"es_budget": 0.04}}},
+        str(policy_file),
+    )
     assert out["policy"]["allocation"] == {"es_budget": 0.04, "alpha": 0.9}
 
 
 def test_end_to_end_json_pipe(tmp_path):
     policy = tmp_path / "policy.yaml"
-    policy.write_text(yaml.safe_dump({
-        "allocation": {"es_budget": 0.20, "w_max": [0.8, 0.8],
-                         "mu": [0.01, 0.01], "cost": [0.0, 0.0]},
-    }))
-    doc = {"schema": "rfa/1", "asof": "2026-10-30",
-           "scenarios": {"assets": ["SPY", "CASH"],
-                         "returns": [[0.01, 0.0], [-0.02, 0.0], [0.01, 0.0]]}}
-    book = subprocess.run([sys.executable, "scripts/rfa-book", "--holdings",
-                           "portfolio/holdings.csv"], cwd=ROOT,
-                          input=json.dumps(doc), text=True, capture_output=True, check=True)
-    policy_run = subprocess.run([sys.executable, "scripts/rfa-policy", "--file",
-                                 str(policy)], cwd=ROOT, input=book.stdout,
-                                text=True, capture_output=True, check=True)
-    allocate = subprocess.run([sys.executable, "scripts/rfa-allocate"], cwd=ROOT,
-                              input=policy_run.stdout, text=True,
-                              capture_output=True, check=True)
+    policy.write_text(
+        yaml.safe_dump(
+            {
+                "allocation": {
+                    "es_budget": 0.20,
+                    "w_max": [0.8, 0.8],
+                    "mu": [0.01, 0.01],
+                    "cost": [0.0, 0.0],
+                },
+            }
+        )
+    )
+    doc = {
+        "schema": "rfa/1",
+        "asof": "2026-10-30",
+        "scenarios": {
+            "assets": ["SPY", "CASH"],
+            "returns": [[0.01, 0.0], [-0.02, 0.0], [0.01, 0.0]],
+        },
+    }
+    book = subprocess.run(
+        [sys.executable, "scripts/rfa-book", "--holdings", "portfolio/holdings.csv"],
+        cwd=ROOT,
+        input=json.dumps(doc),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    policy_run = subprocess.run(
+        [sys.executable, "scripts/rfa-policy", "--file", str(policy)],
+        cwd=ROOT,
+        input=book.stdout,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    allocate = subprocess.run(
+        [sys.executable, "scripts/rfa-allocate"],
+        cwd=ROOT,
+        input=policy_run.stdout,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
     result = load_doc(allocate.stdout)
     assert result["proposal"]["status"] == "candidate"
     assert result["schema"] == "rfa/1"
@@ -61,13 +94,13 @@ def test_end_to_end_json_pipe(tmp_path):
 
 
 def test_complete_decision_pipeline_has_explicit_gate_and_brief():
+    from rfa.allocate import apply as apply_allocate
     from rfa.brief import apply as apply_brief
     from rfa.constrain import apply as apply_constrain
     from rfa.gate import apply as apply_gate
     from rfa.regime import apply as apply_regime
     from rfa.scenarios import apply as apply_scenarios
     from rfa.strategic import apply as apply_strategic
-    from rfa.allocate import apply as apply_allocate
 
     doc = {
         "schema": "rfa/1",
@@ -93,7 +126,9 @@ def test_complete_decision_pipeline_has_explicit_gate_and_brief():
         "market": {"trend": -0.7, "volatility": 0.2, "credit_stress": 0.4},
     }
     doc = apply_regime(doc)
-    doc = apply_scenarios(doc, [[0.01, 0.0], [-0.02, 0.0], [0.005, 0.0]], ["SPY", "CASH"])
+    doc = apply_scenarios(
+        doc, [[0.01, 0.0], [-0.02, 0.0], [0.005, 0.0]], ["SPY", "CASH"]
+    )
     doc = apply_strategic(doc)
     doc = apply_allocate(doc)
     doc = apply_constrain(doc)

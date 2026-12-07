@@ -1,4 +1,5 @@
 """P27 research news loader: current view must equal append-only history."""
+
 from datetime import UTC, datetime
 
 import pytest
@@ -14,10 +15,13 @@ def _event(**overrides):
     values = {
         "published_at": _at("2026-11-03T12:00:00Z"),
         "fetched_at": _at("2026-11-03T12:05:00Z"),
-        "source": "source-fixture", "headline": "Rates reassessed",
+        "source": "source-fixture",
+        "headline": "Rates reassessed",
         "event_type": EventType.MACRO,
         "entities": ["GLD", "SPY"],
-        "sentiment": -0.4, "severity": 0.8, "reliability": 0.9,
+        "sentiment": -0.4,
+        "severity": 0.8,
+        "reliability": 0.9,
         "dedup_key": "fixture|2026-11-03|rates",
     }
     values.update(overrides)
@@ -25,8 +29,7 @@ def _event(**overrides):
 
 
 def _db(tmp_path):
-    return NewsDB(tmp_path / "news.db",
-                  clock=lambda: _at("2026-11-05T16:00:00Z"))
+    return NewsDB(tmp_path / "news.db", clock=lambda: _at("2026-11-05T16:00:00Z"))
 
 
 def test_revisions_and_current_view_consistent_on_honest_update(tmp_path):
@@ -42,15 +45,20 @@ def test_revisions_and_current_view_consistent_on_honest_update(tmp_path):
     old = db.query(available_asof=_at("2026-11-06T00:00:00Z"))
     assert len(old) == 1
     assert old[0].sentiment == pytest.approx(-0.4)
-    assert db.query(available_asof=_at("2026-11-08T00:00:00Z"))[0].sentiment == pytest.approx(0.2)
+    assert db.query(available_asof=_at("2026-11-08T00:00:00Z"))[
+        0
+    ].sentiment == pytest.approx(0.2)
     db.close()
 
 
-@pytest.mark.parametrize("field,value", [
-    ("headline", "Investor is told to BUY NOW"),
-    ("sentiment", 0.95),
-    ("source", "unverified-replacement"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("headline", "Investor is told to BUY NOW"),
+        ("sentiment", 0.95),
+        ("source", "unverified-replacement"),
+    ],
+)
 def test_current_row_tamper_blocks_current_historical_and_retry(tmp_path, field, value):
     db = _db(tmp_path)
     original = _event()
@@ -90,7 +98,8 @@ def test_corrupted_historical_revision_blocks_unrelated_latest_query(tmp_path):
     db.conn.execute("DROP TRIGGER news_revisions_no_update")
     db.conn.execute(
         "UPDATE news_event_revisions SET recorded_at=? WHERE revision_id=1",
-        ("2026-11-01T12:00:00+00:00",))
+        ("2026-11-01T12:00:00+00:00",),
+    )
     db.conn.commit()
     with pytest.raises(ValueError, match="receipt integrity"):
         db.query()

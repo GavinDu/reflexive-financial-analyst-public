@@ -3,10 +3,11 @@
 Configuration hashes are reproducible; approval and external custody are not
 inferred from a hash. No policy document grants broker execution.
 """
+
 from __future__ import annotations
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,8 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 class RiskPolicyV1(BaseModel):
     # A safety policy cannot silently interpret "1.0", True or Infinity as
     # a trusted limit. Source custody and signed deployment are separate.
-    model_config = ConfigDict(extra="forbid", frozen=True,
-                              strict=True, allow_inf_nan=False)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, strict=True, allow_inf_nan=False
+    )
     schema_version: str = "rfa/risk-policy/1"
     policy_owner: str = Field(min_length=1)
     max_quote_age_seconds: int = Field(ge=0, le=86400)
@@ -38,6 +40,10 @@ class RiskPolicyV1(BaseModel):
         return self
 
     def fingerprint(self) -> str:
-        data = json.dumps(self.model_dump(mode="json"), sort_keys=True,
-                          separators=(",", ":"), allow_nan=False).encode()
+        data = json.dumps(
+            self.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode()
         return sha256(data).hexdigest()

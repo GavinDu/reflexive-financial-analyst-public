@@ -177,13 +177,13 @@ printf '%s\n' '{"schema":"rfa/1","asof":"2026-11-05T00:00:00Z"}' \
 from reflexive import *
 
 state = build_state(["SPY", "TLT", "GLD", "UUP", "HYG"], period="10y")
-w   = strategy_weekly_trend(state)
+w = strategy_weekly_trend(state)
 res = backtest(state.close[["SPY"]], w, cost_bps=5)
 
 # 24/7 gold sentiment ("暗盘黄金")
-oh   = fetch_offhours(["PAXG-USD", "BZ=F"])
+oh = fetch_offhours(["PAXG-USD", "BZ=F"])
 state = attach_offhours(state, oh["close"]["PAXG-USD"])
-wf    = state.factors["offhours"]["weekend_fear"]   # Monday-dated fear gauge
+wf = state.factors["offhours"]["weekend_fear"]  # Monday-dated fear gauge
 
 # which channel drove gold today: rates, haven, or energy?
 contrib, dominant = decompose_gold_move(gold_ret, d_real_yield=d_ry, d_vix=d_vix)

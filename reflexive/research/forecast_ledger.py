@@ -6,6 +6,7 @@ are separate from model predictions and cannot be overwritten or backfilled
 into an earlier as-of view. Vendor/model/key attestation is NOT implemented.
 Nothing in this file can authorize model promotion, paper risk-on or brokers.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,8 +23,7 @@ from data_loader.receipts import receipt_sha256
 
 
 def _utc(value: datetime | str) -> datetime:
-    parsed = (datetime.fromisoformat(value)
-              if isinstance(value, str) else value)
+    parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
     if not isinstance(parsed, datetime) or parsed.tzinfo is None:
         raise ValueError("forecast ledger timestamps require an explicit UTC offset")
     return parsed.astimezone(UTC)
@@ -38,15 +38,19 @@ def _sha(value: object) -> str:
 
 
 def _sha_required(value: str) -> str:
-    if (not isinstance(value, str) or len(value) != 64
-            or any(ch not in "0123456789abcdef" for ch in value)):
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(ch not in "0123456789abcdef" for ch in value)
+    ):
         raise ValueError("evidence digest must be lowercase SHA-256")
     return value
 
 
 class ForecastEvidence(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True,
-                              extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
 
     schema_version: Literal["rfa/forecast-evidence/1"] = "rfa/forecast-evidence/1"
     forecast_id: str
@@ -88,7 +92,9 @@ class ForecastEvidence(BaseModel):
     def timezone_required(cls, value):
         return _utc(value)
 
-    @field_validator("forecast_id", "event_id", "outcome_definition", "model_version", "regime")
+    @field_validator(
+        "forecast_id", "event_id", "outcome_definition", "model_version", "regime"
+    )
     @classmethod
     def nonblank(cls, value):
         if not value or not value.strip():
@@ -110,8 +116,9 @@ class ForecastEvidence(BaseModel):
 
 
 class OutcomeEvidence(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True,
-                              extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
 
     schema_version: Literal["rfa/outcome-evidence/1"] = "rfa/outcome-evidence/1"
     forecast_id: str
@@ -198,19 +205,19 @@ class ForecastEvidenceLedger:
         self.conn.commit()
         self._clock = clock or (lambda: datetime.now(UTC))
         for table in ("forecast_evidence", "forecast_outcomes"):
-            columns = {row[1] for row in self.conn.execute(
-                f"PRAGMA table_info({table})")}
+            columns = {
+                row[1] for row in self.conn.execute(f"PRAGMA table_info({table})")
+            }
             if "receipt_sha256" not in columns:
-                if self.conn.execute(
-                        f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                if self.conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                     self.conn.close()
                     raise ValueError(
                         "legacy forecast ledger lacks time-bound receipts; "
-                        "quarantine and reimport original source evidence")
+                        "quarantine and reimport original source evidence"
+                    )
                 # Empty legacy ledgers may be migrated without inventing a
                 # historical observation time for existing data.
-                self.conn.execute(
-                    f"ALTER TABLE {table} ADD COLUMN receipt_sha256 TEXT")
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN receipt_sha256 TEXT")
                 self.conn.commit()
 
     @staticmethod
@@ -224,22 +231,34 @@ class ForecastEvidenceLedger:
             digest = row["payload_sha256"]
             recorded = row["recorded_at"]
             record_id = row["forecast_id"]
-            if (not isinstance(body, str) or not isinstance(record_id, str)
-                    or not record_id or sha256(body.encode()).hexdigest() != digest
-                    or _utc(recorded).isoformat() != recorded):
+            if (
+                not isinstance(body, str)
+                or not isinstance(record_id, str)
+                or not record_id
+                or sha256(body.encode()).hexdigest() != digest
+                or _utc(recorded).isoformat() != recorded
+            ):
                 raise ValueError("invalid forecast evidence metadata or payload")
-            kind = ("forecast_evidence" if table == "forecast_evidence"
-                    else "forecast_outcome")
+            kind = (
+                "forecast_evidence"
+                if table == "forecast_evidence"
+                else "forecast_outcome"
+            )
             envelope = receipt_sha256(
-                kind=kind, identity=[record_id], recorded_at=recorded,
-                payload_sha256=digest)
+                kind=kind,
+                identity=[record_id],
+                recorded_at=recorded,
+                payload_sha256=digest,
+            )
             if envelope != row["receipt_sha256"]:
                 raise ValueError("forecast evidence recorded-at receipt mismatch")
             if table == "forecast_evidence":
                 value = ForecastEvidence.model_validate_json(body)
-                if (value.forecast_id != record_id
-                        or row["event_id"] != value.event_id
-                        or row["issued_at"] != value.issued_at.isoformat()):
+                if (
+                    value.forecast_id != record_id
+                    or row["event_id"] != value.event_id
+                    or row["issued_at"] != value.issued_at.isoformat()
+                ):
                     raise ValueError("forecast identity or issued-at mismatch")
             else:
                 value = OutcomeEvidence.model_validate_json(body)
@@ -263,7 +282,8 @@ class ForecastEvidenceLedger:
             recorded_at = _utc(row["recorded_at"])
             if recorded_at < value.issued_at:
                 raise ValueError(
-                    "forecast archive evidence predates claimed forecast issuance")
+                    "forecast archive evidence predates claimed forecast issuance"
+                )
             forecast_rows[value.forecast_id] = (value, recorded_at)
         for row in self.conn.execute("SELECT * FROM forecast_outcomes"):
             self._verify_row("forecast_outcomes", row)
@@ -275,33 +295,51 @@ class ForecastEvidenceLedger:
             # Verify provenance relationships before filtering for a cutoff.
             # Every pairing must remain coherent even with a locally
             # recomputed SHA receipt and a future/off-filter source.
-            if (value.event_id != forecast.event_id
-                    or value.outcome_definition != forecast.outcome_definition
-                    or value.outcome_at <= forecast.issued_at):
+            if (
+                value.event_id != forecast.event_id
+                or value.outcome_definition != forecast.outcome_definition
+                or value.outcome_at <= forecast.issued_at
+            ):
                 raise ValueError(
-                    "outcome archive identity/timing disagrees with forecast")
+                    "outcome archive identity/timing disagrees with forecast"
+                )
             label_recorded = _utc(row["recorded_at"])
-            if (label_recorded < value.label_available_at
-                    or label_recorded < forecast_recorded):
+            if (
+                label_recorded < value.label_available_at
+                or label_recorded < forecast_recorded
+            ):
                 raise ValueError(
-                    "outcome archive evidence predates its availability or forecast")
+                    "outcome archive evidence predates its availability or forecast"
+                )
 
-    def _record(self, table: str, record_id: str,
-                value: ForecastEvidence | OutcomeEvidence,
-                *, allowed_at: datetime) -> bool:
+    def _record(
+        self,
+        table: str,
+        record_id: str,
+        value: ForecastEvidence | OutcomeEvidence,
+        *,
+        allowed_at: datetime,
+    ) -> bool:
         ingested = _utc(self._clock())
         if allowed_at > ingested:
-            raise ValueError("evidence cannot be recorded before its asserted availability")
+            raise ValueError(
+                "evidence cannot be recorded before its asserted availability"
+            )
         payload = _canonical(value.model_dump(mode="json"))
         digest = sha256(payload.encode()).hexdigest()
         if table not in ("forecast_evidence", "forecast_outcomes"):
             raise ValueError("unsupported evidence table")
         recorded = ingested.isoformat()
         receipt = receipt_sha256(
-            kind=("forecast_evidence" if table == "forecast_evidence"
-                  else "forecast_outcome"),
-            identity=[record_id], recorded_at=recorded,
-            payload_sha256=digest)
+            kind=(
+                "forecast_evidence"
+                if table == "forecast_evidence"
+                else "forecast_outcome"
+            ),
+            identity=[record_id],
+            recorded_at=recorded,
+            payload_sha256=digest,
+        )
         try:
             self.conn.execute("BEGIN IMMEDIATE")
             # Replayed imports cannot retroactively change availability. New
@@ -312,7 +350,9 @@ class ForecastEvidenceLedger:
             ).fetchone()
             if prior is not None:
                 if prior["payload"] != payload:
-                    raise ValueError("immutable forecast/label identity reused with different contents")
+                    raise ValueError(
+                        "immutable forecast/label identity reused with different contents"
+                    )
                 self.conn.commit()
                 return False
             if table == "forecast_evidence":
@@ -322,13 +362,22 @@ class ForecastEvidenceLedger:
                     "INSERT INTO forecast_evidence(forecast_id,event_id,issued_at,"
                     "recorded_at,payload,payload_sha256,receipt_sha256)"
                     " VALUES(?,?,?,?,?,?,?)",
-                    (record_id, value.event_id, value.issued_at.isoformat(),
-                     recorded, payload, digest, receipt))
+                    (
+                        record_id,
+                        value.event_id,
+                        value.issued_at.isoformat(),
+                        recorded,
+                        payload,
+                        digest,
+                        receipt,
+                    ),
+                )
             else:
                 self.conn.execute(
                     "INSERT INTO forecast_outcomes(forecast_id,recorded_at,payload,"
                     "payload_sha256,receipt_sha256) VALUES(?,?,?,?,?)",
-                    (record_id, recorded, payload, digest, receipt))
+                    (record_id, recorded, payload, digest, receipt),
+                )
             self.conn.commit()
             return True
         except BaseException:
@@ -356,8 +405,9 @@ class ForecastEvidenceLedger:
         # invalid fields. Revalidate the raw field mapping so booleans/text
         # remain visible to strict validators.
         clean = ForecastEvidence.model_validate(forecast.__dict__)
-        return self._record("forecast_evidence", clean.forecast_id,
-                            clean, allowed_at=clean.issued_at)
+        return self._record(
+            "forecast_evidence", clean.forecast_id, clean, allowed_at=clean.issued_at
+        )
 
     def append_outcome(self, label: OutcomeEvidence) -> bool:
         if not isinstance(label, OutcomeEvidence):
@@ -371,16 +421,23 @@ class ForecastEvidenceLedger:
         self._verify_history()
         forecast = self.conn.execute(
             "SELECT payload FROM forecast_evidence WHERE forecast_id=?",
-            (label.forecast_id,)).fetchone()
+            (label.forecast_id,),
+        ).fetchone()
         if forecast is None:
             raise ValueError("outcome without previously recorded forecast")
         prior = ForecastEvidence.model_validate_json(forecast["payload"])
-        if (label.event_id != prior.event_id or
-                label.outcome_definition != prior.outcome_definition or
-                label.outcome_at <= prior.issued_at):
+        if (
+            label.event_id != prior.event_id
+            or label.outcome_definition != prior.outcome_definition
+            or label.outcome_at <= prior.issued_at
+        ):
             raise ValueError("label event/definition/timing disagrees with prediction")
-        return self._record("forecast_outcomes", label.forecast_id, label,
-                            allowed_at=label.label_available_at)
+        return self._record(
+            "forecast_outcomes",
+            label.forecast_id,
+            label,
+            allowed_at=label.label_available_at,
+        )
 
     def calibration_records(self, asof: str | datetime) -> dict:
         """Export only pairs actually recorded and labeled by asof.
@@ -403,24 +460,31 @@ class ForecastEvidenceLedger:
                JOIN forecast_outcomes o USING(forecast_id)
                WHERE f.recorded_at<=? AND o.recorded_at<=?
                ORDER BY f.issued_at, f.forecast_id""",
-            (cutoff.isoformat(), cutoff.isoformat())).fetchall()
+            (cutoff.isoformat(), cutoff.isoformat()),
+        ).fetchall()
         rows = []
         sources = []
         hindsight_count = 0
         event_keys: set[str] = set()
         issue_times: set[str] = set()
         for pair in pairs:
-            if (sha256(pair["fp"].encode()).hexdigest() != pair["fh"]
-                    or sha256(pair["lp"].encode()).hexdigest() != pair["lh"]):
+            if (
+                sha256(pair["fp"].encode()).hexdigest() != pair["fh"]
+                or sha256(pair["lp"].encode()).hexdigest() != pair["lh"]
+            ):
                 raise ValueError("forecast/outcome payload integrity failure")
             forecast = ForecastEvidence.model_validate_json(pair["fp"])
             label = OutcomeEvidence.model_validate_json(pair["lp"])
-            if (forecast.issued_at > cutoff
-                    or label.label_available_at > cutoff
-                    or label.outcome_at > cutoff):
+            if (
+                forecast.issued_at > cutoff
+                or label.label_available_at > cutoff
+                or label.outcome_at > cutoff
+            ):
                 continue
-            if (label.event_id != forecast.event_id or
-                    label.outcome_definition != forecast.outcome_definition):
+            if (
+                label.event_id != forecast.event_id
+                or label.outcome_definition != forecast.outcome_definition
+            ):
                 raise ValueError("mismatched outcome identity")
             # Even different forecast horizons on the same event share an
             # outcome mechanism. Do not count them as independent trials.
@@ -429,26 +493,32 @@ class ForecastEvidenceLedger:
                 raise ValueError("repeated event labels require clustered OOS protocol")
             event_keys.add(event_key)
             if forecast.issued_at.isoformat() in issue_times:
-                raise ValueError("multiple forecasts at same issue timestamp require cohort protocol")
+                raise ValueError(
+                    "multiple forecasts at same issue timestamp require cohort protocol"
+                )
             issue_times.add(forecast.issued_at.isoformat())
             # The claim 'issued_at' is not proof of ex-ante issuance.
             # A first-ever local write AFTER the outcome is hindsight.
             # Preserve for investigation; refuse calibrated eligibility.
             hindsight = _utc(pair["fr"]) >= label.outcome_at
             hindsight_count += int(hindsight)
-            rows.append({
-                "issued_at": forecast.issued_at.isoformat(),
-                "first_recorded_at": pair["fr"],
-                "recorded_after_outcome": hindsight,
-                "label_available_at": max(label.label_available_at,
-                                          _utc(pair["lr"])).isoformat(),
-                "score": forecast.score,
-                "outcome": label.outcome,
-                "regime": forecast.regime,
-                "case_id": forecast.event_id,
-            })
-            sources.append([forecast.forecast_id, pair["fh"], pair["lh"],
-                            pair["fr"], pair["lr"]])
+            rows.append(
+                {
+                    "issued_at": forecast.issued_at.isoformat(),
+                    "first_recorded_at": pair["fr"],
+                    "recorded_after_outcome": hindsight,
+                    "label_available_at": max(
+                        label.label_available_at, _utc(pair["lr"])
+                    ).isoformat(),
+                    "score": forecast.score,
+                    "outcome": label.outcome,
+                    "regime": forecast.regime,
+                    "case_id": forecast.event_id,
+                }
+            )
+            sources.append(
+                [forecast.forecast_id, pair["fh"], pair["lh"], pair["fr"], pair["lr"]]
+            )
         return {
             "schema": "rfa/forecast-ledger-snapshot/1",
             "asof": cutoff.isoformat(),

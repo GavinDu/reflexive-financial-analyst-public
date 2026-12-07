@@ -26,31 +26,41 @@ Best score: 5.
 
 ```python
 EVIDENCE_PARAMS = {
-    "inflation": {"sens": 0.15,
-               "weights": {
-                   "weekend gold fear (PAXG)": 1.0,
-                   "inflation expectation gap": 1.0,
-               }},
-    "real_yield": {"sens": 0.2,
-               "weights": {
-                   "real 10y yield level": 1.0,
-                   "rates-channel pressure": 0.75,
-               }},
-    "growth": {"sens": 0.25,
-               "weights": {
-                   "growth composite": 1.0,
-                   "equity trend 63d": 0.5,
-               }},
-    "credit": {"sens": 25.0,
-               "weights": {
-                   "HY spread z": 1.0,
-                   "HY spread velocity": 0.5,
-               }},
-    "vol": {"sens": 2.0,
-               "weights": {
-                   "realized vol z": 1.0,
-                   "vol acceleration": 0.5,
-               }},
+    "inflation": {
+        "sens": 0.15,
+        "weights": {
+            "weekend gold fear (PAXG)": 1.0,
+            "inflation expectation gap": 1.0,
+        },
+    },
+    "real_yield": {
+        "sens": 0.2,
+        "weights": {
+            "real 10y yield level": 1.0,
+            "rates-channel pressure": 0.75,
+        },
+    },
+    "growth": {
+        "sens": 0.25,
+        "weights": {
+            "growth composite": 1.0,
+            "equity trend 63d": 0.5,
+        },
+    },
+    "credit": {
+        "sens": 25.0,
+        "weights": {
+            "HY spread z": 1.0,
+            "HY spread velocity": 0.5,
+        },
+    },
+    "vol": {
+        "sens": 2.0,
+        "weights": {
+            "realized vol z": 1.0,
+            "vol acceleration": 0.5,
+        },
+    },
 }
 ```
 

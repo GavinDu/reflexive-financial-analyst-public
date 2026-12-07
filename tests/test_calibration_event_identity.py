@@ -1,30 +1,34 @@
 """P37 principal quant challenge: statistical validity needs typed event identity."""
-from datetime import datetime, timedelta, timezone
+
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from reflexive.research.probability_calibration import (
-    chronological_calibration, rolling_origin_calibration,
+    chronological_calibration,
+    rolling_origin_calibration,
 )
 
 
 def _records(n=320):
-    start = datetime(2022, 1, 1, 12, tzinfo=timezone.utc)
+    start = datetime(2022, 1, 1, 12, tzinfo=UTC)
     return [
-        {"issued_at": (start + timedelta(days=i)).isoformat(),
-         "label_available_at": (start + timedelta(days=i, hours=12)).isoformat(),
-         "score": float(3 if i % 2 else -3),
-         "outcome": int(i % 2),
-         "regime": "synthetic_control",
-         "case_id": f"distinct-fixture-event-{i}"}
+        {
+            "issued_at": (start + timedelta(days=i)).isoformat(),
+            "label_available_at": (start + timedelta(days=i, hours=12)).isoformat(),
+            "score": float(3 if i % 2 else -3),
+            "outcome": int(i % 2),
+            "regime": "synthetic_control",
+            "case_id": f"distinct-fixture-event-{i}",
+        }
         for i in range(n)
     ]
 
 
 def _rolling(rows):
     return rolling_origin_calibration(
-        rows, min_train=80, test_size=20,
-        min_folds=8, min_regime_n=20, n_boot=250)
+        rows, min_train=80, test_size=20, min_folds=8, min_regime_n=20, n_boot=250
+    )
 
 
 def test_identifiable_synthetic_holdouts_retain_descriptive_skill():
@@ -78,11 +82,18 @@ def test_coercible_or_boolean_outcome_label_rejected(value):
         rolling_origin_calibration(rows)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("regime", ""), ("regime", None), ("regime", {}),
-    ("case_id", ""), ("case_id", None), ("case_id", True),
-    ("case_id", []),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("regime", ""),
+        ("regime", None),
+        ("regime", {}),
+        ("case_id", ""),
+        ("case_id", None),
+        ("case_id", True),
+        ("case_id", []),
+    ],
+)
 def test_invalid_event_or_regime_identity_rejected(field, value):
     rows = _records()
     rows[2][field] = value
@@ -97,6 +108,7 @@ def test_duplicate_event_ids_different_issuance_times_rejected():
         chronological_calibration(rows)
     with pytest.raises(ValueError, match="duplicate event case_id"):
         _rolling(rows)
+
 
 def test_hindsight_marked_ledger_records_cannot_claim_positive_calibration():
     rows = _records()

@@ -250,12 +250,8 @@ def run_e2e(
             (evidence / "rfa-question.stderr").write_text(
                 question.stderr, encoding="utf-8"
             )
-            (evidence / "rfa-answer.stdout").write_text(
-                answer.stdout, encoding="utf-8"
-            )
-            (evidence / "rfa-answer.stderr").write_text(
-                answer.stderr, encoding="utf-8"
-            )
+            (evidence / "rfa-answer.stdout").write_text(answer.stdout, encoding="utf-8")
+            (evidence / "rfa-answer.stderr").write_text(answer.stderr, encoding="utf-8")
             stages.append({"id": "composed-rfa-document", "status": "passed"})
 
             gate = _run(

@@ -1,4 +1,5 @@
 """P43 skeptical reviewer: read archive from pinned non-follow file descriptors."""
+
 import os
 from hashlib import sha256
 from pathlib import Path
@@ -14,24 +15,29 @@ def _record(tmp_path, attached=False):
     if attached:
         file = tmp_path / "prices.csv"
         file.write_text("time,price\n2026-11-12,100\n")
-        doc["replay_source_receipts"] = {
-            "price": sha256(file.read_bytes()).hexdigest()}
+        doc["replay_source_receipts"] = {"price": sha256(file.read_bytes()).hexdigest()}
         kwargs["attachments"] = {"price": file}
     report = replay.record_bundle(
-        doc, directory=tmp_path / "replay", steps=["brief"], **kwargs)
+        doc, directory=tmp_path / "replay", steps=["brief"], **kwargs
+    )
     return Path(report["bundle_path"]), report, doc
 
 
 def test_fd_pinned_replay_retains_original_deterministic_verification(tmp_path):
     folder, report, doc = _record(tmp_path, attached=True)
-    verified = replay.verify_bundle(
-        folder, expected_sha256=report["manifest_sha256"])
+    verified = replay.verify_bundle(folder, expected_sha256=report["manifest_sha256"])
     assert verified["status"] == "verified_deterministic_local_replay"
     assert verified["n_attachments"] == 1
     assert verified["broker_execution_allowed"] is False
-    assert replay.record_bundle(
-        doc, directory=tmp_path / "replay", steps=["brief"],
-        attachments={"price": tmp_path / "prices.csv"}) == report
+    assert (
+        replay.record_bundle(
+            doc,
+            directory=tmp_path / "replay",
+            steps=["brief"],
+            attachments={"price": tmp_path / "prices.csv"},
+        )
+        == report
+    )
 
 
 def test_fd_read_rejects_named_fifo_without_blocking(tmp_path):
@@ -66,7 +72,8 @@ def test_fd_read_refuses_symlinked_parent_bundle_root(tmp_path):
     alias.symlink_to(folder.parent, target_is_directory=True)
     with pytest.raises(ValueError, match="linked"):
         replay.verify_bundle(
-            alias / folder.name, expected_sha256=report["manifest_sha256"])
+            alias / folder.name, expected_sha256=report["manifest_sha256"]
+        )
 
 
 def test_write_refuses_symlinked_archive_member_without_overwriting_target(tmp_path):

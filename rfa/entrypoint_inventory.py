@@ -94,7 +94,9 @@ def audit_published_routes(root: str | Path) -> dict:
         or sys.version_info[:2] != (3, 13)
         or sys.version_info[:3] == (3, 13, 11)
     ):
-        raise RuntimeError("RFA entrypoint audit requires CPython 3.13 excluding 3.13.11")
+        raise RuntimeError(
+            "RFA entrypoint audit requires CPython 3.13 excluding 3.13.11"
+        )
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError("RFA source root must be a normal directory")

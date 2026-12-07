@@ -1,4 +1,5 @@
 """Tests for pgmpy-based Bayesian causal graph evaluation."""
+
 import pytest
 
 pgmpy = pytest.importorskip("pgmpy")
@@ -31,15 +32,17 @@ def test_belief_updates_with_evidence():
     assert 0.0 < p0 < 1.0
 
     # strong supporting evidence raises belief in wash trading
-    up = bayes_mod.belief_state(
-        s, cid, {"OBS-001": True, "OBS-002": True})
+    up = bayes_mod.belief_state(s, cid, {"OBS-001": True, "OBS-002": True})
     assert up["hypotheses"]["HYP-001"]["posterior"] > p0
 
     # adding the contradicting market-maker evidence lowers it again
     down = bayes_mod.belief_state(
-        s, cid, {"OBS-001": True, "OBS-002": True, "OBS-004": True})
-    assert (down["hypotheses"]["HYP-001"]["posterior"]
-            < up["hypotheses"]["HYP-001"]["posterior"])
+        s, cid, {"OBS-001": True, "OBS-002": True, "OBS-004": True}
+    )
+    assert (
+        down["hypotheses"]["HYP-001"]["posterior"]
+        < up["hypotheses"]["HYP-001"]["posterior"]
+    )
 
     # belief snapshots recorded: 2 hyps x 3 calls
     snaps = s.list_belief_snapshots(cid)
@@ -53,12 +56,10 @@ def test_counterfactual_differs_from_observation():
     obs = bayes_mod.belief_state(s, cid, {"OBS-001": True})
     cf = bayes_mod.counterfactual(s, cid, {}, {"OBS-001": False})
     # intervening to remove the evidence is not the same as observing it
-    assert (cf["hypotheses"]["HYP-001"]
-            != obs["hypotheses"]["HYP-001"]["posterior"])
+    assert cf["hypotheses"]["HYP-001"] != obs["hypotheses"]["HYP-001"]["posterior"]
     # do(OBS-001=false) should push belief below the no-evidence prior
     base = bayes_mod.belief_state(s, cid, {})
-    assert (cf["hypotheses"]["HYP-001"]
-            < base["hypotheses"]["HYP-001"]["prior"])
+    assert cf["hypotheses"]["HYP-001"] < base["hypotheses"]["HYP-001"]["prior"]
     s.close()
 
 

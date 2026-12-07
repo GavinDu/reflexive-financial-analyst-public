@@ -18,19 +18,45 @@ def proposal():
         "proposer": {"name": "test-llm", "model": "fixture"},
         "hypotheses": [
             {
-                "id": "H1", "label": "Persistent repricing", "claim_type": "mechanism",
-                "direction": "bearish", "target_product": "SPY", "prior": 0.5,
+                "id": "H1",
+                "label": "Persistent repricing",
+                "claim_type": "mechanism",
+                "direction": "bearish",
+                "target_product": "SPY",
+                "prior": 0.5,
                 "mechanism": ["shock", "repricing"],
-                "predictions": [{"observation_id": "O1", "expected": "negative adjusted return", "direction": "positive_for_hypothesis"}],
-                "falsifiers": ["return reverses"], "rationale": "test", "source_refs": ["news:N1"],
-                "posterior": 0.99, "approved": True, "tradeable": True,
+                "predictions": [
+                    {
+                        "observation_id": "O1",
+                        "expected": "negative adjusted return",
+                        "direction": "positive_for_hypothesis",
+                    }
+                ],
+                "falsifiers": ["return reverses"],
+                "rationale": "test",
+                "source_refs": ["news:N1"],
+                "posterior": 0.99,
+                "approved": True,
+                "tradeable": True,
             },
             {
-                "id": "H2", "label": "Temporary liquidity", "claim_type": "null_or_transient",
-                "direction": "neutral", "target_product": "SPY", "prior": 0.5,
+                "id": "H2",
+                "label": "Temporary liquidity",
+                "claim_type": "null_or_transient",
+                "direction": "neutral",
+                "target_product": "SPY",
+                "prior": 0.5,
                 "mechanism": ["liquidity"],
-                "predictions": [{"observation_id": "O1", "expected": "negative adjusted return reverses", "direction": "negative_for_hypothesis"}],
-                "falsifiers": ["return persists"], "rationale": "null", "source_refs": ["news:N1"],
+                "predictions": [
+                    {
+                        "observation_id": "O1",
+                        "expected": "negative adjusted return reverses",
+                        "direction": "negative_for_hypothesis",
+                    }
+                ],
+                "falsifiers": ["return persists"],
+                "rationale": "null",
+                "source_refs": ["news:N1"],
             },
         ],
         "uncertainties": ["fixture"],
@@ -41,20 +67,42 @@ def document():
     return {
         "schema": "rfa/1",
         "context": {"case_id": "NEWS-001", "asof": "2026-11-01T12:00:00Z"},
-        "evidence": {"observations": [
-            {"id": "O1", "family": "price", "observed": True,
-             "likelihood_ratio": 4.0, "reliability": 1.0,
-             "hypothesis_results": {"H1": "support", "H2": "contradict"}},
-            {"id": "O2", "family": "price", "observed": True,
-             "likelihood_ratio": 3.0, "reliability": 1.0,
-             "hypothesis_results": {"H1": "support", "H2": "contradict"}},
-            {"id": "O3", "family": "volume", "observed": True,
-             "likelihood_ratio": 2.0, "reliability": 1.0,
-             "hypothesis_results": {"H1": "support", "H2": "unknown"}},
-            {"id": "O4", "family": "options", "observed": False,
-             "likelihood_ratio": 2.0, "reliability": 1.0,
-             "hypothesis_results": {"H1": "support", "H2": "contradict"}},
-        ]},
+        "evidence": {
+            "observations": [
+                {
+                    "id": "O1",
+                    "family": "price",
+                    "observed": True,
+                    "likelihood_ratio": 4.0,
+                    "reliability": 1.0,
+                    "hypothesis_results": {"H1": "support", "H2": "contradict"},
+                },
+                {
+                    "id": "O2",
+                    "family": "price",
+                    "observed": True,
+                    "likelihood_ratio": 3.0,
+                    "reliability": 1.0,
+                    "hypothesis_results": {"H1": "support", "H2": "contradict"},
+                },
+                {
+                    "id": "O3",
+                    "family": "volume",
+                    "observed": True,
+                    "likelihood_ratio": 2.0,
+                    "reliability": 1.0,
+                    "hypothesis_results": {"H1": "support", "H2": "unknown"},
+                },
+                {
+                    "id": "O4",
+                    "family": "options",
+                    "observed": False,
+                    "likelihood_ratio": 2.0,
+                    "reliability": 1.0,
+                    "hypothesis_results": {"H1": "support", "H2": "contradict"},
+                },
+            ]
+        },
     }
 
 
@@ -72,7 +120,10 @@ def test_bayes_caps_correlated_price_evidence_and_never_tradeables():
     out = apply_bayes(doc)
     result = out["bayes"]
     assert result["winner"] == "H1"
-    assert result["hypotheses"]["H1"]["posterior"] > result["hypotheses"]["H2"]["posterior"]
+    assert (
+        result["hypotheses"]["H1"]["posterior"]
+        > result["hypotheses"]["H2"]["posterior"]
+    )
     assert result["hypotheses"]["H1"]["evidence_families_used"] == ["price", "volume"]
     assert [x["observation_id"] for x in result["value_of_information"]] == ["O4"]
     assert result["tradeability"]["status"] == "paper_only"
@@ -83,7 +134,10 @@ def test_bayes_caps_correlated_price_evidence_and_never_tradeables():
 
 def test_missing_null_hypothesis_is_rejected():
     raw = proposal()
-    raw["hypotheses"] = [raw["hypotheses"][0], {**raw["hypotheses"][1], "claim_type": "alternative"}]
+    raw["hypotheses"] = [
+        raw["hypotheses"][0],
+        {**raw["hypotheses"][1], "claim_type": "alternative"},
+    ]
     with pytest.raises(ValueError, match="null_or_transient"):
         validate_proposal(raw, case_id="NEWS-001")
 
@@ -99,11 +153,19 @@ def test_unix_style_hypotheses_then_bayes_pipeline(tmp_path):
     proposal_path.write_text(json.dumps(clean))
     proc = subprocess.run(
         [sys.executable, "scripts/rfa-hypotheses", "--proposal", str(proposal_path)],
-        cwd=ROOT, input=json.dumps(document()), text=True, capture_output=True, check=True,
+        cwd=ROOT,
+        input=json.dumps(document()),
+        text=True,
+        capture_output=True,
+        check=True,
     )
     evaluated = subprocess.run(
-        [sys.executable, "scripts/rfa-bayes"], cwd=ROOT,
-        input=proc.stdout, text=True, capture_output=True, check=True,
+        [sys.executable, "scripts/rfa-bayes"],
+        cwd=ROOT,
+        input=proc.stdout,
+        text=True,
+        capture_output=True,
+        check=True,
     )
     result = json.loads(evaluated.stdout)
     assert result["bayes"]["winner"] == "H1"
