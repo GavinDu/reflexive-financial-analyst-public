@@ -8,9 +8,10 @@ opt-in and only when ingestion preceded the decision cutoff.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 import json
+import math
 import re
 from typing import Iterable
 
@@ -388,12 +389,12 @@ def make_synthetic_price_vintage_records(close) -> list[dict]:
             timestamp if getattr(timestamp, "tzinfo", None) else timestamp.replace(tzinfo=UTC),
             "event_time",
         )
-        published = event_time.replace() + __import__("datetime").timedelta(minutes=5)
-        available = published + __import__("datetime").timedelta(minutes=5)
-        ingested = available + __import__("datetime").timedelta(minutes=5)
+        published = event_time + timedelta(minutes=5)
+        available = published + timedelta(minutes=5)
+        ingested = available + timedelta(minutes=5)
         for instrument, raw_value in row.items():
             value = float(raw_value)
-            if not __import__("math").isfinite(value):
+            if not math.isfinite(value):
                 continue
             records.append(
                 {
@@ -434,7 +435,6 @@ def validate_price_vintage_panel(
         raise TypeError("price vintage validation requires a DataFrame")
     records_by_observation: dict[str, list[SourceVintage]] = {}
     values_by_receipt: dict[str, float] = {}
-    instruments_by_receipt: dict[str, str] = {}
     for record in vintage_records:
         if "value" not in record or "instrument" not in record:
             raise ValueError("price vintage record requires instrument and value")
@@ -459,7 +459,6 @@ def validate_price_vintage_panel(
             raise ValueError("unattested local availability is restricted to synthetic fixtures")
         records_by_observation.setdefault(vintage.observation_id, []).append(vintage)
         values_by_receipt[vintage.source_receipt_sha256] = float(record["value"])
-        instruments_by_receipt[vintage.source_receipt_sha256] = str(record["instrument"])
 
     price_index = list(close.index)
     decisions = list(decision_asof_index)
@@ -467,6 +466,11 @@ def validate_price_vintage_panel(
         raise ValueError("price decision-as-of index must match observations")
     uses = []
     for position, (timestamp, decision) in enumerate(zip(price_index, decisions, strict=True)):
+        if not allow_unattested_synthetic and (
+            getattr(timestamp, "tzinfo", None) is None
+            or getattr(decision, "tzinfo", None) is None
+        ):
+            raise ValueError("point-in-time price timestamps must be timezone-aware")
         event_time = _utc(
             timestamp if getattr(timestamp, "tzinfo", None) else timestamp.replace(tzinfo=UTC),
             "event_time",
