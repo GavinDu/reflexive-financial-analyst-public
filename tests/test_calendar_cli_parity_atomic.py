@@ -122,9 +122,9 @@ def test_unknown_venue_does_not_guess_a_market_close(tmp_path):
         )
 
 
-def test_python313_published_entrypoint_uses_canonical_domain_owner():
+def test_python314_published_entrypoint_uses_canonical_domain_owner():
     conf = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    assert conf["project"]["requires-python"] == ">=3.13,<3.14,!=3.13.11"
+    assert conf["project"]["requires-python"] == ">=3.14,<3.15"
     assert conf["project"]["scripts"]["rfa-calendar"] == (
         "rfa.cli.rfa_tools:calendar_main"
     )
