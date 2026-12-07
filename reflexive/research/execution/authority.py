@@ -188,7 +188,7 @@ class ExecutionAuthorityRequest(BaseModel):
     risk_approved: bool = False
     portfolio_reconciled: bool = False
     market_data_fresh: bool = False
-    kill_switch_active: bool = True
+    kill_switch_history: tuple[KillSwitchReceipt, ...]
     live_credentials_present: bool = False
     broker_execution_enabled: bool = False
     requested_at: str
@@ -200,6 +200,9 @@ class ExecutionAuthorityRequest(BaseModel):
         expires = _clock(self.expires_at)
         if not timedelta(0) < expires - requested <= timedelta(seconds=60):
             raise ValueError("execution authority request expiry must be within 60 seconds")
+        verify_kill_switch_history(list(self.kill_switch_history))
+        if self.kill_switch_history[-1].active:
+            raise ValueError("execution request cannot use an active kill switch")
         if len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("duplicate execution capability")
         if any(not item.strip() for item in self.capabilities):
@@ -222,7 +225,8 @@ class PaperOrderPermit(BaseModel):
     risk_approved: Literal[True] = True
     portfolio_reconciled: Literal[True] = True
     market_data_fresh: Literal[True] = True
-    kill_switch_active: Literal[False] = False
+    kill_switch_receipt_sha256: str
+    kill_switch_generation: int = Field(ge=1)
     broker_execution_allowed: Literal[False] = False
     live_credentials_present: Literal[False] = False
     permit_sha256: str
@@ -235,6 +239,7 @@ class PaperOrderPermit(BaseModel):
         expires = _clock(self.expires_at)
         if not timedelta(0) < expires - requested <= timedelta(seconds=60):
             raise ValueError("paper permit expiry must be within 60 seconds")
+        _hash(self.kill_switch_receipt_sha256, "paper permit kill-switch receipt")
         _hash(self.permit_sha256, "paper permit")
         return self
 
@@ -263,7 +268,8 @@ def authorize_order_release(
         raise PermissionError("portfolio and outstanding orders are not reconciled")
     if not request.market_data_fresh:
         raise PermissionError("market data is missing or stale")
-    if request.kill_switch_active:
+    latest_kill_switch = request.kill_switch_history[-1]
+    if latest_kill_switch.active:
         raise PermissionError("execution kill switch is active")
     if request.live_credentials_present:
         raise PermissionError("live credentials must be isolated from paper execution")
@@ -277,7 +283,8 @@ def authorize_order_release(
         "risk_approved": request.risk_approved,
         "portfolio_reconciled": request.portfolio_reconciled,
         "market_data_fresh": request.market_data_fresh,
-        "kill_switch_active": request.kill_switch_active,
+        "kill_switch_receipt_sha256": latest_kill_switch.receipt_sha256,
+        "kill_switch_generation": latest_kill_switch.generation,
         "live_credentials_present": request.live_credentials_present,
         "broker_execution_enabled": False,
     }
@@ -285,15 +292,33 @@ def authorize_order_release(
         mode=request.mode,
         requested_at=request.requested_at,
         expires_at=request.expires_at,
+        kill_switch_receipt_sha256=latest_kill_switch.receipt_sha256,
+        kill_switch_generation=latest_kill_switch.generation,
         permit_sha256=_digest(payload),
     )
 
 
-def verify_paper_order_permit(permit: PaperOrderPermit, *, now: str) -> None:
-    """Verify integrity and ensure a paper permit has not expired or become future-dated."""
+def verify_paper_order_permit(
+    permit: PaperOrderPermit,
+    *,
+    now: str,
+    kill_switch_history: list[KillSwitchReceipt] | tuple[KillSwitchReceipt, ...],
+) -> None:
+    """Verify permit integrity, expiry and the current kill-switch chain."""
     if not isinstance(permit, PaperOrderPermit):
         raise TypeError("validated paper order permit required")
     permit = PaperOrderPermit.model_validate(permit.model_dump())
+    if not isinstance(kill_switch_history, (list, tuple)):
+        raise TypeError("current kill-switch history must be supplied")
+    verify_kill_switch_history(list(kill_switch_history))
+    latest_kill_switch = kill_switch_history[-1]
+    if latest_kill_switch.active:
+        raise PermissionError("execution kill switch is active")
+    if (
+        latest_kill_switch.receipt_sha256 != permit.kill_switch_receipt_sha256
+        or latest_kill_switch.generation != permit.kill_switch_generation
+    ):
+        raise PermissionError("paper permit was invalidated by a kill-switch transition")
     current = _clock(now)
     requested = _clock(permit.requested_at)
     expires = _clock(permit.expires_at)
@@ -309,7 +334,8 @@ def verify_paper_order_permit(permit: PaperOrderPermit, *, now: str) -> None:
         "risk_approved": permit.risk_approved,
         "portfolio_reconciled": permit.portfolio_reconciled,
         "market_data_fresh": permit.market_data_fresh,
-        "kill_switch_active": permit.kill_switch_active,
+        "kill_switch_receipt_sha256": permit.kill_switch_receipt_sha256,
+        "kill_switch_generation": permit.kill_switch_generation,
         "live_credentials_present": permit.live_credentials_present,
         "broker_execution_enabled": permit.broker_execution_allowed,
     }
