@@ -8,8 +8,8 @@ import json
 import math
 import os
 import shutil
-import subprocess
 import stat
+import subprocess
 import sys
 import tempfile
 from importlib.metadata import PackageNotFoundError, version

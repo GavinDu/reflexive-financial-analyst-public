@@ -528,10 +528,10 @@ def test_malformed_runner_output_produces_verified_diagnostic_archive(
         e2e_runner.shutil, "which", lambda command, path=None: f"/fake/{command}"
     )
 
-    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[0] == "rfa-question":
             return subprocess.CompletedProcess(
-                command, 0, '{"schema":"rfa/1"}\\n', ""
+                command, 0, '{"schema":"rfa/1"}', ""
             )
         if command[0] == "rfa-answer":
             return subprocess.CompletedProcess(command, 0, "not-json", "")
