@@ -55,7 +55,7 @@ def _strict_utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("anomaly scan asof requires an explicit UTC offset")
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("invalid anomaly-scan asof") from exc
     if parsed.tzinfo is None:

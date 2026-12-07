@@ -177,7 +177,7 @@ def load_portfolio_yaml(path: str | Path = DEFAULT_PORTFOLIO_YAML) -> dict:
 def _num(x):
     try:
         v = float(x)
-        return v if v == v else None  # NaN -> None
+        return v if np.isfinite(v) else None  # Reject NaN and infinity
     except (TypeError, ValueError):
         return None
 

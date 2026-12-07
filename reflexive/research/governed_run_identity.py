@@ -114,7 +114,7 @@ def _utc(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise ValueError("missing offset-aware " + field)
     try:
-        timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        timestamp = datetime.fromisoformat(value)
     except (ValueError, OverflowError) as exc:
         raise ValueError("invalid " + field) from exc
     if timestamp.tzinfo is None:

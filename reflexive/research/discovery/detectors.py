@@ -150,7 +150,7 @@ def detect_anomalies(
                     "robust_z": round(float(z), 4),
                     "severity": round(min(1.0, abs(z) / 8), 4),
                     "history_points": len(prior),
-                    "news_refs": sorted(set(x for x in linked if x)),
+                    "news_refs": sorted({x for x in linked if x}),
                     "interpretation": "unexplained_anomaly_not_causal_attribution",
                 }
             )
