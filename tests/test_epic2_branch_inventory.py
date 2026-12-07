@@ -102,7 +102,9 @@ def test_inventory_records_ancestry_last_commit_open_pr_and_relevance(
     assert rows["unrelated/root"]["head_sha"] == unrelated_sha
     assert rows["unrelated/root"]["ancestry"] == "unrelated"
     assert rows["unrelated/root"]["ahead_of_main"] is None
-    assert rows["unrelated/root"]["e2e_relevant"] is None\n    assert rows["unrelated/root"]["relevance_basis"] == "unknown-no-common-ancestor"\n    assert rows["unrelated/root"]["relevant_paths"] == []
+    assert rows["unrelated/root"]["e2e_relevant"] is None
+    assert rows["unrelated/root"]["relevance_basis"] == "unknown-no-common-ancestor"
+    assert rows["unrelated/root"]["relevant_paths"] == []
     assert base_sha != main_sha
 
 
