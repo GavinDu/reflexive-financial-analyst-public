@@ -45,11 +45,11 @@ def _pull_request_index(path: Path | None) -> dict[str, list[dict[str, Any]]]:
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, list):
-        raise ValueError("open pull-request inventory must be a JSON list")
+        raise TypeError("open pull-request inventory must be a JSON list")
     index: dict[str, list[dict[str, Any]]] = {}
     for item in payload:
         if not isinstance(item, dict):
-            raise ValueError("pull-request inventory contains a non-object")
+            raise TypeError("pull-request inventory contains a non-object")
         branch = item.get("headRefName")
         number = item.get("number")
         url = item.get("url")
@@ -187,7 +187,7 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
         encoding="utf-8",
     )
     columns = (
-        "branch", "head_sha", "ancestry", "ahead_of_main", "behind_main",
+        "branch", "ref", "head_sha", "ancestry", "ahead_of_main", "behind_main",
         "last_commit_date", "last_commit_subject", "open_pull_requests",
         "e2e_relevant", "relevance_basis", "relevant_paths",
     )
