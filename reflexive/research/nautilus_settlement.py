@@ -188,6 +188,7 @@ def build_observed_session_settlement(
             "settled_cash_usd": float(settled),
             "unsettled_cash_net_usd": float(unsettled_net),
             "pending_buy_payables_usd": float(pending_buy_debits),
+            "pending_sale_receivables_usd": float(pending_sale_credits),
             "available_cash_usd": float(available),
             "total_cash_usd": float(total),
             "pending_settlement_count": len(pending),
