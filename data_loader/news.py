@@ -152,6 +152,33 @@ class NewsEvent(BaseModel):
             raise ValueError("news redistribution requires a pinned license terms digest")
         return self
 
+    def to_source_vintage(self, ingested_at: datetime):
+        """Bind this event to the common source-vintage contract."""
+        from data_loader.source_vintage import make_source_vintage
+
+        payload_hash = hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+        return make_source_vintage(
+            source_id=self.source,
+            source_version=self.source_version,
+            observation_id=self.dedup_key,
+            event_time=self.published_at,
+            source_published_at=self.published_at,
+            first_available_at=(
+                self.vendor_first_available_at
+                if self.vendor_first_available_attested
+                else self.fetched_at
+            ),
+            ingested_at=ingested_at,
+            revision_id=self.source_revision_id,
+            license_id=self.license_id,
+            license_terms_sha256=self.license_terms_sha256,
+            redistribution_allowed=self.redistribution_allowed,
+            attribution_required=self.attribution_required,
+            content_sha256=payload_hash,
+            vendor_first_available_attested=self.vendor_first_available_attested,
+            availability_evidence_sha256=self.availability_evidence_sha256,
+        )
+
 
 def require_news_redistributable(event: NewsEvent) -> None:
     """Refuse downstream redistribution when source rights are unknown or restricted."""
@@ -627,6 +654,28 @@ class NewsDB:
         d["entities"] = json.loads(d["entities"] or "[]")
         d["event_type"] = EventType(d["event_type"])
         return NewsEvent(**d)
+
+    def query_source_use_receipts(
+        self, *, available_asof: datetime
+    ):
+        """Return content-addressed source-use receipts for a news PIT snapshot."""
+        from data_loader.source_vintage import select_asof_vintage
+
+        cutoff = _aware(available_asof)
+        receipts = []
+        for event, recorded_at in self.query_with_receipts(available_asof=cutoff):
+            vintage = event.to_source_vintage(recorded_at)
+            receipts.append(
+                select_asof_vintage(
+                    [vintage],
+                    observation_id=event.dedup_key,
+                    decision_asof=cutoff,
+                    source_id=event.source,
+                    require_vendor_attestation=event.vendor_first_available_attested,
+                    allow_local_first_observed=not event.vendor_first_available_attested,
+                )
+            )
+        return receipts
 
     def query_for_distribution(
         self,
