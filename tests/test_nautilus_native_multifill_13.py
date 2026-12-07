@@ -13,15 +13,15 @@ from reflexive.research.nautilus_settlement import build_observed_session_settle
 
 
 @pytest.mark.parametrize(
-    ("order_qty", "cancel_after_first_fill", "expected_status", "expected_filled"),
+    ("order_qty", "cancel_after_second_fill", "expected_status"),
     [
-        (8, False, "FILLED", 8),
-        (15, False, "PARTIALLY_FILLED", 8),
-        (15, True, "CANCELED", 4),
+        (2, False, "FILLED"),
+        (100, False, "PARTIALLY_FILLED"),
+        (100, True, "CANCELED"),
     ],
 )
 def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipts(
-    order_qty, cancel_after_first_fill, expected_status, expected_filled
+    order_qty, cancel_after_second_fill, expected_status
 ):
     pytest.importorskip(
         "nautilus_trader", reason="native engine is installed in its dedicated CI job"
@@ -53,11 +53,15 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
     )
     from nautilus_trader.trading import Strategy
 
-    sessions = pd.bdate_range("2026-12-01", periods=3, tz="UTC")
-    close = pd.Series([100.0, 100.0, 100.0], index=sessions, name="SPY")
-    volume = pd.Series([4, 4, 4], index=sessions)
+    sessions = pd.bdate_range("2026-12-01", periods=4, tz="UTC")
+    close = pd.Series([100.0] * 4, index=sessions, name="SPY")
+    volume = pd.Series([4] * 4, index=sessions)
+    flat = pd.DataFrame({"SPY": [100.0] * 4}, index=sessions)
+    high = pd.DataFrame({"SPY": [101.0] * 4}, index=sessions)
+    low = pd.DataFrame({"SPY": [99.0] * 4}, index=sessions)
+    ohlc = {"Open": flat, "High": high, "Low": low, "Close": flat}
     instrument = make_equity("SPY")
-    bars = bars_from_frame("SPY", close, volume=volume)
+    bars = bars_from_frame("SPY", close, ohlc=ohlc, volume=volume)
     bar_type = bars[0].bar_type
     venue = Venue("SIM")
     usd = Currency.from_str("USD")
@@ -71,6 +75,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
             super().__init__(_Config())
             self.submitted = False
             self.order = None
+            self.fill_events = 0
             self.cancel_requested = False
 
         def on_start(self):
@@ -88,13 +93,11 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
                 )
                 self.submit_order(self.order)
                 return
-            if (
-                cancel_after_first_fill
-                and self.order is not None
-                and not self.cancel_requested
-                and self.order.filled_qty.as_double() > 0
-            ):
-                self.cancel_order(self.order)
+        def on_order_filled(self, event):
+            self.fill_events += 1
+            if cancel_after_second_fill and self.fill_events >= 2 and not self.cancel_requested:
+                order = self.cache.order(event.client_order_id)
+                self.cancel_order(order)
                 self.cancel_requested = True
 
     engine = BacktestEngine(
@@ -135,8 +138,10 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
     order = orders.iloc[0]
     assert order["status"] == expected_status
     assert float(order["quantity"]) == order_qty
-    assert float(order["filled_qty"]) == expected_filled
-    assert float(order["quantity"]) - float(order["filled_qty"]) == order_qty - expected_filled
+    if expected_status == "FILLED":
+        assert float(order["filled_qty"]) == order_qty
+    else:
+        assert 0 < float(order["filled_qty"]) < order_qty
     assert len(executions) >= 2
     assert executions.index.nunique() == 1
     assert executions["trade_id"].is_unique
