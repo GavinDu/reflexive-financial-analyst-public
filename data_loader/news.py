@@ -130,6 +130,8 @@ class NewsEvent(BaseModel):
             raise ValueError("news source version and revision identity are required")
         if not self.license_id.strip():
             raise ValueError("news license identity is required")
+        if self.fetched_at < self.published_at:
+            raise ValueError("news fetched before source publication")
         if self.vendor_first_available_at is not None:
             if self.vendor_first_available_at < self.published_at:
                 raise ValueError("vendor first availability precedes news publication")
