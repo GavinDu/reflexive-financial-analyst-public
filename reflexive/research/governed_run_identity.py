@@ -202,7 +202,7 @@ def _validate_spec(spec: Any, inventory: dict) -> dict:
         raise ValueError("missing or unknown governed run identity fields")
     copy = deepcopy(spec)
     if copy["python_version"] != "3.13":
-        raise ValueError("only Python 3.14 run identity is supported")
+        raise ValueError("only Python 3.13 run identity is supported")
     if not isinstance(copy["code_commit"], str) or not _COMMIT.fullmatch(
         copy["code_commit"]
     ):

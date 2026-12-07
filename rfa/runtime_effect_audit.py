@@ -368,7 +368,7 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
             }
     summary = {
         "schema": "rfa/runtime-four-route-effect-audit/1",
-        "runtime": "cpython-3.14",
+        "runtime": "cpython-3.13-except-3.13.11",
         "fixture_sha256": _sha(encoded_doc),
         "static_registry_sha256": inventory["report_sha256"],
         "tested_routes": rows,

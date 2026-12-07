@@ -109,7 +109,7 @@ def audit_published_routes(root: str | Path) -> dict:
     )
     source = tomllib.loads(raw_manifest.decode("utf-8"))
     if source["project"].get("requires-python") != ">=3.13,<3.14,!=3.13.11":
-        raise ValueError("RFA runtime must target CPython 3.14")
+        raise ValueError("RFA runtime must target CPython 3.13 excluding 3.13.11")
     actual = source["project"].get("scripts")
     reviewed = {name: target for name, (target, _) in REVIEWED_ROUTES.items()}
     if actual != reviewed:
