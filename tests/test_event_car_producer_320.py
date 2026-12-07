@@ -134,7 +134,7 @@ def test_typed_car_family_rejects_different_asset_order_or_subset():
 
 
 def test_opt_in_car_never_becomes_legacy_complete_event_matrix():
-    from reflexive.research.hidden.events import complete_response, build_event_matrix
+    from reflexive.research.hidden.events import build_event_matrix, complete_response
     neutral, factors, raw = inputs()
     event, = make_events(raw, neutral, factors, attach_arithmetic_car=True)
     assert event.typed_car_5d.mature_all_assets
