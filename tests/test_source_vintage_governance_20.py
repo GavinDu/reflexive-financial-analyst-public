@@ -199,7 +199,9 @@ def test_source_license_is_enforced_before_redistribution():
         observation_id="SPY|2026-01-01",
         decision_asof="2026-01-03T16:00:00Z",
     )
-    require_redistributable(allowed)
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_redistributable(allowed)
+    require_redistributable(allowed, attribution_provided=True)
 
     restricted = select_asof_vintage(
         [_vintage("rev-2", license_id="unknown", redistribution_allowed=False)],
