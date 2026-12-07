@@ -91,8 +91,10 @@ def _record_portfolio_forecast(state, snap, day, regime):
                for p in snap["positions"].to_dict("records")}
     port = portfolio_returns_from(samples, list(state.close.columns),
                                   weights, rf_period=0.0033)
-    PredictionLedger().record_portfolio_forecast(
-        day, weights, port, regime=regime, horizon=21)
+    with PredictionLedger() as ledger:
+        ledger.record_portfolio_forecast(
+            day, weights, port, regime=regime, horizon=21
+        )
 
 
 # -- allocation proposal (research): CVaR optimizer over vol-scaled
@@ -261,9 +263,11 @@ def run_daily(holdings_path: str | Path = DEFAULT_HOLDINGS,
     if mispr is not None:
         # prediction ledger: persist today's claims so they can be scored
         # against realized implied reads later (calibration evidence)
-        _safe("ledger",
-              lambda: PredictionLedger().record(day, mispr, regime),
-              errors)
+        def record_daily_predictions() -> None:
+            with PredictionLedger() as ledger:
+                ledger.record(day, mispr, regime)
+
+        _safe("ledger", record_daily_predictions, errors)
     if state is not None and snap is not None:
         # portfolio forecast object: 21d quantiles for the current book,
         # scored later for PIT / CRPS / VaR coverage (research only)

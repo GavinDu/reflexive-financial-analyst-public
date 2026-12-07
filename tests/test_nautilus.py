@@ -23,7 +23,7 @@ from reflexive.research.registry import (
 
 @pytest.fixture(scope="module")
 def frames():
-    return make_synthetic_bars(years=3, seed=21, equity_cent_grid=True)
+    return make_synthetic_bars(years=3, seed=21, asof="2026-12-04", equity_cent_grid=True)
 
 
 @pytest.fixture(scope="module")

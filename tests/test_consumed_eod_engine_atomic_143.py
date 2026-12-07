@@ -54,7 +54,7 @@ def test_source_bound_facade_passes_real_parsed_frames_not_external_claim(
     target, th = _csv(tmp_path, name="targets")
     called = []
 
-    def fake_engine(close, weights, *, cost_bps):
+    def fake_engine(close, weights, *, cost_bps, assumed_volume_per_bar=None):
         called.append((close.copy(), weights.copy(), cost_bps))
         assert close.iloc[0]["SPY"] == 100.0
         assert weights.iloc[-1]["GLD"] == 0.5

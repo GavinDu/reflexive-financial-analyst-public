@@ -75,7 +75,11 @@ def test_daily_sentiment_severity_weighted(tmp_path):
     # (-1*1 + 1*0.25) / 1.25 = -0.6
     assert abs(s.iloc[-1] - (-0.6)) < 1e-9
     db.close()
-    assert daily_sentiment(NewsDB(tmp_path / "empty.sqlite3")).empty
+    empty_db = NewsDB(tmp_path / "empty.sqlite3")
+    try:
+        assert daily_sentiment(empty_db).empty
+    finally:
+        empty_db.close()
 
 
 def test_factor_news_sentiment_empty_db(tmp_path):

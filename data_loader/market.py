@@ -250,7 +250,7 @@ def weekend_drift(paxg):
     This is the "暗盘" read: what the market did while COMEX/SGE slept.
     """
     p = paxg.asfreq("D").ffill()
-    fri = p[p.index.dayofweek == 4]
+    fri = p[p.index.day_of_week == 4]
     out = {}
     for dt, px_fri in fri.items():
         sun, mon = dt + pd.Timedelta(days=2), dt + pd.Timedelta(days=3)

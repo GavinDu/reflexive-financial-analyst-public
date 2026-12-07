@@ -177,6 +177,16 @@ def _implied_at(close: pd.DataFrame, macro: pd.DataFrame,
         macro=macro.loc[:upto] if macro is not None else pd.DataFrame())
     return {k: a.implied for k, a in extract_implied_prior(shim).items()}
 
+    def close(self) -> None:
+        """Close the SQLite connection owned by this ledger."""
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
 
 def score_predictions(ledger: PredictionLedger, close: pd.DataFrame,
                       macro: pd.DataFrame | None = None,

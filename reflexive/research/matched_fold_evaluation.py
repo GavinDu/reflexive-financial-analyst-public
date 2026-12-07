@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# Python 3.12 research-only guardrails, not empirical source truth or a claim
+# CPython 3.13 research-only guardrails, not empirical source truth or a claim
 # that a +1,000,000x 21-session return is economically plausible.
 MAX_MODELED_FOLDS = 10_000
 MAX_BOOTSTRAP_FOLD_DRAWS = 20_000_000
@@ -169,7 +169,7 @@ def evaluate_matched_folds(
     """Compare same fold/clock/cost basis; do not treat this as market alpha."""
     if not isinstance(spec, MatchedFoldExperiment):
         raise TypeError("validated experiment specification required")
-    spec = MatchedFoldExperiment.model_validate(spec.model_dump())
+    spec = MatchedFoldExperiment.model_validate(spec.__dict__)
     if not isinstance(folds, list) or not folds:
         raise ValueError("at least one matched fold required")
     if len(folds) > MAX_MODELED_FOLDS:
@@ -178,7 +178,7 @@ def evaluate_matched_folds(
     # Python bootstrap loop on an unbounded user-defined work request.
     if len(folds) * spec.bootstrap_resamples > MAX_BOOTSTRAP_FOLD_DRAWS:
         raise ValueError("modeled OOS bootstrap exceeds deterministic work budget")
-    frozen = [MatchedFold.model_validate(x.model_dump()) if isinstance(x, MatchedFold)
+    frozen = [MatchedFold.model_validate(x.__dict__) if isinstance(x, MatchedFold)
               else MatchedFold.model_validate(x) for x in folds]
     required = {"candidate", "B0", "B1", "B2"}
     prior_test_end = -1

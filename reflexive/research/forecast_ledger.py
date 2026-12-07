@@ -352,19 +352,19 @@ class ForecastEvidenceLedger:
         # Revalidate at the persistence boundary; even a typed Python caller
         # must not persist a NaN score or an invalid timestamp.
         # Do not JSON-serialize an unvalidated model_copy before checking:
-        # Pydantic's JSON serializer turns copied True into int 1 or float
-        # 1.0 for typed fields, destroying the evidence that the original
-        # horizon/score came from a boolean. Validate Python values first.
-        clean = ForecastEvidence.model_validate(forecast.model_dump(mode="python"))
+        # Pydantic's serializer warns before validation when a copied model has
+        # invalid fields. Revalidate the raw field mapping so booleans/text
+        # remain visible to strict validators.
+        clean = ForecastEvidence.model_validate(forecast.__dict__)
         return self._record("forecast_evidence", clean.forecast_id,
                             clean, allowed_at=clean.issued_at)
 
     def append_outcome(self, label: OutcomeEvidence) -> bool:
         if not isinstance(label, OutcomeEvidence):
             raise TypeError("must provide validated OutcomeEvidence")
-        # Preserve native field types through boundary validation; only
+        # Preserve native field types through raw field mapping validation; only
         # then does _record serialize a fully validated immutable payload.
-        label = OutcomeEvidence.model_validate(label.model_dump(mode="python"))
+        label = OutcomeEvidence.model_validate(label.__dict__)
         # Independent label providers must be authenticated outside this
         # SQLite demo. Never permit self-reported outcome fields in a
         # ForecastEvidence request.

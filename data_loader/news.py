@@ -236,7 +236,7 @@ class NewsDB:
         # before validating can turn a forged boolean severity=True into
         # the seemingly credible 1.0; check native Python field types
         # first, then serialize only the validated canonical NewsEvent.
-        ev = NewsEvent.model_validate(ev.model_dump(mode="python"))
+        ev = NewsEvent.model_validate(ev.__dict__)
         if (not ev.source.strip() or not ev.headline.strip()
                 or not ev.dedup_key.strip()
                 or ev.published_at > ev.fetched_at

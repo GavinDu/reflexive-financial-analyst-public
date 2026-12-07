@@ -27,7 +27,7 @@ def _source(tmp_path):
 
 def test_complete_real_static_inventory_still_hashes_actual_source_bytes():
     audit = audit_published_routes(ROOT)
-    assert len(audit["entries"]) == 21
+    assert len(audit["entries"]) == 22
     assert audit == audit_published_routes(ROOT)
     assert audit["runtime"] == "cpython-3.13-except-3.13.11"
     assert audit["broker_execution_allowed"] is False

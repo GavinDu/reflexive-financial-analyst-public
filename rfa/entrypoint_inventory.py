@@ -47,6 +47,7 @@ REVIEWED_ROUTES: dict[str, tuple[str, str]] = {
     "rfa-execution-gate": ("rfa.cli.rfa_tools:execution_gate_main", LOCAL),
     "rfa-anomaly-scan": ("reflexive.platform.jobs.anomaly_scan:main", JOB),
     "rfa-calendar": ("rfa.cli.rfa_tools:calendar_main", LOCAL),
+    "rfa-e2e": ("rfa.e2e.runner:main", JOB),
 }
 
 
