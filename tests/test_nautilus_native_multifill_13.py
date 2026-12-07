@@ -15,7 +15,7 @@ from reflexive.research.nautilus_settlement import build_observed_session_settle
 @pytest.mark.parametrize(
     ("order_qty", "cancel_after_second_fill", "expected_status"),
     [
-        (2, False, "FILLED"),
+        (10, False, "FILLED"),
         (100, False, "PARTIALLY_FILLED"),
         (100, True, "CANCELED"),
     ],
@@ -36,6 +36,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         StrategyConfig,
     )
     from nautilus_trader.execution import (
+        LimitOrderPartialFillModel,
         MakerTakerFeeModel,
     )
     from nautilus_trader.model import (
@@ -55,13 +56,9 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
 
     sessions = pd.bdate_range("2026-12-01", periods=4, tz="UTC")
     close = pd.Series([100.0] * 4, index=sessions, name="SPY")
-    volume = pd.Series([4] * 4, index=sessions)
-    flat = pd.DataFrame({"SPY": [100.0] * 4}, index=sessions)
-    high = pd.DataFrame({"SPY": [101.0] * 4}, index=sessions)
-    low = pd.DataFrame({"SPY": [99.0] * 4}, index=sessions)
-    ohlc = {"Open": flat, "High": high, "Low": low, "Close": flat}
+    volume = pd.Series([1_000_000] * 4, index=sessions)
     instrument = make_equity("SPY")
-    bars = bars_from_frame("SPY", close, ohlc=ohlc, volume=volume)
+    bars = bars_from_frame("SPY", close, volume=volume)
     bar_type = bars[0].bar_type
     venue = Venue("SIM")
     usd = Currency.from_str("USD")
@@ -118,7 +115,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         base_currency=usd,
         book_type=BookType.L1_MBP,
         bar_execution=True,
-        liquidity_consumption=True,
+        fill_model=LimitOrderPartialFillModel(),
         fee_model=MakerTakerFeeModel(
             maker_rate=Decimal(0),
             taker_rate=Decimal(0),
