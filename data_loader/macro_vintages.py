@@ -136,35 +136,86 @@ def align_macro_vintages_to_daily(
     series_ids = sorted(series_by_observation)
     aligned = pd.DataFrame(index=price_idx, columns=series_ids, dtype=float)
     use_receipts = []
-    for position, decision_asof in enumerate(decision_idx):
-        for series_id in series_ids:
-            selected = []
-            for observation_id, candidates in series_by_observation[series_id].items():
-                try:
-                    use = select_asof_vintage(
-                        candidates,
-                        observation_id=observation_id,
-                        decision_asof=decision_asof,
-                        source_id=source_id,
-                        require_vendor_attestation=not allow_unattested_synthetic,
-                        allow_local_first_observed=allow_unattested_synthetic,
-                    )
-                except ValueError as exc:
-                    if str(exc).startswith("no source vintage is verifiably available"):
+    for series_id in series_ids:
+        observations = series_by_observation[series_id]
+        provider_ids = {
+            vintage.source_id
+            for revisions in observations.values()
+            for vintage in revisions
+        }
+        if source_id is None and len(provider_ids) > 1:
+            raise ValueError(
+                f"source provider is ambiguous for macro series {series_id}"
+            )
+        for position, decision_asof in enumerate(decision_idx):
+            latest_by_observation = {}
+            for observation_id, revisions in observations.items():
+                eligible = []
+                for vintage in revisions:
+                    if source_id is not None and vintage.source_id != source_id:
                         continue
-                    raise
-                selected.append(use)
-            if not selected:
+                    if (
+                        vintage.source_published_at is None
+                        or vintage.first_available_at is None
+                        or vintage.event_time > decision_asof
+                        or vintage.source_published_at > decision_asof
+                        or vintage.first_available_at > decision_asof
+                    ):
+                        continue
+                    if allow_unattested_synthetic:
+                        available = (
+                            vintage.vendor_first_available_attested
+                            or vintage.ingested_at <= decision_asof
+                        )
+                    else:
+                        available = (
+                            vintage.vendor_first_available_attested
+                            and vintage.availability_evidence_sha256 is not None
+                            and vintage.source_version.lower() not in {"", "unknown"}
+                            and vintage.revision_id.lower() not in {"", "unversioned"}
+                        )
+                    if available:
+                        eligible.append(vintage)
+                if not eligible:
+                    continue
+                latest_available = max(
+                    vintage.first_available_at for vintage in eligible
+                )
+                latest_revisions = [
+                    vintage for vintage in eligible
+                    if vintage.first_available_at == latest_available
+                ]
+                if len(latest_revisions) != 1:
+                    raise ValueError(
+                        f"ambiguous macro revision for {observation_id} at {decision_asof}"
+                    )
+                latest_by_observation[observation_id] = latest_revisions[0]
+
+            if not latest_by_observation:
                 continue
-            latest_event = max(use.vintage.event_time for use in selected)
-            latest = [use for use in selected if use.vintage.event_time == latest_event]
-            if len(latest) != 1:
+            latest_event = max(
+                vintage.event_time for vintage in latest_by_observation.values()
+            )
+            latest_observations = [
+                (observation_id, vintage)
+                for observation_id, vintage in latest_by_observation.items()
+                if vintage.event_time == latest_event
+            ]
+            if len(latest_observations) != 1:
                 raise ValueError(
                     f"ambiguous macro observation for {series_id} at {decision_asof}"
                 )
-            use = latest[0]
+            observation_id, latest_vintage = latest_observations[0]
+            use = select_asof_vintage(
+                observations[observation_id],
+                observation_id=observation_id,
+                decision_asof=decision_asof,
+                source_id=source_id,
+                require_vendor_attestation=not allow_unattested_synthetic,
+                allow_local_first_observed=allow_unattested_synthetic,
+            )
             aligned.iat[position, aligned.columns.get_loc(series_id)] = values_by_receipt[
-                use.vintage.source_receipt_sha256
+                latest_vintage.source_receipt_sha256
             ]
             use_receipts.append(
                 {
