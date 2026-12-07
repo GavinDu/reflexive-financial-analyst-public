@@ -112,7 +112,7 @@ def test_full_promotion_flow_approve(close, tmp_path):
     )
     assert cand.status == "candidate"
 
-    run_promotion_protocol(
+    report = run_promotion_protocol(
         cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
     )
     assert {"oos_risk", "regimes", "benchmark", "gates", "all_passed"} <= set(report)
@@ -197,7 +197,7 @@ def test_report_json_serializable(close, tmp_path):
         kind="strategy",
         target="reflexive.core.strategies.strategy_monthly_macro_regime",
     )
-    report = run_promotion_protocol(
+    run_promotion_protocol(
         cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
     )
     raw = (tmp_path / "research" / "reports" / f"{cand.id}.json").read_text()

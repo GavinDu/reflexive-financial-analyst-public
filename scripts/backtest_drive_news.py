@@ -46,7 +46,7 @@ def read_news_files() -> list[dict]:
         try:
             obj = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            logging.debug("skip malformed news file %s: %s", path, exc)
+            logging.getLogger(__name__).debug("skip malformed news file %s: %s", path, exc)
             continue
         if not isinstance(obj, dict):
             continue

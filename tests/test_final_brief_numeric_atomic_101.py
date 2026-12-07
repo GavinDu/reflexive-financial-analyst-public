@@ -112,6 +112,7 @@ def test_installed_rfa_brief_cli_emits_no_partial_report_on_invalid_data(
         input=json.dumps(doc),
         text=True,
         capture_output=True,
+        check=False,
     )
     assert result.returncode != 0
     assert expected in result.stderr

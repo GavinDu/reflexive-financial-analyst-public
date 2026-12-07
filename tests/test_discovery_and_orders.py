@@ -617,13 +617,13 @@ def test_corrupt_touch_history_is_not_silently_reweighted_to_empirical(bad):
 def test_complete_unchanged_touch_history_is_deterministic_and_not_fill_claim():
     series = [0.001, -0.002, 0.003, 0.0] * 20
     kwargs = {
-        symbol="GLD",
-        side="BUY",
-        quantity=12,
-        bid=99.9,
-        ask=100.1,
-        historical_returns=series,
-        bars_per_window=[12, 39, 78],
+        "symbol": "GLD",
+        "side": "BUY",
+        "quantity": 12,
+        "bid": 99.9,
+        "ask": 100.1,
+        "historical_returns": series,
+        "bars_per_window": [12, 39, 78],
     }
     first, method = propose_levels(**kwargs)
     again, second_method = propose_levels(**kwargs)
