@@ -220,7 +220,7 @@ def normalize_native_execution_receipts(
             _money(value, "order commission")
             for value in commissions
         ]
-        if reported_fees != per_fill_fees or sum(reported_fees, Decimal(0)) != fee_total:
+        if sorted(reported_fees) != sorted(per_fill_fees) or sum(reported_fees, Decimal(0)) != fee_total:
             raise ValueError(f"native per-fill commission sequence differs for order {order_id}")
 
     result = pd.DataFrame(rows, columns=[
