@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 import os
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
 
 import numpy as np
 import pandas as pd
+
+from data_loader.receipts import receipt_sha256
+from data_loader.macro_vintages import (
+    align_macro_vintages_to_daily,
+    make_synthetic_macro_vintage_records,
+)
 
 
 def _yf_download(tickers, period, interval, timeout=90):
@@ -49,6 +58,35 @@ def _yf_download(tickers, period, interval, timeout=90):
     return box["data"]
 
 
+def _local_provider_receipt(source_id, source_version, identity, payload, event_time_semantics):
+    ingested_at = datetime.now(UTC)
+    content_sha = sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return {
+        "source_id": source_id,
+        "source_version": source_version or "unknown",
+        "identity": identity,
+        "event_time_semantics": event_time_semantics,
+        "source_published_at": None,
+        "first_available_at": None,
+        "vendor_first_available_attested": False,
+        "ingested_at": ingested_at.isoformat(),
+        "revision_id": "unversioned",
+        "license_id": "unknown",
+        "license_terms_sha256": None,
+        "redistribution_allowed": False,
+        "attribution_required": True,
+        "content_sha256": content_sha,
+        "receipt_sha256": receipt_sha256(
+            kind="provider-panel",
+            identity=f"{source_id}:{identity}",
+            recorded_at=ingested_at.isoformat(),
+            payload_sha=content_sha,
+        ),
+    }
+
+
 def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
     """Download OHLCV via yfinance. Returns dict with 'close','volume','ohlc'."""
     if isinstance(tickers, str):
@@ -79,7 +117,29 @@ def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
             if k in data
         }
     close = close.dropna(how="all")
-    return {"close": close, "volume": volume, "ohlc": ohlc}
+    import yfinance as yf
+
+    payload = {
+        "close": close.to_json(orient="split", date_format="iso"),
+        "volume": volume.to_json(orient="split", date_format="iso") if volume is not None else None,
+        "ohlc": {
+            key: value.to_json(orient="split", date_format="iso")
+            for key, value in ohlc.items()
+        },
+    }
+    receipt = _local_provider_receipt(
+        "yfinance",
+        getattr(yf, "__version__", "unknown"),
+        ",".join(sorted(tickers)),
+        payload,
+        "provider_session_date_timezone_unresolved",
+    )
+    close.attrs["source_receipt"] = receipt
+    if volume is not None:
+        volume.attrs["source_receipt"] = receipt
+    for panel in ohlc.values():
+        panel.attrs["source_receipt"] = receipt
+    return {"close": close, "volume": volume, "ohlc": ohlc, "source_receipt": receipt}
 
 
 def fetch_prices_sequential(tickers, period="2y", interval="1d", timeout=60):
@@ -122,7 +182,29 @@ def fetch_prices_sequential(tickers, period="2y", interval="1d", timeout=60):
         print(f"[prices] {len(failed)}/{len(tickers)} tickers failed: {failed}")
     close = pd.DataFrame(closes).dropna(how="all").sort_index()
     volume = pd.DataFrame(volumes).sort_index() if volumes else None
-    return {"close": close, "volume": volume, "ohlc": {}, "failed": failed}
+    payload = {
+        "close": close.to_json(orient="split", date_format="iso"),
+        "volume": volume.to_json(orient="split", date_format="iso") if volume is not None else None,
+    }
+    import yfinance as yf
+
+    receipt = _local_provider_receipt(
+        "yfinance",
+        getattr(yf, "__version__", "unknown"),
+        ",".join(sorted(tickers)),
+        payload,
+        "provider_session_date_timezone_unresolved",
+    )
+    close.attrs["source_receipt"] = receipt
+    if volume is not None:
+        volume.attrs["source_receipt"] = receipt
+    return {
+        "close": close,
+        "volume": volume,
+        "ohlc": {},
+        "failed": failed,
+        "source_receipt": receipt,
+    }
 
 
 def _fred_series_vault(series_id, credential="custom.fred"):
@@ -207,7 +289,26 @@ def fetch_fred(series_ids=None, api_key=None):
                 print(f"[fred] {sid}: {e}")
     df = pd.DataFrame(out)
     df.index = pd.to_datetime(df.index)
-    return df.sort_index()
+    df = df.sort_index()
+    payload = df.to_json(orient="split", date_format="iso")
+    try:
+        import fredapi
+
+        provider_version = getattr(fredapi, "__version__", "unknown")
+    except ImportError:
+        provider_version = "FRED-API-observations-unversioned"
+    receipt = _local_provider_receipt(
+        "FRED",
+        provider_version,
+        ",".join(sorted(series_ids)),
+        payload,
+        "observation_period_date; publication_and_first_available_times_unattested",
+    )
+    df.attrs["source_receipt"] = receipt
+    df.attrs["source_vintage_records"] = None
+    df.attrs["vendor_vintages_attested"] = False
+    df.attrs["point_in_time_attested"] = False
+    return df
 
 
 def align_to_trading_calendar(frame, anchor="SPY"):
@@ -252,34 +353,45 @@ RELEASE_LAG_DAYS = {
 }
 
 
-def align_macro_to_daily(fred_df, price_index, point_in_time=True):
-    """Align macro series onto the daily trading calendar, as-of style.
+def align_macro_to_daily(
+    fred_df,
+    price_index,
+    point_in_time=True,
+    *,
+    vintage_records=None,
+    decision_asof_index=None,
+    source_id=None,
+    allow_unattested_synthetic=False,
+):
+    """Align macro data without inferring availability from observation dates.
 
-    With point_in_time=True (default), each series is first shifted by
-    its release lag, so the value carried onto day t is the latest print
-    that was PUBLIC by t -- the old behavior (forward-fill by observation
-    date) leaked releases into features days to weeks early. Series not
-    in RELEASE_LAG_DAYS are treated as available same-day.
+    Point-in-time mode requires immutable source-vintage receipts. The legacy
+    same-day forward-fill path remains available only through the explicit
+    point_in_time=False opt-out and is marked non-attested.
     """
-    if fred_df.empty:
-        return fred_df
-    df = fred_df.copy()
-    df.index = pd.to_datetime(df.index)
+    if fred_df is None or fred_df.empty:
+        return pd.DataFrame(index=price_index)
     if point_in_time:
-        shifted = {}
-        for col in df.columns:
-            s = df[col].dropna()
-            lag = RELEASE_LAG_DAYS.get(col, 0)
-            if lag:
-                s.index = s.index + pd.Timedelta(days=int(lag))
-            shifted[col] = s
-        df = pd.DataFrame(shifted).sort_index()
-    return df.reindex(price_index, method="ffill")
-
-
-# ---------------------------------------------------------------------------
-# 24/7 gold ("暗盘黄金") feed
-# ---------------------------------------------------------------------------
+        records = vintage_records
+        if records is None:
+            records = fred_df.attrs.get("source_vintage_records")
+        if records is None:
+            raise ValueError(
+                "point-in-time macro alignment requires source-vintage receipts; "
+                "observation-date release-lag estimates are not an attestation"
+            )
+        return align_macro_vintages_to_daily(
+            records,
+            price_index,
+            decision_asof_index=decision_asof_index,
+            source_id=source_id,
+            allow_unattested_synthetic=allow_unattested_synthetic,
+        )
+    aligned = fred_df.reindex(price_index, method="ffill")
+    aligned.attrs["point_in_time_attested"] = False
+    aligned.attrs["vendor_vintages_attested"] = False
+    aligned.attrs["availability_policy"] = "explicit_non_point_in_time_forward_fill"
+    return aligned
 
 
 def fetch_offhours(tickers=None, period="3mo", interval="1d", timeout=90):
