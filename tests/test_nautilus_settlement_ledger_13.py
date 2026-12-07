@@ -78,7 +78,8 @@ def test_each_partial_fill_receives_its_own_settlement_receipt():
     daily, receipts = build_observed_session_settlement(
         fills, sessions, starting_cash_usd=100, settlement_lag_sessions=1,
     )
-    assert receipts["settlement_session"].tolist() == [sessions[1], sessions[2]]
+    observed_days = sessions.tz_convert("UTC").tz_localize(None)
+    assert receipts["settlement_session"].tolist() == [observed_days[1], observed_days[2]]
     assert daily.loc[sessions[1], "settled_cash_usd"] == pytest.approx(299)
     assert daily.loc[sessions[1], "unsettled_cash_net_usd"] == pytest.approx(302)
     assert daily.loc[sessions[2], "settled_cash_usd"] == pytest.approx(601)
