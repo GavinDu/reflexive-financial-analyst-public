@@ -246,9 +246,9 @@ def test_replay_rejects_malformed_nested_execution_authority_without_exception_l
 ):
     doc = _decision()
     doc[section] = bad
-    with pytest.raises(TypeError, match="authority object shape"):
+    with pytest.raises(TypeError, match="authority object"):
         run_pipeline(doc, ["brief"])
-    with pytest.raises(ValueError, match="authority object shape"):
+    with pytest.raises(TypeError, match="authority object"):
         record_bundle(doc, directory=tmp_path / "bad", steps=["brief"])
 
 

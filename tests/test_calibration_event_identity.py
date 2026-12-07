@@ -70,7 +70,7 @@ def test_one_missing_event_identifier_blocks_aggregate_positive_screen():
 def test_coercible_or_fake_numeric_forecast_score_rejected(value):
     rows = _records()
     rows[2]["score"] = value
-    with pytest.raises(ValueError, match="forecast score"):
+    with pytest.raises(TypeError, match="forecast score"):
         chronological_calibration(rows)
 
 

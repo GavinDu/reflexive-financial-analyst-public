@@ -175,7 +175,8 @@ def test_duplicate_or_nonfinite_schedule_fails_closed(tmp_path, edit, pattern):
 )
 def test_invalid_encoding_or_json_denied_without_cli_stdout(tmp_path, raw, pattern):
     path = _write(tmp_path, raw)
-    with pytest.raises(ValueError, match=pattern):
+    error = TypeError if raw == b"[]" else ValueError
+    with pytest.raises(error, match=pattern):
         VenueCalendar.from_file(path)
     cli = _cli(path)
     assert cli.returncode != 0

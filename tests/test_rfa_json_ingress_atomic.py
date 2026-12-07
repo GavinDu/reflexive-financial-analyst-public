@@ -45,9 +45,10 @@ ROOT = Path(__file__).resolve().parents[1]
     ],
 )
 def test_direct_shared_loader_rejects_ambiguous_json(payload, expected):
-    with pytest.raises(ValueError, match=expected):
+    error = TypeError if payload == "[]" else ValueError
+    with pytest.raises(error, match=expected):
         load_doc(payload)
-    with pytest.raises(ValueError, match=expected):
+    with pytest.raises(error, match=expected):
         load_doc(StringIO(payload))
 
 

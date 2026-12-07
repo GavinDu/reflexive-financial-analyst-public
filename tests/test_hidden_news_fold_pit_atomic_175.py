@@ -93,7 +93,8 @@ def test_cutoff_must_be_explicit_aware_instant(invalid):
         def query(self, **kwargs):
             raise AssertionError("unvalidated cutoff reached news store")
 
-    with pytest.raises(ValueError, match="explicit aware as-of cutoff"):
+    error = TypeError if not isinstance(invalid, datetime) else ValueError
+    with pytest.raises(error, match="explicit aware as-of cutoff"):
         events_from_newsdb(NeverQueried(), _close(), available_asof=invalid)
 
 

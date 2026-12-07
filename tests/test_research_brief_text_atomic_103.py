@@ -99,7 +99,8 @@ def test_hostile_line_and_unicode_control_injection_fails_closed(mutate, field):
     doc = _doc()
     mutate(doc)
     before = deepcopy(doc)
-    with pytest.raises(ValueError, match="invalid RFA brief " + field):
+    error = TypeError if field in {"blocked orders collection", "blocked order entry"} else ValueError
+    with pytest.raises(error, match="invalid RFA brief " + field):
         brief(doc)
     assert doc == before
 

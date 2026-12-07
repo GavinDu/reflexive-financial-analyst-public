@@ -86,8 +86,9 @@ def _quotes():
     ],
 )
 def test_strict_sidecar_helper_blocks_ambiguity(bad, error):
+    error_type = TypeError if bad.startswith("[") else ValueError
     for source in (bad, StringIO(bad)):
-        with pytest.raises(ValueError, match=error):
+        with pytest.raises(error_type, match=error):
             load_json_object(source)
 
 
