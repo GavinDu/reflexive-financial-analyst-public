@@ -169,14 +169,39 @@ def make_synthetic_bars(
         index=idx,
     )
     close.attrs["source_vintage_records"] = make_synthetic_price_vintage_records(close)
-    close.attrs["decision_asof_index"] = pd.DatetimeIndex(idx) + pd.Timedelta(days=1)
+    close.attrs["decision_asof_index"] = pd.Series(
+        pd.DatetimeIndex(idx) + pd.Timedelta(days=1), index=idx
+    )
     close.attrs["allow_unattested_synthetic"] = True
     close.attrs["source_kind"] = "synthetic_fixture"
     macro.attrs["source_vintage_records"] = make_synthetic_macro_vintage_records(macro)
-    macro.attrs["decision_asof_index"] = pd.DatetimeIndex(idx) + pd.Timedelta(days=1)
+    macro.attrs["decision_asof_index"] = pd.Series(
+        pd.DatetimeIndex(idx) + pd.Timedelta(days=1), index=idx
+    )
     macro.attrs["allow_unattested_synthetic"] = True
     macro.attrs["source_kind"] = "synthetic_fixture"
     return {"close": close, "volume": volume, "ohlc": ohlc, "macro": macro}
+
+
+def _align_decision_asof_index(value, source_index, target_index, label):
+    """Align decision clocks by their original timestamps, including sliced panels."""
+    if isinstance(value, pd.Series):
+        if not value.index.is_unique:
+            raise ValueError(f"{label} mapping index must be unique")
+        aligned = value.reindex(target_index)
+    else:
+        values = pd.DatetimeIndex(value)
+        if len(values) == len(source_index):
+            aligned = pd.Series(values, index=source_index).reindex(target_index)
+        elif len(values) == len(target_index):
+            aligned = pd.Series(values, index=target_index)
+        else:
+            raise ValueError(
+                f"{label} must be an indexed Series when source panels are sliced"
+            )
+    if aligned.isna().any():
+        raise ValueError(f"{label} has missing timestamps after panel alignment")
+    return pd.DatetimeIndex(aligned)
 
 
 def build_state_from_frames(
@@ -210,14 +235,12 @@ def build_state_from_frames(
             raise ValueError("point-in-time price vintages require decision-as-of timestamps")
         price_vintage_status = "vintages_attached_without_decision_clock"
     else:
-        decision_map = pd.Series(
-            pd.DatetimeIndex(price_decision_asof_index), index=original_close_index
+        price_decision_index = _align_decision_asof_index(
+            price_decision_asof_index,
+            original_close_index,
+            close.index,
+            "price decision-as-of index",
         )
-        price_decision_index = pd.DatetimeIndex(
-            decision_map.reindex(close.index).tolist()
-        )
-        if price_decision_index.isna().any():
-            raise ValueError("price decision-as-of index has missing trading sessions")
         price_source_use_receipts = validate_price_vintage_panel(
             close,
             price_vintage_records,
@@ -238,14 +261,12 @@ def build_state_from_frames(
         raise ValueError("point-in-time state requires macro source-vintage receipts")
     if not macro_input.empty and vintage_records is not None:
         if decision_asof_index is not None:
-            decision_map = pd.Series(
-                pd.DatetimeIndex(decision_asof_index), index=macro_input.index
+            decision_asof_index = _align_decision_asof_index(
+                decision_asof_index,
+                macro_input.index,
+                close.index,
+                "synthetic macro decision-as-of index",
             )
-            decision_asof_index = pd.DatetimeIndex(
-                decision_map.reindex(close.index).tolist()
-            )
-            if decision_asof_index.isna().any():
-                raise ValueError("synthetic macro decision-as-of index has missing sessions")
         macro = align_macro_to_daily(
             macro_input,
             close.index,
