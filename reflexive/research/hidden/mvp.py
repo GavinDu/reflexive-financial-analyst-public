@@ -11,6 +11,8 @@ Output is distributions and conflicts, not point forecasts.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import logging
+import sqlite3
 
 import pandas as pd
 
@@ -51,6 +53,7 @@ def run_mvp(
         tickers = assets or [t for t in LATENT_UNIVERSE if not t.startswith("^")]
         close = fetch_prices_sequential(tickers, period=period)["close"]
     assets = [c for c in (assets or list(close.columns)) if c in close.columns]
+    rets = close[assets].pct_change().dropna()
 
     # 1. latent structure
     factors, loadings, explained = extract_latent_factors(rets.fillna(0.0), n_factors)
