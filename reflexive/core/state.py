@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from data_loader.macro_vintages import make_synthetic_macro_vintage_records
 from data_loader.market import (
     align_macro_to_daily,
     align_to_trading_calendar,
     fetch_fred,
     fetch_prices,
 )
-from data_loader.macro_vintages import make_synthetic_macro_vintage_records
 from data_loader.source_vintage import (
     make_synthetic_price_vintage_records,
     validate_price_vintage_panel,
