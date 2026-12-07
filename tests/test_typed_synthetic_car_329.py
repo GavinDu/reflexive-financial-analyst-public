@@ -23,7 +23,7 @@ def setup(n=12):
 
 
 def typed(events=None, *, idx=None, decision=None, current=None, **options):
-    default_idx, _, _, _, default_events, now = setup()
+    default_idx, _, _, _, default_events, _now = setup()
     idx = default_idx if idx is None else idx
     return synthetic_event(now if current is None else current,
                            default_events if events is None else events,
@@ -34,7 +34,7 @@ def typed(events=None, *, idx=None, decision=None, current=None, **options):
 
 
 def test_explicit_typed_car_mode_preserves_unit_clocks_and_blocks_broker():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     result = typed(evs, idx=idx)
     assert isinstance(result, TypedSyntheticCAR)
     assert result.response_schema == "rfa/event-response/arithmetic-residual-car/v1"
@@ -52,7 +52,7 @@ def test_explicit_typed_car_mode_preserves_unit_clocks_and_blocks_broker():
 
 
 def test_default_legacy_api_unchanged_and_no_typed_result():
-    idx, residuals, factors, raw, _, now = setup()
+    idx, residuals, factors, raw, _, _now = setup()
     legacy = make_events(raw, residuals, factors)
     result = synthetic_event(now, legacy, ["SPY", "QQQ"], horizon="5d")
     assert isinstance(result, dict)
@@ -69,7 +69,7 @@ def test_typed_mode_does_not_invoke_old_legacy_matrix(monkeypatch):
 
 
 def test_valid_minus_115_percent_residual_survives_in_typed_not_price():
-    idx, residuals, factors, raw, evs, now = setup()
+    idx, residuals, factors, raw, evs, _now = setup()
     residuals.iloc[0, 0] = -1.15
     revised = make_events(raw, residuals, factors, attach_arithmetic_car=True)
     result = typed(revised, idx=idx)
@@ -78,13 +78,13 @@ def test_valid_minus_115_percent_residual_survives_in_typed_not_price():
 
 
 def test_future_outcome_not_mature_at_decision_is_denied():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     with pytest.raises(ValueError, match="mature|cutoff"):
         typed(evs, idx=idx, decision=idx[4])
 
 
 def test_incomplete_H5_source_must_not_be_silently_dropped():
-    idx, residuals, factors, raw, _, now = setup()
+    idx, residuals, factors, raw, _, _now = setup()
     raw[2]["date"] = idx[10]
     evs = make_events(raw, residuals, factors, attach_arithmetic_car=True)
     with pytest.raises(ValueError, match="mature|source"):
@@ -92,21 +92,21 @@ def test_incomplete_H5_source_must_not_be_silently_dropped():
 
 
 def test_mixed_legacy_cannot_be_fed_to_typed_mode():
-    idx, residuals, factors, raw, _, now = setup()
+    idx, residuals, factors, raw, _, _now = setup()
     legacy = make_events(raw, residuals, factors)
     with pytest.raises(ValueError, match="family|typed"):
         typed(legacy, idx=idx)
 
 
 def test_typed_producer_with_forged_legacy_gross_field_is_denied():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     evs[1].response_5d.loc["SPY"] = 0.5
     with pytest.raises(ValueError, match="mixed legacy"):
         typed(evs, idx=idx)
 
 
 def test_event_car_magnitude_does_not_change_similarity_kernel_weights():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     original = typed(evs, idx=idx)
     old = evs[1].typed_car_5d
     changed = old.abnormal_return_sum
@@ -121,7 +121,7 @@ def test_event_car_magnitude_does_not_change_similarity_kernel_weights():
 
 
 def test_zero_confidence_far_outlier_never_changes_typed_weights():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     evs[2].confidence = 0.0
     before = typed(evs, idx=idx)
     evs[2].factor_state.loc["LF1"] = 1e50
@@ -131,7 +131,7 @@ def test_zero_confidence_far_outlier_never_changes_typed_weights():
 
 
 def test_missing_or_unidentifiable_factor_state_denied():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     for ev in evs:
         ev.factor_state.loc["LF1"] = 0.
     with pytest.raises(ValueError, match="unidentifiable|scale"):
@@ -139,7 +139,7 @@ def test_missing_or_unidentifiable_factor_state_denied():
 
 
 def test_only_one_positive_comparable_contributor_fails_closed():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     evs[1].confidence = 0.
     evs[2].confidence = 0.
     with pytest.raises(ValueError, match="two positive"):
@@ -152,7 +152,7 @@ def test_topk_one_is_not_a_predictive_typed_analog():
 
 
 def test_mode_family_horizon_and_unpaired_clock_invalid():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     with pytest.raises(ValueError, match="family"):
         synthetic_event(now, evs, ["SPY", "QQQ"], response_family=True)
     with pytest.raises(ValueError, match="five event-inclusive"):
@@ -181,7 +181,7 @@ def test_result_snapshot_rejects_external_mutation_and_forged_authority():
 
 
 def test_source_rows_after_completed_event_do_not_rewrite_old_analog():
-    idx, _, _, _, evs, now = setup()
+    idx, _, _, _, evs, _now = setup()
     previous = typed(evs, idx=idx)
     extended = idx.append(pd.DatetimeIndex([idx[-1] + pd.Timedelta(days=1)]))
     new = typed(evs, idx=extended, decision=idx[6])
