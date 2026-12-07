@@ -196,7 +196,7 @@ def fetch_fred(series_ids=None, api_key=None):
         for sid in series_ids:
             try:
                 out[sid] = fred.get_series(sid)
-            except Exception as e:  # one bad series shouldn't kill the batch
+            except (OSError, TimeoutError, ValueError, TypeError, KeyError) as e:  # one bad series shouldn't kill the batch
                 print(f"[fred] {sid}: {e}")
     df = pd.DataFrame(out)
     df.index = pd.to_datetime(df.index)
