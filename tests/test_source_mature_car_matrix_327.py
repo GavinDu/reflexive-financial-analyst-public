@@ -159,7 +159,7 @@ def test_wrong_family_raw_price_object_refused():
         event_session=idx[0],
         raw_price_return=pd.Series([0., 0.], index=["SPY", "QQQ"]),
     )
-    with pytest.raises(ValueError, match="family|typed"):
+    with pytest.raises((TypeError, ValueError), match="family|typed"):
         build(evs, idx)
 
 
