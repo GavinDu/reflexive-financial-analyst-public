@@ -85,12 +85,11 @@ def test_top_k_excludes_zero_contributors_and_preserves_horizon():
     assert result["ess"] == pytest.approx(1)
 
 
-def test_invalid_confidence_on_noncomparable_event_cannot_enter_weights():
+def test_invalid_confidence_on_noncomparable_event_is_rejected_before_state_filter():
     event = [_event(0, .5), _event(1, .5),
              _event(2, True, missing_state=True)]
-    result = _blend(event)
-    assert "EV-2" not in result["weights"]
-    assert result["weights"].sum() == pytest.approx(1)
+    with pytest.raises(ValueError, match="^invalid synthetic event confidence$"):
+        _blend(event)
 
 
 def test_valid_measured_source_is_not_mutated():
