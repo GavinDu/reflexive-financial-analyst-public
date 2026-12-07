@@ -85,7 +85,7 @@ def _local_provider_receipt(source_id, source_version, identity, payload, event_
 
 
 def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
-    """Download OHLCV via yfinance. Returns dict with 'close','volume','ohlc'."""
+    """Download OHLCV with a local receipt; vendor vintage and license remain unknown."""
     if isinstance(tickers, str):
         tickers = [tickers]
     tickers = list(tickers)
@@ -253,7 +253,7 @@ def _fred_series_vault(series_id, credential="custom.fred"):
 
 
 def fetch_fred(series_ids=None, api_key=None):
-    """Pull FRED series. Returns DataFrame (daily ffill later).
+    """Pull raw FRED observations with local receipts, not vendor vintage proof.
 
     Credential order: Secure Vault (custom.fred) -> explicit api_key arg ->
     FRED_API_KEY env. Gracefully returns an empty DataFrame when nothing is
@@ -261,6 +261,8 @@ def fetch_fred(series_ids=None, api_key=None):
     """
     from reflexive.core.config import FRED_SERIES
 
+    if isinstance(series_ids, str):
+        series_ids = [series_ids]
     series_ids = list(series_ids or list(FRED_SERIES))
     out = {}
     use_vault = api_key is None and not os.environ.get("FRED_API_KEY")
