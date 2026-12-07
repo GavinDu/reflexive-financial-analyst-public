@@ -361,7 +361,7 @@ def _validate_installed_engine() -> None:
     try:
         current = version("nautilus_trader")
     except PackageNotFoundError as exc:
-        raise RuntimeError("install pinned Python 3.13 extra: .[nautilus]") from exc
+        raise RuntimeError("install pinned NautilusTrader 2.x extra: .[nautilus]") from exc
     if current != "2.0.0rc10":
         raise RuntimeError(
             "NautilusTrader research adapter requires the pinned v2 PyO3 API; "
