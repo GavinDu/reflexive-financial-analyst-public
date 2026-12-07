@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Literal
 
@@ -190,10 +190,14 @@ class ExecutionAuthorityRequest(BaseModel):
     live_credentials_present: bool = False
     broker_execution_enabled: bool = False
     requested_at: str
+    expires_at: str
 
     @model_validator(mode="after")
     def validate_request(self):
-        _clock(self.requested_at)
+        requested = _clock(self.requested_at)
+        expires = _clock(self.expires_at)
+        if not timedelta(0) < expires - requested <= timedelta(seconds=60):
+            raise ValueError("execution authority request expiry must be within 60 seconds")
         if len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("duplicate execution capability")
         if any(not item.strip() for item in self.capabilities):
@@ -211,6 +215,7 @@ class PaperOrderPermit(BaseModel):
     mode: ExecutionMode
     capability: Literal["paper_order_release"] = "paper_order_release"
     requested_at: str
+    expires_at: str
     operator_approved: Literal[True] = True
     risk_approved: Literal[True] = True
     portfolio_reconciled: Literal[True] = True
@@ -224,7 +229,10 @@ class PaperOrderPermit(BaseModel):
     def paper_only(self):
         if self.mode is not ExecutionMode.PAPER_TRADING:
             raise ValueError("paper permit requires PAPER_TRADING mode")
-        _clock(self.requested_at)
+        requested = _clock(self.requested_at)
+        expires = _clock(self.expires_at)
+        if not timedelta(0) < expires - requested <= timedelta(seconds=60):
+            raise ValueError("paper permit expiry must be within 60 seconds")
         _hash(self.permit_sha256, "paper permit")
         return self
 
@@ -253,9 +261,11 @@ def authorize_order_release(request: ExecutionAuthorityRequest) -> PaperOrderPer
     if request.live_credentials_present:
         raise PermissionError("live credentials must be isolated from paper execution")
     payload = {
+        "schema_version": "rfa/paper-order-permit/1",
         "mode": request.mode.value,
         "capability": "paper_order_release",
         "requested_at": request.requested_at,
+        "expires_at": request.expires_at,
         "operator_approved": request.operator_approved,
         "risk_approved": request.risk_approved,
         "portfolio_reconciled": request.portfolio_reconciled,
@@ -267,19 +277,27 @@ def authorize_order_release(request: ExecutionAuthorityRequest) -> PaperOrderPer
     return PaperOrderPermit(
         mode=request.mode,
         requested_at=request.requested_at,
+        expires_at=request.expires_at,
         permit_sha256=_digest(payload),
     )
 
 
-def verify_paper_order_permit(permit: PaperOrderPermit) -> None:
-    """Recompute a permit and reject altered or non-paper authority fields."""
+def verify_paper_order_permit(permit: PaperOrderPermit, *, now: str) -> None:
+    """Verify integrity and ensure a paper permit has not expired or become future-dated."""
     if not isinstance(permit, PaperOrderPermit):
         raise TypeError("validated paper order permit required")
     permit = PaperOrderPermit.model_validate(permit.model_dump())
+    current = _clock(now)
+    requested = _clock(permit.requested_at)
+    expires = _clock(permit.expires_at)
+    if current < requested or current > expires:
+        raise PermissionError("paper order permit is not currently valid")
     payload = {
+        "schema_version": permit.schema_version,
         "mode": permit.mode.value,
         "capability": permit.capability,
         "requested_at": permit.requested_at,
+        "expires_at": permit.expires_at,
         "operator_approved": permit.operator_approved,
         "risk_approved": permit.risk_approved,
         "portfolio_reconciled": permit.portfolio_reconciled,
