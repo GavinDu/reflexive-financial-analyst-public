@@ -121,7 +121,10 @@ def _validate_incremental_folds(name: str, frame: pd.DataFrame) -> pd.DataFrame:
     """
     if (
         not isinstance(frame, pd.DataFrame)
-        or not {"date", "ll_gain"}.issubset(frame.columns)
+    ):
+        raise TypeError(f"{name} folds must be a pandas DataFrame")
+    if (
+        not {"date", "ll_gain"}.issubset(frame.columns)
         or not frame.columns.is_unique
         or not pd.api.types.is_datetime64_any_dtype(frame["date"])
         or getattr(frame["ll_gain"].dtype, "kind", "") not in "iuf"

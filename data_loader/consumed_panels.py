@@ -53,7 +53,9 @@ def read_consumed_eod_csv(
     """
     if role not in ("prices", "targets"):
         raise ValueError("unsupported consumed EOD source role")
-    if type(expected_sha256) is not str or not _HASH.fullmatch(expected_sha256):
+    if not isinstance(expected_sha256, str):
+        raise TypeError("consumed EOD SHA-256 must be a string")
+    if not _HASH.fullmatch(expected_sha256):
         raise ValueError("consumed EOD source requires pinned SHA-256")
     raw = read_regular_source(
         path,

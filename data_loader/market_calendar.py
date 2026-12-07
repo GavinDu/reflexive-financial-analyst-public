@@ -66,7 +66,9 @@ def _time(value: str, day: date, zone: ZoneInfo) -> datetime:
 def _aware_utc(value: str | datetime) -> datetime:
     if isinstance(value, str):
         return _instant(value)
-    if not isinstance(value, datetime) or value.tzinfo is None:
+    if not isinstance(value, datetime):
+        raise TypeError("venue clock must be a datetime or timestamp string")
+    if value.tzinfo is None:
         raise ValueError("venue clock requires timezone-aware as-of")
     return value.astimezone(UTC)
 

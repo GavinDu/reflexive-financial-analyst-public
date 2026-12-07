@@ -179,7 +179,7 @@ def walk_forward_event_score(
         try:
             syn = synthetic_event(fstate, evs, assets, horizon="5d", top_k=12)
         except ValueError as exc:
-            logging.debug("skip synthetic event with invalid fold inputs: %s", exc)
+            logging.getLogger(__name__).debug("skip synthetic event with invalid fold inputs: %s", exc)
             continue
         # conditional density: event-weighted historical forward returns
         fwd = _forward_returns(hist[target], horizon).dropna()
@@ -233,9 +233,10 @@ def summarize_walk_forward(df: pd.DataFrame) -> dict:
     A positive sample mean on one or a few folds is not evidence of
     independent, source-witnessed predictive or economic benefit.
     """
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("hidden OOS summary requires a pandas DataFrame")
     if (
-        not isinstance(df, pd.DataFrame)
-        or not {"date", "ll_gain"}.issubset(df.columns)
+        not {"date", "ll_gain"}.issubset(df.columns)
         or not df.columns.is_unique
         or not pd.api.types.is_datetime64_any_dtype(df["date"])
         or getattr(df["ll_gain"].dtype, "kind", "") not in "iuf"

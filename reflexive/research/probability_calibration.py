@@ -115,10 +115,10 @@ def _fit_platt(scores: np.ndarray, labels: np.ndarray) -> tuple[float, float]:
 
 def _validated_records(records: list[dict]) -> list[tuple]:
     """Validate timestamped forecast/label evidence once for all evaluators."""
-    if not isinstance(records, list) or not all(
-        isinstance(row, dict) for row in records
-    ):
-        raise ValueError("calibration records must be an array of observations")
+    if not isinstance(records, list):
+        raise TypeError("calibration records must be an array of observations")
+    if not all(isinstance(row, dict) for row in records):
+        raise TypeError("calibration records must contain mapping observations")
     parsed = []
     for row in records:
         # The local ledger identifies forecasts that were first recorded
