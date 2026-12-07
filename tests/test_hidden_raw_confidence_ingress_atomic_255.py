@@ -86,7 +86,7 @@ def test_true_explicit_bounded_float_stays_exact_in_record():
 
 
 def test_off_calendar_input_remains_ignored_not_forged_as_past_news():
-    idx, neutral, factors = _source()
+    _idx, neutral, factors = _source()
     recs = make_events([{"date": pd.Timestamp("2020-01-01"),
                          "source": "newsdb", "confidence": 0.7}],
                        neutral, factors)
