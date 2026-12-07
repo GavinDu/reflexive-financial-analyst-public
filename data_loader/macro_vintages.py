@@ -92,7 +92,7 @@ def align_macro_vintages_to_daily(
 
     source_vintages = []
     values_by_receipt = {}
-    series_by_observation = {}
+    series_by_observation: dict[str, dict[str, list]] = {}
     required = {
         "source_id", "source_version", "series_id", "observation_id",
         "event_time", "source_published_at", "first_available_at",
@@ -130,18 +130,16 @@ def align_macro_vintages_to_daily(
         source_vintages.append(vintage)
         values_by_receipt[vintage.source_receipt_sha256] = value
         series_by_observation.setdefault(
-            (str(record["series_id"]), vintage.observation_id), []
-        ).append(vintage)
+            str(record["series_id"]), {}
+        ).setdefault(vintage.observation_id, []).append(vintage)
 
-    series_ids = sorted({series_id for series_id, _ in series_by_observation})
+    series_ids = sorted(series_by_observation)
     aligned = pd.DataFrame(index=price_idx, columns=series_ids, dtype=float)
     use_receipts = []
     for position, decision_asof in enumerate(decision_idx):
         for series_id in series_ids:
             selected = []
-            for (candidate_series, observation_id), candidates in series_by_observation.items():
-                if candidate_series != series_id:
-                    continue
+            for observation_id, candidates in series_by_observation[series_id].items():
                 try:
                     use = select_asof_vintage(
                         candidates,
