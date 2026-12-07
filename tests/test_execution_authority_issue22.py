@@ -69,7 +69,7 @@ def test_unknown_live_mode_and_broker_enabled_policy_are_rejected():
 
 
 def test_permit_tampering_is_detected_and_cannot_enable_broker_execution():
-    permit = authorize_order_release(_request())
+    permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
     altered = permit.model_copy(update={"requested_at": "2026-12-01T14:31:00Z"})
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_paper_order_permit(altered, now="2026-12-01T14:30:15Z")
@@ -181,7 +181,7 @@ def test_kill_switch_history_rejects_broken_chain_and_unauthorized_clear():
 
 
 def test_expired_or_future_paper_permits_cannot_be_reused():
-    permit = authorize_order_release(_request())
+    permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
     with pytest.raises(PermissionError, match="not currently valid"):
         verify_paper_order_permit(permit, now="2026-12-01T14:31:00Z")
     with pytest.raises(PermissionError, match="not currently valid"):
