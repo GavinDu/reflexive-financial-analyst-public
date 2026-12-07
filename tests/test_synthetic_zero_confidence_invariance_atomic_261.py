@@ -8,8 +8,8 @@ import pandas as pd
 import pytest
 
 from reflexive.research.hidden.events import EventRecord
-from reflexive.research.hidden.synthetic import synthetic_event
 from reflexive.research.hidden.state_distance import UnidentifiableAnalogStateError
+from reflexive.research.hidden.synthetic import synthetic_event
 
 
 def _event(eid, x, confidence, response, *, second=None):
