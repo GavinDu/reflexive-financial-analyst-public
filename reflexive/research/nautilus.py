@@ -651,11 +651,11 @@ def _equity_from_fills(
     cost_bps: float = 0.0,
     native_executions: pd.DataFrame | None = None,
 ) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.DataFrame]:
-    """Reconcile one native execution per final order into a cash ledger.
+    """Reconcile every native per-execution receipt into the paper cash ledger.
 
-    Prices, quantities, timestamps and commissions come from Nautilus's
-    execution report. Multi-execution/partial order sequences remain
-    unsupported and fail closed rather than being collapsed to an average.
+    Multiple native executions remain separate accounting events. Their
+    cumulative quantity, weighted average price, last event timestamp and
+    individual USD commissions are checked against the final order report.
     """
     if (
         type(starting_balance) not in (float, int)
@@ -709,7 +709,6 @@ def _equity_from_fills(
         raise RuntimeError("native execution ledger is empty for submitted fills")
     f["native_fee"] = f["fee"]
     f["ts"] = pd.to_datetime(f["ts_ns"], unit="ns", utc=True).dt.tz_localize(None)
-    f["signed_qty"] = f["qty"] * f["side"].map({"BUY": 1, "SELL": -1})
     f["signed_qty"] = f["qty"] * f["side"].map({"BUY": 1, "SELL": -1})
     f["ticker"] = f["instrument_id"].astype(str).str.split(".").str[0]
     # The adapter explicitly simulates ONLY equities on its SIM venue.
