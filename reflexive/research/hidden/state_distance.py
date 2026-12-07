@@ -7,6 +7,7 @@ states receive +infinity and must not participate in kernel weighting.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import isfinite
 
 import numpy as np
 import pandas as pd
@@ -61,6 +62,12 @@ def state_distances(current_state: pd.Series, events: Sequence[object]) -> pd.Se
         if type(eid) is not str or not eid.strip() or eid in ids:
             raise ValueError("synthetic analog requires unique event identifiers")
         ids.append(eid)
+        confidence = getattr(event, "confidence", 1.0)
+        if (type(confidence) not in (int, float)
+                or not 0 <= confidence <= 1 or not isfinite(confidence)):
+            raise ValueError("invalid synthetic event confidence")
+        if confidence == 0:
+            continue
         state = _numeric_state(getattr(event, "factor_state", None), names)
         if state is not None:
             valid_ids.append(eid)
