@@ -480,7 +480,7 @@ def run_e2e(
                         qualification_passed=False,
                         failure=failure,
                     )
-                except Exception as archive_exc:
+                except Exception as archive_exc:  # noqa: BLE001
                     _write_json(
                         output_dir / "e2e-archive-failure.json",
                         {
