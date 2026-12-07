@@ -547,3 +547,42 @@ def test_malformed_runner_output_produces_verified_diagnostic_archive(
         assert "e2e-failure.json" in archive_file.namelist()
         failure = json.loads(archive_file.read("e2e-failure.json"))
     assert "JSONDecodeError" in failure["error"]
+
+
+
+def test_qualification_rejects_receipt_from_another_retry_attempt() -> None:
+    receipt = _valid_receipt()
+    result = qualify_receipt(
+        receipt,
+        expected_sha=SHA,
+        required_jobs=("core-e2e", "ruff"),
+        expected_run_id=34,
+        expected_attempt=2,
+    )
+    assert result["qualified"] is False
+    assert result["selected_attempt"] == 1
+    assert any(
+        "workflow attempt does not match expected attempt" in item
+        for item in result["failures"]
+    )
+
+
+def test_qualification_rejects_receipt_from_another_workflow_run() -> None:
+    result = qualify_receipt(
+        _valid_receipt(),
+        expected_sha=SHA,
+        required_jobs=("core-e2e", "ruff"),
+        expected_run_id=35,
+        expected_attempt=1,
+    )
+    assert result["qualified"] is False
+    assert any(
+        "workflow run ID does not match expected run ID" in item
+        for item in result["failures"]
+    )
+
+
+def test_retry_artifact_selection_is_scoped_to_run_and_attempt() -> None:
+    workflow = Path(".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert "rfa-qualification-${{ github.run_id }}-${{ github.run_attempt }}" in workflow
+    assert 'pattern: "*-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}"' in workflow

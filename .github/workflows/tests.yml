@@ -573,6 +573,8 @@ jobs:
           python -m rfa.e2e.qualification \
             --receipt artifacts/qualification/workflow-receipt.json \
             --expected-sha "$RFA_TESTED_SHA" \
+            --expected-run-id "$GITHUB_RUN_ID" \
+            --expected-attempt "$GITHUB_RUN_ATTEMPT" \
             --output artifacts/qualification/qualification.json \
             --required-job "Python 3.13.18 and dependency validation" \
             --required-job "Full Ruff lint gate" \

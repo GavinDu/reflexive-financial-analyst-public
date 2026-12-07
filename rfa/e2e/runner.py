@@ -596,6 +596,14 @@ def run_e2e(
                     raise RuntimeError("exact-HEAD qualification must be a JSON object")
                 if qualification.get("target_sha") != execution["commit_sha"]:
                     raise RuntimeError("exact-HEAD qualification targets a different commit")
+                if (
+                    qualification.get("run_id") != workflow_receipt.get("run_id")
+                    or qualification.get("attempt") != workflow_receipt.get("attempt")
+                    or qualification.get("selected_attempt") != workflow_receipt.get("attempt")
+                ):
+                    raise RuntimeError(
+                        "qualification selected run/attempt differs from workflow receipt"
+                    )
                 qualification_passed = qualification.get("qualified") is True
                 execution.update(
                     {

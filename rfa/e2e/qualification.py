@@ -38,6 +38,8 @@ def qualify_receipt(
     expected_sha: str,
     required_jobs: tuple[str, ...],
     required_steps: dict[str, tuple[str, ...]] | None = None,
+    expected_run_id: int | None = None,
+    expected_attempt: int | None = None,
 ) -> dict[str, Any]:
     """Fail closed on stale identity, incomplete pages, missing jobs or steps."""
     failures: list[str] = []
@@ -56,6 +58,16 @@ def qualify_receipt(
     for key in ("workflow_id", "run_id", "attempt"):
         if type(receipt.get(key)) is not int or receipt[key] <= 0:
             failures.append(f"{key} is missing or invalid")
+    if expected_run_id is not None:
+        if type(expected_run_id) is not int or expected_run_id <= 0:
+            failures.append("expected workflow run ID is invalid")
+        elif receipt.get("run_id") != expected_run_id:
+            failures.append("workflow run ID does not match expected run ID")
+    if expected_attempt is not None:
+        if type(expected_attempt) is not int or expected_attempt <= 0:
+            failures.append("expected workflow attempt is invalid")
+        elif receipt.get("attempt") != expected_attempt:
+            failures.append("workflow attempt does not match expected attempt")
     if (
         type(receipt.get("attempt")) is int
         and receipt["attempt"] > MAX_WORKFLOW_ATTEMPTS
@@ -83,6 +95,8 @@ def qualify_receipt(
         or type(pagination.get("retrieved_total")) is not int
         or pagination["reported_total"] != pagination["retrieved_total"]
         or pagination["retrieved_total"] < 1
+        or type(pagination.get("page_count")) is not int
+        or pagination["page_count"] < 1
     ):
         failures.append("job pagination is incomplete or inconsistent")
     jobs = receipt.get("jobs")
@@ -102,12 +116,24 @@ def qualify_receipt(
         required_jobs
     ):
         failures.append("required job classification is missing or inconsistent")
-    if not isinstance(declared_optional, list) or set(declared_optional) & set(
-        required_jobs
+    if (
+        not isinstance(declared_optional, list)
+        or any(not isinstance(name, str) or not name for name in declared_optional)
+        or len(declared_optional) != len(set(declared_optional))
+        or set(declared_optional) & set(required_jobs)
     ):
         failures.append(
             "optional job classification is malformed or overlaps required jobs"
         )
+    actual_job_names = [
+        job.get("name") for job in jobs if isinstance(job, dict)
+    ]
+    declared_names = set(declared_required or ()) | set(declared_optional or ())
+    if (
+        len(actual_job_names) != len(set(actual_job_names))
+        or set(actual_job_names) != declared_names
+    ):
+        failures.append("job inventory does not match declared required/optional jobs")
     by_name: dict[str, list[dict[str, Any]]] = {}
     for job in jobs:
         if not isinstance(job, dict):
@@ -211,6 +237,7 @@ def qualify_receipt(
         "target_sha": expected_sha,
         "run_id": receipt.get("run_id"),
         "attempt": receipt.get("attempt"),
+        "selected_attempt": receipt.get("attempt"),
         "required_jobs": list(required_jobs),
         "optional_jobs": list(receipt.get("optional_jobs", [])),
         "failures": failures,
@@ -250,6 +277,7 @@ def receipt_from_github(
             "complete": complete,
             "reported_total": total,
             "retrieved_total": len(jobs),
+            "page_count": len(pages),
         },
         "jobs": jobs,
     }
@@ -259,6 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", required=True)
     parser.add_argument("--expected-sha", required=True)
+    parser.add_argument("--expected-run-id", type=int)
+    parser.add_argument("--expected-attempt", type=int)
     parser.add_argument("--output", required=True)
     parser.add_argument("--required-job", action="append", default=[])
     parser.add_argument(
@@ -280,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         expected_sha=args.expected_sha,
         required_jobs=tuple(args.required_job),
         required_steps={name: tuple(steps) for name, steps in step_map.items()},
+        expected_run_id=args.expected_run_id,
+        expected_attempt=args.expected_attempt,
     )
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
