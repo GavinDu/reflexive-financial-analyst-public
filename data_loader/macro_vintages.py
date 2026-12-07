@@ -161,35 +161,43 @@ def align_macro_vintages_to_daily(
                     if source_id is not None and vintage.source_id != source_id:
                         continue
                     if (
-                        vintage.source_published_at is None
-                        or vintage.first_available_at is None
-                        or vintage.event_time > decision_asof
-                        or vintage.source_published_at > decision_asof
-                        or vintage.first_available_at > decision_asof
+                        vintage.event_time > decision_asof
+                        or (
+                            vintage.source_published_at is not None
+                            and vintage.source_published_at > decision_asof
+                        )
                     ):
                         continue
-                    if allow_unattested_synthetic:
+                    if vintage.vendor_first_available_attested:
                         available = (
-                            vintage.vendor_first_available_attested
-                            or vintage.ingested_at <= decision_asof
-                        )
-                    else:
-                        available = (
-                            vintage.vendor_first_available_attested
+                            vintage.first_available_at is not None
+                            and vintage.first_available_at <= decision_asof
                             and vintage.availability_evidence_sha256 is not None
                             and vintage.source_version.lower() not in {"", "unknown"}
                             and vintage.revision_id.lower() not in {"", "unversioned"}
+                        )
+                    else:
+                        available = (
+                            allow_unattested_synthetic
+                            and vintage.ingested_at <= decision_asof
                         )
                     if available:
                         eligible.append(vintage)
                 if not eligible:
                     continue
                 latest_available = max(
-                    vintage.first_available_at for vintage in eligible
+                    vintage.first_available_at
+                    if vintage.vendor_first_available_attested
+                    else vintage.ingested_at
+                    for vintage in eligible
                 )
                 latest_revisions = [
                     vintage for vintage in eligible
-                    if vintage.first_available_at == latest_available
+                    if (
+                        vintage.first_available_at
+                        if vintage.vendor_first_available_attested
+                        else vintage.ingested_at
+                    ) == latest_available
                 ]
                 if len(latest_revisions) != 1:
                     raise ValueError(
