@@ -217,14 +217,22 @@ def normalize_native_execution_receipts(
         if orders.loc[order_id, "status"] == "FILLED" and max(group["_ts_ns"]) != order_last_ns:
             raise ValueError(f"native FILLED order timestamp differs from final execution for {order_id}")
         commissions = orders.loc[order_id, "commissions"]
-        if not isinstance(commissions, (list, tuple)) or len(commissions) != len(per_fill_fees):
-            raise ValueError(f"native per-fill commissions missing for order {order_id}")
+        if not isinstance(commissions, (list, tuple)) or not commissions:
+            raise ValueError(f"native order commission receipt missing for order {order_id}")
         reported_fees = [
             _money(value, "order commission")
             for value in commissions
         ]
-        if sorted(reported_fees) != sorted(per_fill_fees) or sum(reported_fees, Decimal(0)) != fee_total:
-            raise ValueError(f"native per-fill commission sequence differs for order {order_id}")
+        reported_total = sum(reported_fees, Decimal(0))
+        if reported_total != fee_total:
+            raise ValueError(f"native order commission total differs for order {order_id}")
+        # Nautilus order reports aggregate commissions by currency, whereas
+        # the execution report retains one commission per fill. If the native
+        # order report also supplies per-fill entries, reconcile that multiset.
+        if len(reported_fees) not in {1, len(per_fill_fees)}:
+            raise ValueError(f"native order commission cardinality differs for order {order_id}")
+        if len(reported_fees) > 1 and sorted(reported_fees) != sorted(per_fill_fees):
+            raise ValueError(f"native per-fill commission receipts differ for order {order_id}")
 
     result = pd.DataFrame(rows, columns=[
         "trade_id", "client_order_id", "instrument_id", "side",
