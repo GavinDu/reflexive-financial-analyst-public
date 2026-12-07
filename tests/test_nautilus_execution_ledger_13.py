@@ -73,7 +73,7 @@ def test_native_partial_order_retains_remaining_quantity():
 
 
 def test_cancelled_after_partial_is_supported_but_unfilled_rejection_is_not():
-    orders, executions = _reports(
+    orders, _ = _reports(
         status="CANCELED", filled=5, qty=10,
         executions=[{
             "trade_id": "trade-a", "client_order_id": "order-a",
