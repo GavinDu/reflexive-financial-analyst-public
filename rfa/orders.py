@@ -38,7 +38,9 @@ def _finite_number(value: object, *, integer: bool = False) -> float | int:
 
 
 def _utc(value: str) -> datetime:
-    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if not isinstance(value, str):
+        raise TypeError("order timestamp must be a string")
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamps must include timezone")
     return dt.astimezone(UTC)
@@ -91,7 +93,7 @@ def _canonical_book_and_proposal(
     values: list[float] = []
     for item in book["positions"]:
         if not isinstance(item, dict):
-            raise ValueError("invalid portfolio position")
+            raise TypeError("portfolio position must be a mapping")
         symbol = item.get("ticker")
         if (
             type(symbol) is not str
@@ -229,7 +231,7 @@ def apply(doc: dict) -> dict:
     # The independent last-hop screen already enforces this contract, but
     # the standalone planner must not emit optimistic candidate paper plans.
     pending_inventory = doc["open_orders"] if "open_orders" in doc else []
-    if not isinstance(pending_inventory, list) or len(pending_inventory) > 1000:
+    if not isinstance(pending_inventory, list):
         base["reason_code"] = "malformed_existing_open_order"
         out["order_plan"] = base
         return out
@@ -238,7 +240,7 @@ def apply(doc: dict) -> dict:
     for pending in pending_inventory:
         try:
             if not isinstance(pending, dict):
-                raise ValueError("open order must be a mapping")
+                raise TypeError("open order must be a mapping")
             qty = _finite_number(pending["remaining_quantity"])
             px = _finite_number(pending["limit_price"])
             side = pending["side"]

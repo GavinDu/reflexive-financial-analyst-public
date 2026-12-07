@@ -114,7 +114,7 @@ def _read_bounded(source: str | TextIO) -> str:
         # A bounded read prevents an untrusted stdin/stream from exhausting RAM.
         raw = source.read(MAX_RFA_INPUT_BYTES + 1)
     if not isinstance(raw, str):
-        raise ValueError("RFA JSON document must be UTF-8 text")
+        raise TypeError("RFA JSON document must be UTF-8 text")
     try:
         size = len(raw.encode("utf-8"))
     except UnicodeError as exc:

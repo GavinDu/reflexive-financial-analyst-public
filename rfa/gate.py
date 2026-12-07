@@ -33,7 +33,7 @@ def _number(value: object) -> float:
 
 def _time(value: object) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be an offset-aware string")
+        raise TypeError("timestamp must be an offset-aware string")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamp must have an offset")

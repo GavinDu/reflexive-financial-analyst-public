@@ -180,7 +180,7 @@ def bounded_untrusted_json(payload: Any) -> dict:
             raise ValueError("LLM response exceeds bounded research payload")
         result = payload
     if not isinstance(result, dict):
-        raise ValueError("LLM exploration output must be a JSON object")
+        raise TypeError("LLM exploration output must be a JSON object")
     return result
 
 

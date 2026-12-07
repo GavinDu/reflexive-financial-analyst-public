@@ -33,14 +33,16 @@ def _existing_reservations(
 ) -> tuple[float, dict[str, float], bool]:
     """Local worst-case reservations; no claims of broker-reconciled inventory."""
     raw = doc["open_orders"] if "open_orders" in doc else []
-    if not isinstance(raw, list) or len(raw) > 1000:
-        raise ValueError("malformed existing order inventory")
+    if not isinstance(raw, list):
+        raise TypeError("existing order inventory must be a list")
+    if len(raw) > 1000:
+        raise ValueError("existing order inventory exceeds limit")
     buy_notional = 0.0
     sell_quantity: dict[str, float] = {}
     outstanding = False
     for pending in raw:
         if not isinstance(pending, dict):
-            raise ValueError("malformed existing order")
+            raise TypeError("existing order must be a mapping")
         symbol, side = pending.get("symbol"), pending.get("side")
         if (
             type(symbol) is not str
@@ -187,7 +189,7 @@ def apply(doc: dict) -> dict:
     for order in orders:
         try:
             if not isinstance(order, dict):
-                raise ValueError("order must be a mapping")
+                raise TypeError("order must be a mapping")
             symbol, side, order_id = (order["symbol"], order["side"], order["order_id"])
             if (
                 type(symbol) is not str
