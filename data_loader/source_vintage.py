@@ -7,13 +7,13 @@ opt-in and only when ingestion preceded the decision cutoff.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 import json
 import math
 import re
-from typing import Iterable
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _UNKNOWN = {"", "unknown", "unverified", "unversioned"}
@@ -26,7 +26,7 @@ def _utc(value: datetime | str | None, field: str, *, optional: bool = False):
         parsed = value
     elif isinstance(value, str):
         try:
-            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(value)
         except ValueError as exc:
             raise ValueError(f"invalid {field} timestamp") from exc
     else:
@@ -51,11 +51,11 @@ def _digest(payload: dict) -> str:
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,
-    ).encode("utf-8")
+    ).encode()
     return sha256(raw).hexdigest()
 
 
-def _vintage_payload(vintage: "SourceVintage") -> dict:
+def _vintage_payload(vintage: SourceVintage) -> dict:
     return {
         "schema": "rfa/source-vintage/1",
         "source_id": vintage.source_id,
