@@ -1,13 +1,13 @@
 """#327: a typed, source-mature CAR matrix is never a price-return KDE."""
 from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from reflexive.research.hidden.events import make_events
 from reflexive.research.hidden.event_car import ArithmeticResidualCAR
-from types import SimpleNamespace
+from reflexive.research.hidden.events import make_events
 from reflexive.research.hidden.typed_car_matrix import build_source_mature_car_h5
 
 
@@ -37,7 +37,7 @@ def build(events=None, idx=None, *, decision=None, assets=None):
 
 
 def test_mature_inclusive_h5_preserves_additive_units_and_source_ends():
-    idx, r, evs = typed()
+    idx, _r, evs = typed()
     result = build(evs, idx, decision=idx[5])
     assert result.response_schema == "rfa/event-response/arithmetic-residual-car/v1"
     assert result.response_origin == "event_inclusive"
