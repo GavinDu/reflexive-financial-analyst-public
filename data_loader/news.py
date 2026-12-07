@@ -168,7 +168,7 @@ class NewsEvent(BaseModel):
             first_available_at=(
                 self.vendor_first_available_at
                 if self.vendor_first_available_attested
-                else self.fetched_at
+                else None
             ),
             ingested_at=ingested_at,
             revision_id=self.source_revision_id,
