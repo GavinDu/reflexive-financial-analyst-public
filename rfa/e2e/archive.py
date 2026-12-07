@@ -57,6 +57,8 @@ def _safe_regular_files(root: Path) -> list[tuple[str, bytes]]:
             except OSError as exc:
                 raise ValueError(f"evidence entry changed during inspection: {relative}") from exc
 
+            if stat.S_ISLNK(before.st_mode):
+                raise ValueError(f"symlink is not permitted: {relative}")
             if stat.S_ISDIR(before.st_mode):
                 try:
                     child_fd = os.open(name, _open_flags(directory=True), dir_fd=directory_fd)
