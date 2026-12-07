@@ -184,19 +184,27 @@ def create_archive(
         allow_nan=False,
     ).encode("utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(
-        destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
-    ) as archive:
-        for name, data in entries:
-            info = zipfile.ZipInfo(name, date_time=_FIXED_ZIP_TIME)
+    output_flags = _open_flags() | os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    try:
+        output_fd = os.open(destination, output_flags, 0o600)
+    except OSError as exc:
+        raise ValueError("archive destination must not be linked or unsafe") from exc
+    with os.fdopen(output_fd, "w+b") as output_stream:
+        with zipfile.ZipFile(
+            output_stream, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+        ) as archive:
+            for name, data in entries:
+                info = zipfile.ZipInfo(name, date_time=_FIXED_ZIP_TIME)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = (stat.S_IFREG | 0o644) << 16
+                archive.writestr(info, data)
+            info = zipfile.ZipInfo(MANIFEST_NAME, date_time=_FIXED_ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (stat.S_IFREG | 0o644) << 16
-            archive.writestr(info, data)
-        info = zipfile.ZipInfo(MANIFEST_NAME, date_time=_FIXED_ZIP_TIME)
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = (stat.S_IFREG | 0o644) << 16
-        archive.writestr(info, manifest_bytes)
-    archive_bytes = destination.read_bytes()
+            archive.writestr(info, manifest_bytes)
+        output_stream.flush()
+        output_stream.seek(0)
+        archive_bytes = output_stream.read()
     return {
         "archive_sha256": _sha256(archive_bytes),
         "stable_sha256": manifest["stable_sha256"],
@@ -212,36 +220,42 @@ def verify_archive(
 ) -> dict[str, Any]:
     """Verify complete membership, hashes, sizes, path safety and ZIP entry types."""
     path = Path(archive_path)
-    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
-        raise ValueError("archive must be a regular, unlinked file")
-    if path.stat().st_size > max_total_bytes:
-        raise ValueError("archive exceeds total size limit")
-    with zipfile.ZipFile(path) as archive:
-        infos = archive.infolist()
-        names = [item.filename for item in infos]
-        if len(names) != len(set(names)) or len(names) > MAX_FILES + 1:
-            raise ValueError("duplicate or excessive archive entries")
-        contents: dict[str, bytes] = {}
-        total = 0
-        for item in infos:
-            pure = PurePosixPath(item.filename)
-            mode = item.external_attr >> 16
-            if (
-                pure.is_absolute()
-                or ".." in pure.parts
-                or not item.filename
-                or stat.S_ISLNK(mode)
-                or not stat.S_ISREG(mode)
-                or item.file_size > max_file_bytes
-            ):
-                raise ValueError(f"unsafe archive member: {item.filename}")
-            data = archive.read(item)
-            if len(data) != item.file_size:
-                raise ValueError(f"truncated archive member: {item.filename}")
-            total += len(data)
-            if total > max_total_bytes:
-                raise ValueError("archive contents exceed total size limit")
-            contents[item.filename] = data
+    try:
+        archive_fd = os.open(path, _open_flags())
+    except OSError as exc:
+        raise ValueError("archive must be a regular, unlinked file") from exc
+    with os.fdopen(archive_fd, "rb") as archive_stream:
+        archive_info = os.fstat(archive_stream.fileno())
+        if not stat.S_ISREG(archive_info.st_mode) or archive_info.st_nlink != 1:
+            raise ValueError("archive must be a regular, unlinked file")
+        if archive_info.st_size > max_total_bytes:
+            raise ValueError("archive exceeds total size limit")
+        with zipfile.ZipFile(archive_stream) as archive:
+            infos = archive.infolist()
+            names = [item.filename for item in infos]
+            if len(names) != len(set(names)) or len(names) > MAX_FILES + 1:
+                raise ValueError("duplicate or excessive archive entries")
+            contents: dict[str, bytes] = {}
+            total = 0
+            for item in infos:
+                pure = PurePosixPath(item.filename)
+                mode = item.external_attr >> 16
+                if (
+                    pure.is_absolute()
+                    or ".." in pure.parts
+                    or not item.filename
+                    or stat.S_ISLNK(mode)
+                    or not stat.S_ISREG(mode)
+                    or item.file_size > max_file_bytes
+                ):
+                    raise ValueError(f"unsafe archive member: {item.filename}")
+                data = archive.read(item)
+                if len(data) != item.file_size:
+                    raise ValueError(f"truncated archive member: {item.filename}")
+                total += len(data)
+                if total > max_total_bytes:
+                    raise ValueError("archive contents exceed total size limit")
+                contents[item.filename] = data
     if MANIFEST_NAME not in contents:
         raise ValueError("archive manifest is missing")
     manifest = json.loads(contents.pop(MANIFEST_NAME))
