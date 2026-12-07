@@ -3,10 +3,6 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-pytest.importorskip(
-    "nautilus_trader", reason="native engine is installed in its dedicated CI job"
-)
-
 from reflexive.research.nautilus import bars_from_frame, make_equity
 from reflexive.research.nautilus_execution_ledger import (
     native_order_state_supported,
@@ -17,6 +13,9 @@ from reflexive.research.nautilus_settlement import build_observed_session_settle
 
 
 def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipts():
+    pytest.importorskip(
+        "nautilus_trader", reason="native engine is installed in its dedicated CI job"
+    )
     from decimal import Decimal
 
     from nautilus_trader.backtest import BacktestEngine
