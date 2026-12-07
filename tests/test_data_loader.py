@@ -106,7 +106,11 @@ def test_daily_sentiment_severity_weighted(tmp_path):
 
 def test_factor_news_sentiment_empty_db(tmp_path):
     idx = pd.bdate_range("2026-01-01", periods=10)
-    out = factor_news_sentiment(NewsDB(tmp_path / "e.sqlite3"), idx)
+    db = NewsDB(tmp_path / "e.sqlite3")
+    try:
+        out = factor_news_sentiment(db, idx)
+    finally:
+        db.close()
     assert out.empty
 
 

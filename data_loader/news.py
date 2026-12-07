@@ -564,6 +564,12 @@ class NewsDB:
     def close(self):
         self.conn.close()
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
+
 
 def _aware(dt: datetime) -> datetime:
     if dt.tzinfo is None:

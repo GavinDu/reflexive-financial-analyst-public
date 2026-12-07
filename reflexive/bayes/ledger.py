@@ -206,6 +206,16 @@ class PredictionLedger:
     def portfolio_forecasts(self) -> pd.DataFrame:
         return pd.read_sql("SELECT * FROM portfolio_forecasts ORDER BY date", self.conn)
 
+    def close(self) -> None:
+        """Close the SQLite connection owned by this ledger."""
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
 
 def _implied_at(close: pd.DataFrame, macro: pd.DataFrame, upto: pd.Timestamp) -> dict:
     """Implied prior as of `upto`, using the engine's own formulas."""
@@ -216,16 +226,6 @@ def _implied_at(close: pd.DataFrame, macro: pd.DataFrame, upto: pd.Timestamp) ->
         macro=macro.loc[:upto] if macro is not None else pd.DataFrame(),
     )
     return {k: a.implied for k, a in extract_implied_prior(shim).items()}
-
-    def close(self) -> None:
-        """Close the SQLite connection owned by this ledger."""
-        self.conn.close()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, traceback) -> None:
-        self.close()
 
 
 def score_predictions(
