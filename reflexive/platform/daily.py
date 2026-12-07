@@ -263,7 +263,11 @@ def run_daily(
         errors,
     )
     macro_df = _safe("fred_macro", fetch_macro, errors)
-    macro_ok = macro_df is not None and not macro_df.empty
+    macro_ok = (
+        macro_df is not None
+        and not macro_df.empty
+        and bool(macro_df.attrs.get("vendor_vintages_attested", False))
+    )
     state = _safe(
         "market_state",
         lambda: build_state_from_frames(close, volume, macro=macro_df),
