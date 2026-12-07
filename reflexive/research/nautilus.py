@@ -1251,7 +1251,7 @@ def run_nautilus_backtest(
     return {
         "engine": "nautilus_trader_2.0.0rc10_offline",
         "execution_fidelity": (
-            "native_bar_execution_single_execution_per_order_with_native_cash_and_fee_reconciliation"
+            "native_bar_execution_per_fill_receipts_with_partial_order_and_settlement_reconciliation"
         ),
         "original_partial_execution_sequence_attested": False,
         "market_ohlcv_source_attested": False,
