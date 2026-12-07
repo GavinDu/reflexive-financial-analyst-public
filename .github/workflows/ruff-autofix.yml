@@ -1,0 +1,53 @@
+name: Temporary Ruff remediation
+
+on:
+  push:
+    branches:
+      - e2e/epic2-offline-qualification
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ruff-remediation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  autofix:
+    name: Apply safe Ruff autofixes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Set up CPython 3.13.18
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+
+      - name: Install pinned Ruff
+        run: python -m pip install --disable-pip-version-check ruff==0.17.6
+
+      - name: Apply safe fixes and formatting
+        shell: bash
+        run: |
+          set +e
+          ruff check --fix .
+          fix_status=$?
+          set -e
+          echo "Initial safe autofix exit code: ${fix_status}"
+          ruff format .
+          git diff --check
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git commit -m "style: apply safe Ruff autofixes and formatting"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          ruff check .
+          ruff format --check .
