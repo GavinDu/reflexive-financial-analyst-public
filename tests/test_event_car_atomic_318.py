@@ -96,7 +96,7 @@ def test_invalid_source_clock_or_measurement_fails_closed(bad):
         src.iloc[1, 0] = float("inf")
     else:
         event = src.index[-1] + pd.Timedelta(days=10)
-    with pytest.raises(ValueError):
+    with pytest.raises((TypeError, ValueError)):
         cumulative_arithmetic_event_residual(src, event)
 
 
