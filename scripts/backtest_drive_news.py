@@ -10,6 +10,8 @@ used after its publication date.
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,7 +45,8 @@ def read_news_files() -> list[dict]:
     for path in sorted(NEWS_DIR.glob("*.json")):
         try:
             obj = json.loads(path.read_text(encoding="utf-8-sig"))
-        except Exception:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logging.debug("skip malformed news file %s: %s", path, exc)
             continue
         if not isinstance(obj, dict):
             continue
@@ -68,9 +71,8 @@ def load_news_db(events: list[dict], path: Path) -> tuple[int, int, str, str]:
             ev = NewsEvent(**raw)
             db.upsert(ev)
             valid += 1
-        except Exception:
+        except (ValueError, TypeError, sqlite3.Error):
             invalid += 1
-    count = db.count()
     dates = db.query(limit=100_000)
     first = min((e.published_at.date().isoformat() for e in dates), default=None)
     last = max((e.published_at.date().isoformat() for e in dates), default=None)
@@ -181,7 +183,7 @@ def main() -> None:
         fig.tight_layout()
         fig.savefig(chart_path, dpi=160)
         plt.close(fig)
-    except Exception:
+    except (ImportError, OSError, ValueError, RuntimeError):
         chart_path = None
 
     news = news_event_study(db_path, returns, close)
