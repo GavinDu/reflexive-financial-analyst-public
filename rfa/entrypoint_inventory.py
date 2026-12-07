@@ -91,10 +91,10 @@ def audit_published_routes(root: str | Path) -> dict:
     """Fail closed when an installed route changes without registry review."""
     if (
         sys.implementation.name != "cpython"
-        or sys.version_info[:2] != (3, 14)
+        or sys.version_info[:2] != (3, 13)
     ):
         raise RuntimeError(
-            "RFA entrypoint audit requires CPython 3.14"
+            "RFA entrypoint audit requires CPython 3.13 excluding 3.13.11"
         )
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
@@ -108,7 +108,7 @@ def audit_published_routes(root: str | Path) -> dict:
         max_bytes=MAX_ROUTE_SOURCE_BYTES,
     )
     source = tomllib.loads(raw_manifest.decode("utf-8"))
-    if source["project"].get("requires-python") != ">=3.14,<3.15":
+    if source["project"].get("requires-python") != ">=3.13,<3.14,!=3.13.11":
         raise ValueError("RFA runtime must target CPython 3.14")
     actual = source["project"].get("scripts")
     reviewed = {name: target for name, (target, _) in REVIEWED_ROUTES.items()}
@@ -127,7 +127,7 @@ def audit_published_routes(root: str | Path) -> dict:
         }
     report = {
         "schema": "rfa/static-cli-effect-inventory/1",
-        "runtime": "cpython-3.14",
+        "runtime": "cpython-3.13-except-3.13.11",
         "pyproject_sha256": _hash_bytes(raw_manifest),
         "entries": rows,
         "declared_effect_tiers_not_runtime_proof": True,

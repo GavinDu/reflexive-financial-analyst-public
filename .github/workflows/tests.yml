@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: "3.14.10"
+  PYTHON_VERSION: "3.13.18"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   RFA_OFFLINE: "1"
@@ -30,7 +30,7 @@ env:
 
 jobs:
   environment:
-    name: CPython 3.14.10 and dependency validation
+    name: Python 3.13.18 and dependency validation
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -180,7 +180,7 @@ jobs:
           retention-days: 30
 
   native-vectorbt:
-    name: Native VectorBT 1.2.2
+    name: Native VectorBT 1.2.1
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -207,7 +207,7 @@ jobs:
           from pathlib import Path
 
           actual = version("vectorbt")
-          assert actual == "1.2.2", actual
+          assert actual == "1.2.1", actual
           Path("vectorbt-version.json").write_text(
               json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\n",
               encoding="utf-8",
@@ -308,7 +308,7 @@ jobs:
               "vectorbt": version("vectorbt"),
               "nautilus_trader": version("nautilus_trader"),
           }
-          assert versions["vectorbt"] == "1.2.2", versions
+          assert versions["vectorbt"] == "1.2.1", versions
           assert versions["nautilus_trader"] == "2.0.0rc10", versions
           Path("cross-engine-versions.json").write_text(
               json.dumps(versions, sort_keys=True) + "\n", encoding="utf-8"
@@ -506,12 +506,12 @@ jobs:
           assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
           assert run.get("path") == ".github/workflows/tests.yml"
           required_jobs = [
-              "CPython 3.14.10 and dependency validation",
+              "Python 3.13.18 and dependency validation",
               "Full Ruff lint gate",
               "Python compilation",
               "Full original pytest suite (warnings are errors)",
               "Offline synthetic application and RFA document E2E",
-              "Native VectorBT 1.2.2",
+              "Native VectorBT 1.2.1",
               "Native NautilusTrader 2.0.0rc10",
               "Cross-engine comparison on identical synthetic inputs",
               "Quant accounting and reconciliation",
@@ -568,20 +568,20 @@ jobs:
             --expected-run-id "$GITHUB_RUN_ID" \
             --expected-attempt "$GITHUB_RUN_ATTEMPT" \
             --output artifacts/qualification/qualification.json \
-            --required-job "CPython 3.14.10 and dependency validation" \
+            --required-job "Python 3.13.18 and dependency validation" \
             --required-job "Full Ruff lint gate" \
             --required-job "Python compilation" \
             --required-job "Full original pytest suite (warnings are errors)" \
             --required-job "Offline synthetic application and RFA document E2E" \
-            --required-job "Native VectorBT 1.2.2" \
+            --required-job "Native VectorBT 1.2.1" \
             --required-job "Native NautilusTrader 2.0.0rc10" \
             --required-job "Cross-engine comparison on identical synthetic inputs" \
             --required-job "Quant accounting and reconciliation" \
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
-            --required-step "CPython 3.14.10 and dependency validation=Verify exact CPython interpreter" \
-            --required-step "CPython 3.14.10 and dependency validation=Install core application and test dependencies" \
-            --required-step "CPython 3.14.10 and dependency validation=Verify package metadata and entry points" \
+            --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
+            --required-step "Python 3.13.18 and dependency validation=Install core application and test dependencies" \
+            --required-step "Python 3.13.18 and dependency validation=Verify package metadata and entry points" \
             --required-step "Full Ruff lint gate=Verify exact CPython interpreter" \
             --required-step "Full Ruff lint gate=Enforce full repository lint" \
             --required-step "Python compilation=Verify exact CPython interpreter" \
@@ -590,9 +590,9 @@ jobs:
             --required-step "Full original pytest suite (warnings are errors)=Run complete test suite without warning suppression" \
             --required-step "Offline synthetic application and RFA document E2E=Verify exact CPython interpreter" \
             --required-step "Offline synthetic application and RFA document E2E=Run documented offline E2E runner" \
-            --required-step "Native VectorBT 1.2.2=Verify exact CPython interpreter" \
-            --required-step "Native VectorBT 1.2.2=Verify exact native engine version" \
-            --required-step "Native VectorBT 1.2.2=Execute actual VectorBT order and fill path" \
+            --required-step "Native VectorBT 1.2.1=Verify exact CPython interpreter" \
+            --required-step "Native VectorBT 1.2.1=Verify exact native engine version" \
+            --required-step "Native VectorBT 1.2.1=Execute actual VectorBT order and fill path" \
             --required-step "Native NautilusTrader 2.0.0rc10=Verify exact CPython interpreter" \
             --required-step "Native NautilusTrader 2.0.0rc10=Verify exact native engine version" \
             --required-step "Native NautilusTrader 2.0.0rc10=Execute native v2 engine, clock, order, fee and accounting tests" \

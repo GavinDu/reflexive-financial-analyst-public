@@ -7,7 +7,7 @@ name = "reflexive-financial-analyst"
 version = "0.1.0"
 description = "Reflexive macro research platform: market-implied priors vs Bayesian posteriors, gated research sandbox, daily briefing."
 readme = "README.md"
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.13,<3.14,!=3.13.11"
 dependencies = [
     "numpy==2.5.5",
     "pandas==3.1.2",
@@ -24,8 +24,8 @@ dependencies = [
 
 [project.optional-dependencies]
 nautilus = ["nautilus_trader==2.0.0rc10"]
-vectorbt = ["vectorbt==1.2.2"]
-backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.2"]
+vectorbt = ["vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.1"]
 dev = ["pytest==9.2.0", "pytest-cov==7.0.0", "ruff==0.17.6"]
 
 [project.scripts]
