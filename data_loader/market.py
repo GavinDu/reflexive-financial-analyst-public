@@ -26,7 +26,7 @@ def _yf_download(tickers, period, interval, timeout=90):
                 progress=False,
                 threads=True,
             )
-        except Exception as e:  # noqa: BLE001 - report, don't crash
+        except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError) as e: - report, don't crash
             err["exc"] = e
 
     t = threading.Thread(target=run, daemon=True)
@@ -101,8 +101,8 @@ def fetch_prices_sequential(tickers, period="2y", interval="1d", timeout=60):
                     else None
                 )
             else:
-                c = d["Close"] if "Close" in d else None
-                v = d["Volume"] if "Volume" in d else None
+                c = d.get("Close")
+                v = d.get("Volume")
             if c is None or c.dropna().empty:
                 raise ValueError("empty series")
             c.name, closes[t] = t, c
@@ -180,7 +180,7 @@ def fetch_fred(series_ids=None, api_key=None):
         for sid in series_ids:
             try:
                 out[sid] = _fred_series_vault(sid)
-            except Exception as e:  # one bad series shouldn't kill the batch
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError) as e:
                 print(f"[fred] {sid}: {e}")
     else:
         key = api_key or os.environ.get("FRED_API_KEY")

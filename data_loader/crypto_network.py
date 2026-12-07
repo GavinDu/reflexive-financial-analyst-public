@@ -100,7 +100,7 @@ def load_signals(path: str | Path) -> list[CryptoNetworkSignal]:
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     raw = payload.get("signals", []) if isinstance(payload, dict) else payload
     if not isinstance(raw, list):
-        raise ValueError("crypto network input must be a list or {signals: []}")
+        raise TypeError("crypto network input must be a list or {signals: []}")
     signals = [CryptoNetworkSignal.from_dict(item, i) for i, item in enumerate(raw)]
     ids = [s.id for s in signals]
     if len(ids) != len(set(ids)):
@@ -280,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(json.dumps(result, sort_keys=True))
         return 0
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
         return 2
 
