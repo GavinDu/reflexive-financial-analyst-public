@@ -91,7 +91,8 @@ def audit_published_routes(root: str | Path) -> dict:
     """Fail closed when an installed route changes without registry review."""
     if (
         sys.implementation.name != "cpython"
-        or sys.version_info[:2] != (3, 13) or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
     ):
         raise RuntimeError(
             "RFA entrypoint audit requires CPython 3.13 excluding 3.13.11"
