@@ -23,6 +23,7 @@ def test_valid_minus_115_percent_abnormal_residual_is_not_rejected_as_price():
     assert result.response_schema == "rfa/event-response/arithmetic-residual-car/v1"
     assert result.source_first_known_attested is False
     assert result.broker_execution_allowed is False
+    assert result.promotion_authorized is False
 
 
 def test_opposed_daily_abnormal_returns_cancel_additively_not_geometrically():
