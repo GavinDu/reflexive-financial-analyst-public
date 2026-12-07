@@ -27,7 +27,7 @@ def _reports(*, status="FILLED", filled=10, qty=10, executions=None, commissions
     report = pd.DataFrame(executions).set_index("client_order_id")
     order = pd.DataFrame([{
         "status": status, "quantity": str(qty), "filled_qty": str(filled),
-        "avg_px": "100.80", "ts_last": int(second.value),
+        "avg_px": "100.80", "ts_init": int(first.value), "ts_last": int(second.value),
         "side": "BUY", "instrument_id": "SPY.SIM",
         "commissions": ["0.10 USD", "0.40 USD"] if commissions is None else commissions,
     }], index=pd.Index(["order-a"], name="client_order_id"))
