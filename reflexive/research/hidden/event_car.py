@@ -90,6 +90,11 @@ class ArithmeticResidualCAR:
         return False
 
     @property
+    def promotion_authorized(self) -> bool:
+        """A descriptive CAR cannot promote a research signal."""
+        return False
+
+    @property
     def mature_all_assets(self) -> bool:
         return bool(self.last_observed_session is not None
                     and np.isfinite(self._values).all())
