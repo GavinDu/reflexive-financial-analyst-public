@@ -93,9 +93,14 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
                 )
                 self.submit_order(self.order)
                 return
+
         def on_order_filled(self, event):
             self.fill_events += 1
-            if cancel_after_second_fill and self.fill_events >= 2 and not self.cancel_requested:
+            if (
+                cancel_after_second_fill
+                and self.fill_events >= 2
+                and not self.cancel_requested
+            ):
                 order = self.cache.order(event.client_order_id)
                 self.cancel_order(order)
                 self.cancel_requested = True
@@ -165,7 +170,10 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         prohibit_unsettled_sale_proceeds=True,
     )
     assert settlement["unsettled_cash_net_usd"].lt(0).any()
-    assert settlement.iloc[-1]["available_cash_usd"] <= settlement.iloc[-1]["settled_cash_usd"]
+    assert (
+        settlement.iloc[-1]["available_cash_usd"]
+        <= settlement.iloc[-1]["settled_cash_usd"]
+    )
     assert settlement.iloc[-1]["total_cash_usd"] == pytest.approx(native_cash)
     assert receipts["trade_id"].is_unique
     assert receipts["settlement_status"].isin(["SETTLED", "PENDING"]).all()
