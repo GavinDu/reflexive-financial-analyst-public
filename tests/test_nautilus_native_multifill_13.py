@@ -101,8 +101,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
                 and self.fill_events >= 2
                 and not self.cancel_requested
             ):
-                order = self.cache.order(event.client_order_id)
-                self.cancel_order(order)
+                self.cancel_order(event.client_order_id)
                 self.cancel_requested = True
 
     engine = BacktestEngine(
