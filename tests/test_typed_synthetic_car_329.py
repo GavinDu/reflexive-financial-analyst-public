@@ -165,11 +165,11 @@ def test_mode_family_horizon_and_unpaired_clock_invalid():
     with pytest.raises(ValueError, match="family"):
         synthetic_event(_now, evs, ["SPY", "QQQ"], response_family=True)
     with pytest.raises(ValueError, match="five event-inclusive"):
-        synthetic_event(now, evs, ["SPY", "QQQ"], horizon="1d",
+        synthetic_event(_now, evs, ["SPY", "QQQ"], horizon="1d",
                         response_family="typed_car_h5", source_sessions=idx,
                         decision_asof=idx[6])
     with pytest.raises(ValueError, match="clock context"):
-        synthetic_event(now, evs, ["SPY", "QQQ"], source_sessions=idx)
+        synthetic_event(_now, evs, ["SPY", "QQQ"], source_sessions=idx)
 
 
 def test_result_snapshot_rejects_external_mutation_and_forged_authority():
