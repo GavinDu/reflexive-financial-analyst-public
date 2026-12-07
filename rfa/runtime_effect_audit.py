@@ -238,11 +238,10 @@ def _run_worker(route: str, mode: str, document: dict) -> dict:
         raise ValueError("unreviewed runtime route/mode")
     if (
         sys.implementation.name != "cpython"
-        or sys.version_info[:2] != (3, 13)
-        or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info[:2] != (3, 14)
     ):
         raise RuntimeError(
-            "runtime effect review requires CPython 3.13 excluding 3.13.11"
+            "runtime effect review requires CPython 3.14"
         )
     static_target, api_target = PURE_ROUTES[route]
     if route not in REVIEWED_ROUTES or REVIEWED_ROUTES[route] != (static_target, LOCAL):
@@ -289,7 +288,7 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
         or sys.version_info[:3] == (3, 13, 11)
     ):
         raise RuntimeError(
-            "runtime route audit requires CPython 3.13 excluding 3.13.11"
+            "runtime route audit requires CPython 3.14"
         )
     if not isinstance(document, dict) or document.get("schema") != "rfa/1":
         raise ValueError("runtime route audit needs a research document")
@@ -369,7 +368,7 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
             }
     summary = {
         "schema": "rfa/runtime-four-route-effect-audit/1",
-        "runtime": "cpython-3.13-except-3.13.11",
+        "runtime": "cpython-3.14",
         "fixture_sha256": _sha(encoded_doc),
         "static_registry_sha256": inventory["report_sha256"],
         "tested_routes": rows,
