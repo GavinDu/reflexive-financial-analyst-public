@@ -141,6 +141,7 @@ def align_macro_vintages_to_daily(
     series_ids = sorted(series_by_observation)
     aligned = pd.DataFrame(index=price_idx, columns=series_ids, dtype=float)
     use_receipts = []
+    use_receipt_objects = []
     for series_id in series_ids:
         observations = series_by_observation[series_id]
         provider_ids = {
@@ -222,6 +223,7 @@ def align_macro_vintages_to_daily(
             aligned.iat[position, aligned.columns.get_loc(series_id)] = values_by_receipt[
                 latest_vintage.source_receipt_sha256
             ]
+            use_receipt_objects.append(use)
             use_receipts.append(
                 {
                     "series_id": series_id,
@@ -241,6 +243,7 @@ def align_macro_vintages_to_daily(
                 }
             )
     aligned.attrs["source_use_receipts"] = use_receipts
+    aligned.attrs["source_use_receipt_objects"] = use_receipt_objects
     aligned.attrs["source_vintage_count"] = len(source_vintages)
     aligned.attrs["vendor_vintages_attested"] = not allow_unattested_synthetic
     aligned.attrs["point_in_time_attested"] = not allow_unattested_synthetic
@@ -262,14 +265,17 @@ def require_macro_redistributable(
     if not isinstance(attribution_provided, bool):
         raise TypeError("attribution acknowledgement must be boolean")
     receipts = aligned.attrs.get("source_use_receipts")
-    if not isinstance(receipts, list) or not receipts:
-        raise PermissionError("macro source license receipts are unavailable")
-    for receipt in receipts:
-        if (
-            receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
-            or not receipt.get("license_terms_sha256")
-            or receipt.get("redistribution_allowed") is not True
-        ):
-            raise PermissionError("macro source license does not authorize redistribution")
-        if receipt.get("attribution_required") is True and not attribution_provided:
-            raise PermissionError("macro source license requires attribution before redistribution")
+    receipt_objects = aligned.attrs.get("source_use_receipt_objects")
+    if (
+        not isinstance(receipts, list)
+        or not receipts
+        or not isinstance(receipt_objects, list)
+        or len(receipt_objects) != len(receipts)
+    ):
+        raise PermissionError("macro source license receipts are unavailable or incomplete")
+    from data_loader.source_vintage import require_redistributable
+
+    for receipt in receipt_objects:
+        require_redistributable(
+            receipt, attribution_provided=attribution_provided
+        )
