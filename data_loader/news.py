@@ -17,13 +17,21 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from data_loader.receipts import receipt_sha256
 
@@ -64,6 +72,15 @@ class NewsEvent(BaseModel):
     severity: float = Field(ge=0.0, le=1.0)  # expected market-moving magnitude
     reliability: float = Field(ge=0.0, le=1.0)  # source + corroboration trust
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    source_version: str = "unknown"
+    source_revision_id: str = "unversioned"
+    vendor_first_available_at: datetime | None = None
+    vendor_first_available_attested: bool = False
+    availability_evidence_sha256: str | None = None
+    license_id: str = "unknown"
+    license_terms_sha256: str | None = None
+    redistribution_allowed: bool = False
+    attribution_required: bool = True
     dedup_key: str  # agent-computed, e.g. "reuters|2026-10-18|<slug>"
 
     @field_validator("sentiment", "severity", "reliability", mode="before")
@@ -83,9 +100,13 @@ class NewsEvent(BaseModel):
             raise ValueError("news factor metric must be finite")
         return value
 
-    @field_validator("published_at", "fetched_at", mode="before")
+    @field_validator(
+        "published_at", "fetched_at", "vendor_first_available_at", mode="before"
+    )
     @classmethod
     def _coerce_dt(cls, v):
+        if v is None:
+            return None
         if isinstance(v, str):
             v = datetime.fromisoformat(v)
         # A date-only or offset-naive vendor timestamp cannot be made
@@ -94,6 +115,51 @@ class NewsEvent(BaseModel):
         if not isinstance(v, datetime) or v.tzinfo is None:
             raise ValueError("news source timestamps require an explicit UTC offset")
         return v.astimezone(UTC)
+
+
+    @field_validator("availability_evidence_sha256", "license_terms_sha256")
+    @classmethod
+    def _metadata_hashes(cls, value):
+        if value is not None and not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("metadata evidence must be a lowercase SHA-256 digest")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_source_and_license_metadata(self):
+        if not self.source_version.strip() or not self.source_revision_id.strip():
+            raise ValueError("news source version and revision identity are required")
+        if not self.license_id.strip():
+            raise ValueError("news license identity is required")
+        if self.vendor_first_available_attested:
+            if (
+                self.vendor_first_available_at is None
+                or self.availability_evidence_sha256 is None
+                or self.source_version.lower() == "unknown"
+                or self.source_revision_id.lower() == "unversioned"
+            ):
+                raise ValueError(
+                    "vendor first-availability attestation requires timestamp, "
+                    "source version, revision identity and evidence digest"
+                )
+            if self.vendor_first_available_at < self.published_at:
+                raise ValueError("vendor first availability precedes news publication")
+            if self.fetched_at < self.vendor_first_available_at:
+                raise ValueError("news fetched before vendor first availability")
+        elif self.availability_evidence_sha256 is not None:
+            raise ValueError("unattested news availability cannot carry evidence digest")
+        if self.redistribution_allowed and self.license_terms_sha256 is None:
+            raise ValueError("news redistribution requires a pinned license terms digest")
+        return self
+
+
+def require_news_redistributable(event: NewsEvent) -> None:
+    """Refuse downstream redistribution when source rights are unknown or restricted."""
+    if (
+        event.license_id.lower() in {"", "unknown", "unverified"}
+        or event.license_terms_sha256 is None
+        or not event.redistribution_allowed
+    ):
+        raise PermissionError("news source license does not authorize redistribution")
 
 
 _SCHEMA = """
