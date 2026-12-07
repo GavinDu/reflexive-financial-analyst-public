@@ -288,6 +288,9 @@ def select_asof_vintage(
             if (
                 vintage.first_available_at is None
                 or vintage.first_available_at > cutoff
+                or vintage.availability_evidence_sha256 is None
+                or vintage.source_version.lower() in _UNKNOWN
+                or vintage.revision_id.lower() in _UNKNOWN
             ):
                 continue
         elif not (allow_local_first_observed and vintage.ingested_at <= cutoff):
