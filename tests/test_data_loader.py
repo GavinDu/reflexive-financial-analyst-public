@@ -305,6 +305,7 @@ def test_macro_alignment_is_point_in_time():
     from hashlib import sha256
 
     from data_loader.market import align_macro_to_daily
+    from data_loader.macro_vintages import require_macro_redistributable
 
     idx = pd.bdate_range("2026-01-01", "2026-03-02", tz="UTC")
     macro = pd.DataFrame(
@@ -347,6 +348,16 @@ def test_macro_alignment_is_point_in_time():
     assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0
     assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0
     assert out.attrs["point_in_time_attested"] is True
+    require_macro_redistributable(out)
+
+    restricted_records = [
+        {**record, "redistribution_allowed": False} for record in vintages
+    ]
+    restricted = align_macro_to_daily(
+        macro, idx, vintage_records=restricted_records
+    )
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        require_macro_redistributable(restricted)
 
     legacy = align_macro_to_daily(macro, idx, point_in_time=False)
     assert legacy.loc["2026-02-05", "CPIAUCSL"] == 310.0
