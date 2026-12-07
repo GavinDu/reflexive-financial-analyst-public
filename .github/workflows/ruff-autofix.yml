@@ -28,8 +28,13 @@ jobs:
       - name: Install pinned Ruff
         run: python -m pip install --disable-pip-version-check "ruff==0.17.6"
       - name: Apply safe automatic fixes only
+        shell: bash
         run: |
+          set +e
           ruff check --fix .
+          fix_status=$?
+          set -e
+          echo "Safe autofix diagnostic exit code: ${fix_status}"
           ruff format .
           git diff --check
       - name: Commit only if safe fixes changed files
