@@ -25,7 +25,7 @@ The `--apply` operation may partially complete if a newer PR or branch update is
 
 ## Validation and restrictions
 
-- Local CPython **3.13.5**: `PYTHONPATH=. python -m pytest -q -W error tests/test_rfa_branch_cleanup_guard.py` and `python -m compileall -q`.
+- Local CPython **3.14.10**: `PYTHONPATH=. python -m pytest -q -W error tests/test_rfa_branch_cleanup_guard.py` and `python -m compileall -q`.
 - Adversarial tests exercise stale heads, unknown repos, unmerged/open PRs, protected branches, Boolean spoofed zero-ahead, fingerprint changes, and exact-lease deletion and failure paths.
 - This is a local maintenance utility; the offline E2E qualification is run through GitHub Actions, not Replit.
 - A successful maintenance-tool test is **not** an engine E2E pass, proof of feature integration, or permission for broker/paper/live orders.
