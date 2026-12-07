@@ -114,8 +114,8 @@ def run_vectorbt_backtest(
         current = version("vectorbt")
     except PackageNotFoundError as exc:
         raise RuntimeError("install the pinned research extra: .[vectorbt]") from exc
-    if current != "1.2.1":
-        raise RuntimeError("only vectorbt==1.2.1 is validated for CPython 3.13")
+    if current != "1.2.2":
+        raise RuntimeError("only vectorbt==1.2.2 is validated for CPython 3.14")
     import vectorbt as vbt
     from vectorbt.portfolio.enums import SizeType
 
