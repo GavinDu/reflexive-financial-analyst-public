@@ -117,8 +117,10 @@ def require_provider_panel_redistributable(
     verify_local_provider_receipt(receipt)
     if not isinstance(attribution_provided, bool):
         raise TypeError("attribution acknowledgement must be boolean")
+    license_id = receipt.get("license_id")
     if (
-        receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
+        not isinstance(license_id, str)
+        or license_id.lower() in {"", "unknown", "unverified"}
         or not receipt.get("license_terms_sha256")
         or receipt.get("redistribution_allowed") is not True
     ):
