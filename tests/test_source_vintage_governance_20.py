@@ -314,7 +314,11 @@ def test_synthetic_macro_alignment_uses_local_availability_without_vendor_attest
 
 
 def test_provider_panel_receipt_records_unknown_availability_and_license():
-    from data_loader.market import _local_provider_receipt
+    from data_loader.market import (
+        _local_provider_receipt,
+        require_provider_panel_redistributable,
+        verify_local_provider_receipt,
+    )
 
     receipt = _local_provider_receipt(
         "yfinance",
@@ -331,3 +335,9 @@ def test_provider_panel_receipt_records_unknown_availability_and_license():
     assert receipt["redistribution_allowed"] is False
     assert len(receipt["content_sha256"]) == 64
     assert len(receipt["receipt_sha256"]) == 64
+    verify_local_provider_receipt(receipt)
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        require_provider_panel_redistributable(receipt)
+    tampered = {**receipt, "license_id": "CC0"}
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify_local_provider_receipt(tampered)
