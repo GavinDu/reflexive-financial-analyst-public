@@ -204,7 +204,16 @@ CREATE TABLE IF NOT EXISTS news_events (
     severity REAL NOT NULL,
     reliability REAL NOT NULL,
     fetched_at TEXT NOT NULL,
-    dedup_key TEXT UNIQUE NOT NULL
+    dedup_key TEXT UNIQUE NOT NULL,
+    source_version TEXT NOT NULL DEFAULT 'unknown',
+    source_revision_id TEXT NOT NULL DEFAULT 'unversioned',
+    vendor_first_available_at TEXT,
+    vendor_first_available_attested INTEGER NOT NULL DEFAULT 0,
+    availability_evidence_sha256 TEXT,
+    license_id TEXT NOT NULL DEFAULT 'unknown',
+    license_terms_sha256 TEXT,
+    redistribution_allowed INTEGER NOT NULL DEFAULT 0,
+    attribution_required INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_news_published ON news_events(published_at);
 CREATE INDEX IF NOT EXISTS idx_news_type ON news_events(event_type);
@@ -239,6 +248,26 @@ class NewsDB:
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(_SCHEMA)
+        current_columns = {
+            row[1] for row in self.conn.execute("PRAGMA table_info(news_events)")
+        }
+        current_migrations = {
+            "source_version": "TEXT NOT NULL DEFAULT 'unknown'",
+            "source_revision_id": "TEXT NOT NULL DEFAULT 'unversioned'",
+            "vendor_first_available_at": "TEXT",
+            "vendor_first_available_attested": "INTEGER NOT NULL DEFAULT 0",
+            "availability_evidence_sha256": "TEXT",
+            "license_id": "TEXT NOT NULL DEFAULT 'unknown'",
+            "license_terms_sha256": "TEXT",
+            "redistribution_allowed": "INTEGER NOT NULL DEFAULT 0",
+            "attribution_required": "INTEGER NOT NULL DEFAULT 1",
+        }
+        for name, definition in current_migrations.items():
+            if name not in current_columns:
+                self.conn.execute(
+                    f"ALTER TABLE news_events ADD COLUMN {name} {definition}"
+                )
+        self.conn.commit()
         columns = {
             row[1]
             for row in self.conn.execute("PRAGMA table_info(news_event_revisions)")
@@ -373,15 +402,27 @@ class NewsDB:
             """INSERT INTO news_events
                (id, published_at, source, url, headline, summary, entities,
                 event_type, sentiment, severity, reliability, fetched_at,
-                dedup_key)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                dedup_key, source_version, source_revision_id,
+                vendor_first_available_at, vendor_first_available_attested,
+                availability_evidence_sha256, license_id, license_terms_sha256,
+                redistribution_allowed, attribution_required)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(dedup_key) DO UPDATE SET
                  published_at=excluded.published_at, source=excluded.source,
                  url=excluded.url, headline=excluded.headline,
                  summary=excluded.summary, entities=excluded.entities,
                  event_type=excluded.event_type, sentiment=excluded.sentiment,
                  severity=excluded.severity, reliability=excluded.reliability,
-                 fetched_at=excluded.fetched_at""",
+                 fetched_at=excluded.fetched_at,
+                 source_version=excluded.source_version,
+                 source_revision_id=excluded.source_revision_id,
+                 vendor_first_available_at=excluded.vendor_first_available_at,
+                 vendor_first_available_attested=excluded.vendor_first_available_attested,
+                 availability_evidence_sha256=excluded.availability_evidence_sha256,
+                 license_id=excluded.license_id,
+                 license_terms_sha256=excluded.license_terms_sha256,
+                 redistribution_allowed=excluded.redistribution_allowed,
+                 attribution_required=excluded.attribution_required""",
             (
                 eid,
                 ev.published_at.isoformat(),
@@ -396,6 +437,17 @@ class NewsDB:
                 ev.reliability,
                 ev.fetched_at.isoformat(),
                 ev.dedup_key,
+                ev.source_version,
+                ev.source_revision_id,
+                ev.vendor_first_available_at.isoformat()
+                if ev.vendor_first_available_at is not None
+                else None,
+                int(ev.vendor_first_available_attested),
+                ev.availability_evidence_sha256,
+                ev.license_id,
+                ev.license_terms_sha256,
+                int(ev.redistribution_allowed),
+                int(ev.attribution_required),
             ),
         )
         self._insert_revision(ev, eid, when)
@@ -653,6 +705,11 @@ class NewsDB:
         d = dict(r)
         d["entities"] = json.loads(d["entities"] or "[]")
         d["event_type"] = EventType(d["event_type"])
+        d["vendor_first_available_attested"] = bool(
+            d.get("vendor_first_available_attested", False)
+        )
+        d["redistribution_allowed"] = bool(d.get("redistribution_allowed", False))
+        d["attribution_required"] = bool(d.get("attribution_required", True))
         return NewsEvent(**d)
 
     def query_source_use_receipts(
