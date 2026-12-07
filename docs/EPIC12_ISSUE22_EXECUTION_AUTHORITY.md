@@ -21,13 +21,13 @@ There is deliberately no `LIVE` mode. Unknown mode strings are rejected by the s
 - A cleared global kill switch.
 - No live credentials present in the paper execution context.
 
-The resulting immutable permit is paper-only, carries a content checksum and expires within 60 seconds. `verify_paper_order_permit(permit, now=...)` rechecks the checksum and current validity window. Tampering, future-dated use, expired use, broker permission or mode confusion fail closed.
+The resulting immutable permit is paper-only, carries a content checksum and expires within 60 seconds. `verify_paper_order_permit(permit, now=..., kill_switch_history=...)` rechecks the checksum, current validity window and the complete current kill-switch chain. The permit binds the exact latest cleared receipt; any subsequent activation invalidates it. Tampering, future-dated use, expired use, broker permission or mode confusion fail closed.
 
 Existing `rfa.orders` and `rfa.execution_gate` continue to generate/recompute candidate paper plans only. They are not broker order submission paths and keep `broker_execution_allowed=false`. No live broker adapter or live order-release capability is added by this issue.
 
 ## Kill-switch lifecycle
 
-The kill switch starts active. Activating it is fail-safe and does not require prior approval. Clearing it requires all three explicit conditions:
+The kill switch starts active. Every order-release request carries the complete typed kill-switch history; the release gate verifies its hash chain and denies an active latest state. Activating it is fail-safe and does not require prior approval. Clearing it requires all three explicit conditions:
 - Operator approval.
 - Healthy risk service.
 - Reconciled portfolio and outstanding orders.
