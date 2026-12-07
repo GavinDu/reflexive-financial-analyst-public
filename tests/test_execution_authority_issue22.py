@@ -6,7 +6,6 @@ from pydantic import ValidationError
 from reflexive.research.execution.authority import (
     ExecutionAuthorityRequest,
     ExecutionMode,
-    PaperOrderPermit,
     authorize_order_release,
     make_kill_switch_transition,
     verify_kill_switch_history,
@@ -27,6 +26,7 @@ def _request(**changes):
         "live_credentials_present": False,
         "broker_execution_enabled": False,
         "requested_at": "2026-12-01T14:30:00Z",
+        "expires_at": "2026-12-01T14:30:30Z",
     }
     values.update(changes)
     return ExecutionAuthorityRequest(**values)
@@ -38,7 +38,7 @@ def test_only_explicit_paper_mode_can_issue_a_non_broker_permit():
     assert permit.broker_execution_allowed is False
     assert permit.live_credentials_present is False
     assert permit.capability == "paper_order_release"
-    verify_paper_order_permit(permit)
+    verify_paper_order_permit(permit, now="2026-12-01T14:30:15Z")
 
 
 @pytest.mark.parametrize(
@@ -72,10 +72,10 @@ def test_permit_tampering_is_detected_and_cannot_enable_broker_execution():
     permit = authorize_order_release(_request())
     altered = permit.model_copy(update={"requested_at": "2026-12-01T14:31:00Z"})
     with pytest.raises(ValueError, match="checksum mismatch"):
-        verify_paper_order_permit(altered)
+        verify_paper_order_permit(altered, now="2026-12-01T14:30:15Z")
     forged = permit.model_copy(update={"broker_execution_allowed": True})
     with pytest.raises(ValidationError):
-        verify_paper_order_permit(forged)
+        verify_paper_order_permit(forged, now="2026-12-01T14:30:15Z")
 
 
 def test_kill_switch_starts_active_and_clear_requires_explicit_reauthorization():
@@ -178,3 +178,16 @@ def test_kill_switch_history_rejects_broken_chain_and_unauthorized_clear():
     )
     with pytest.raises(ValueError, match="broken kill-switch transition chain"):
         verify_kill_switch_history([active, cleared.model_copy(update={"generation": 4})])
+
+
+def test_expired_or_future_paper_permits_cannot_be_reused():
+    permit = authorize_order_release(_request())
+    with pytest.raises(PermissionError, match="not currently valid"):
+        verify_paper_order_permit(permit, now="2026-12-01T14:31:00Z")
+    with pytest.raises(PermissionError, match="not currently valid"):
+        verify_paper_order_permit(permit, now="2026-12-01T14:29:59Z")
+
+
+def test_execution_request_rejects_unbounded_authorization_lifetime():
+    with pytest.raises(ValidationError, match="within 60 seconds"):
+        _request(expires_at="2026-12-01T14:35:00Z")
