@@ -301,17 +301,62 @@ def test_news_event_timezone_maps_to_next_ny_trading_session(tmp_path):
 
 
 def test_macro_alignment_is_point_in_time():
-    """A macro print must not appear before its release lag elapses
-    (2026-10-23, production-review #1): CPI observed Jan 31 is published
-    ~Feb 12, so features on Feb 5 must still show the prior print."""
+    """A revised CPI print is unavailable until its attested first-known time."""
+    from hashlib import sha256
+
     from data_loader.market import align_macro_to_daily
 
-    idx = pd.bdate_range("2026-01-01", "2026-03-02")
+    idx = pd.bdate_range("2026-01-01", "2026-03-02", tz="UTC")
     macro = pd.DataFrame(
-        {"CPIAUCSL": [300.0, 310.0]}, index=pd.to_datetime(["2025-12-31", "2026-01-31"])
+        {"CPIAUCSL": [300.0, 310.0]},
+        index=pd.to_datetime(["2025-12-31", "2026-01-31"], utc=True),
     )
-    out = align_macro_to_daily(macro, idx)
-    assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0  # not yet released
-    assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0  # released Feb 12
+    terms_hash = sha256(b"FRED ALFRED terms").hexdigest()
+
+    def vintage(observation_date, value, published_at, revision_id):
+        event_time = pd.Timestamp(observation_date, tz="UTC")
+        published = pd.Timestamp(published_at)
+        content_hash = sha256(f"CPIAUCSL|{value}".encode()).hexdigest()
+        return {
+            "source_id": "FRED-ALFRED",
+            "source_version": "ALFRED-v1",
+            "series_id": "CPIAUCSL",
+            "observation_id": f"CPIAUCSL|{event_time.isoformat()}",
+            "event_time": event_time,
+            "source_published_at": published,
+            "first_available_at": published + pd.Timedelta(minutes=1),
+            "ingested_at": published + pd.Timedelta(minutes=2),
+            "revision_id": revision_id,
+            "license_id": "FRED-ALFRED-terms",
+            "license_terms_sha256": terms_hash,
+            "redistribution_allowed": True,
+            "attribution_required": True,
+            "content_sha256": content_hash,
+            "vendor_first_available_attested": True,
+            "availability_evidence_sha256": sha256(
+                f"ALFRED-attestation-{revision_id}".encode()
+            ).hexdigest(),
+            "value": value,
+        }
+
+    vintages = [
+        vintage("2025-12-31", 300.0, "2026-01-12T12:00:00Z", "vintage-1"),
+        vintage("2026-01-31", 310.0, "2026-02-12T12:00:00Z", "vintage-2"),
+    ]
+    out = align_macro_to_daily(macro, idx, vintage_records=vintages)
+    assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0
+    assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0
+    assert out.attrs["point_in_time_attested"] is True
+
     legacy = align_macro_to_daily(macro, idx, point_in_time=False)
-    assert legacy.loc["2026-02-05", "CPIAUCSL"] == 310.0  # the old leak
+    assert legacy.loc["2026-02-05", "CPIAUCSL"] == 310.0
+
+
+def test_macro_point_in_time_alignment_rejects_unvintaged_provider_data():
+    from data_loader.market import align_macro_to_daily
+
+    idx = pd.bdate_range("2026-01-01", periods=5, tz="UTC")
+    macro = pd.DataFrame({"CPIAUCSL": [300.0]}, index=[pd.Timestamp("2025-12-31", tz="UTC")])
+    macro.attrs["vendor_vintages_attested"] = False
+    with pytest.raises(ValueError, match="requires source-vintage receipts"):
+        align_macro_to_daily(macro, idx)
