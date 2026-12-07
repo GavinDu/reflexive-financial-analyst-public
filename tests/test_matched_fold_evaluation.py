@@ -308,3 +308,69 @@ def test_mature_label_does_not_relax_execution_lag_or_oos_overlap():
     rows[1]["test_start_idx"] = rows[0]["test_end_idx"]
     with pytest.raises(ValueError):
         evaluate_matched_folds(spec(), rows)
+
+
+def _registered_trial_manifest(*, count=3, panel="a" * 64):
+    from hashlib import sha256
+
+    from reflexive.research.trial_registry import make_trial_family_manifest
+
+    return make_trial_family_manifest(
+        family_id="momentum-family-2026q1",
+        hypothesis_family="cross-asset momentum",
+        primary_metric="net_21_session_return",
+        source_panel_sha256=panel,
+        registered_at="2026-01-02T12:00:00Z",
+        first_holdout_access_at="2026-01-05T12:00:00Z",
+        trials=[
+            {
+                "trial_id": f"candidate-{i}",
+                "parameter_sha256": sha256(f"params-{i}".encode()).hexdigest(),
+                "source_panel_sha256": panel,
+                "registered_at": "2026-01-01T12:00:00Z",
+            }
+            for i in range(count)
+        ],
+    )
+
+
+def test_multiple_testing_correction_is_bound_to_enumerated_trial_family():
+    manifest = _registered_trial_manifest()
+    report = evaluate_matched_folds(
+        spec(), data(candidate=0.03), trial_family_manifest=manifest
+    )
+    assert report["trial_family_manifest_verified"] is True
+    assert report["trial_family_manifest_sha256"] == manifest.manifest_sha256
+    assert report["trial_count_used_for_correction"] == 3
+    assert report["multiple_testing_family"] == {
+        "baseline_comparisons": 3,
+        "declared_candidate_trials": 3,
+        "adjustment": "Bonferroni",
+        "familywise_alpha": 0.05,
+        "per_comparison_alpha": pytest.approx(0.05 / 9),
+    }
+    assert report["trial_family_completeness_independently_attested"] is False
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+    assert report["promotion_authorized"] is False
+
+
+def test_oos_evaluation_rejects_trial_count_or_panel_mismatch():
+    with pytest.raises(ValueError, match="registered trial count differs"):
+        evaluate_matched_folds(
+            spec(), data(), trial_family_manifest=_registered_trial_manifest(count=2)
+        )
+    with pytest.raises(ValueError, match="source panel differs"):
+        evaluate_matched_folds(
+            spec(),
+            data(),
+            trial_family_manifest=_registered_trial_manifest(panel="b" * 64),
+        )
+
+
+def test_oos_report_discloses_self_declared_trial_count_without_manifest():
+    report = evaluate_matched_folds(spec(), data())
+    assert report["trial_family_manifest_verified"] is False
+    assert report["trial_family_manifest_sha256"] is None
+    assert "trial_family_manifest_missing" in report["reason_codes"]
+    assert report["trial_count_used_for_correction"] == spec().registered_trials
+    assert report["performance_verdict"] == "INCONCLUSIVE"
