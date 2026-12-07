@@ -57,6 +57,10 @@ class SourceMatureCARH5:
     def broker_execution_allowed(self) -> bool:
         return False
 
+    @property
+    def promotion_authorized(self) -> bool:
+        return False
+
 
 def build_source_mature_car_h5(
         events: list[EventRecord], assets: list[str],
