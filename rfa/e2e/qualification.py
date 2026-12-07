@@ -48,9 +48,12 @@ def qualify_receipt(
     for key in ("workflow_id", "run_id", "attempt"):
         if type(receipt.get(key)) is not int or receipt[key] <= 0:
             failures.append(f"{key} is missing or invalid")
+    repository = receipt.get("repository")
     if (
-        not isinstance(receipt.get("repository"), str)
-        or not re.fullmatch(r"[^/\\s]+/[^/\\s]+", receipt["repository"])
+        not isinstance(repository, str)
+        or repository.count("/") != 1
+        or any(character.isspace() for character in repository)
+        or any(not component for component in repository.split("/"))
     ):
         failures.append("repository identity is missing or malformed")
     if not isinstance(receipt.get("branch"), str) or not receipt["branch"]:

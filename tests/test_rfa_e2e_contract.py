@@ -194,6 +194,22 @@ def test_archive_rejects_path_traversal(tmp_path: Path) -> None:
         verify_archive(malicious)
 
 
+def test_repository_identity_accepts_names_containing_s() -> None:
+    receipt = _valid_receipt()
+    receipt["repository"] = "owner/stocks"
+    result = qualify_receipt(
+        receipt,
+        expected_sha=SHA,
+        required_jobs=("core-e2e", "ruff"),
+        required_steps={
+            "core-e2e": ("Run required check",),
+            "ruff": ("Run required check",),
+        },
+    )
+    assert result["qualified"] is True
+    assert result["failures"] == []
+
+
 def test_exact_head_qualification_requires_all_jobs_and_steps() -> None:
     receipt = _valid_receipt()
     result = qualify_receipt(
