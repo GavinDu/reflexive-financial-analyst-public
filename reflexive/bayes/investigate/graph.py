@@ -6,6 +6,8 @@ the same relationship, and each keeps its own provenance as edge metadata.
 
 from __future__ import annotations
 
+import itertools
+
 import networkx as nx
 
 from .models import NodeType, RelType
@@ -72,7 +74,7 @@ def trace_backward(
     enriched = []
     for p in paths:
         edge_info = []
-        for a, b in zip(p, p[1:]):
+        for a, b in itertools.pairwise(p):
             ed = g.get_edge_data(a, b)
             for key, attr in (ed or {}).items():
                 edge_info.append(

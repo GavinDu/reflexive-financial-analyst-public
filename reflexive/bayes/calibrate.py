@@ -88,9 +88,11 @@ LABELED_Z = [
         "real_yield",
         "rates-channel pressure",
         2.0,
-        "For gold to fall while tankers burned, the expectations channel "
-        "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
-        "price construction so _channel_pressure_z fires positive.",
+        (
+            "For gold to fall while tankers burned, the expectations channel "
+            "(Factor 4) had to overpower safe-haven flow (Factor 5). Set via "
+            "price construction so _channel_pressure_z fires positive."
+        ),
     ),
 ]
 

@@ -164,7 +164,7 @@ def _public_config(value: Any) -> tuple[Any, list[str]]:
                 ]
             finally:
                 active.remove(id(node))
-        if node is None or isinstance(node, bool) or isinstance(node, int):
+        if node is None or isinstance(node, (bool, int)):
             return node
         if isinstance(node, float):
             if not math.isfinite(node):
