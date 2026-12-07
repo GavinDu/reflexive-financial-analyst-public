@@ -40,9 +40,13 @@ def _request(**changes):
         "action": "PAPER_ORDER_RELEASE",
         "capabilities": ("paper_order_release",),
         "operator_approved": True,
+        "operator_approval_receipt_sha256": "a" * 64,
         "risk_approved": True,
+        "risk_authorization_receipt_sha256": "b" * 64,
         "portfolio_reconciled": True,
+        "portfolio_reconciliation_receipt_sha256": "c" * 64,
         "market_data_fresh": True,
+        "market_data_snapshot_sha256": "d" * 64,
         "kill_switch_history": _kill_switch_history(),
         "live_credentials_present": False,
         "broker_execution_enabled": False,
@@ -99,6 +103,15 @@ def test_permit_tampering_is_detected_and_cannot_enable_broker_execution():
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_paper_order_permit(
             altered,
+            now="2026-12-01T14:30:15Z",
+            kill_switch_history=_kill_switch_history(),
+        )
+    altered_risk = permit.model_copy(
+        update={"risk_authorization_receipt_sha256": "e" * 64}
+    )
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify_paper_order_permit(
+            altered_risk,
             now="2026-12-01T14:30:15Z",
             kill_switch_history=_kill_switch_history(),
         )
@@ -260,3 +273,8 @@ def test_kill_switch_reactivation_invalidates_an_existing_paper_permit():
             now="2026-12-01T14:30:15Z",
             kill_switch_history=current_history,
         )
+
+
+def test_paper_authority_requires_content_addressed_risk_and_state_evidence():
+    with pytest.raises(ValidationError, match="risk authorization receipt"):
+        _request(risk_authorization_receipt_sha256="unknown")
