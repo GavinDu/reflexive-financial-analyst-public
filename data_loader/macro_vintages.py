@@ -16,7 +16,9 @@ def make_synthetic_macro_vintage_records(macro: pd.DataFrame) -> list[dict]:
         raise TypeError("synthetic macro vintage input must be a DataFrame")
     records = []
     terms_hash = sha256(b"RFA synthetic fixture; unrestricted redistribution").hexdigest()
-    for observation_time, row in macro.iterrows():
+    # Macro fixtures are monthly observations, not falsely daily releases.
+    monthly = macro.resample("ME").last().dropna(how="all")
+    for observation_time, row in monthly.iterrows():
         event_time = pd.Timestamp(observation_time)
         if event_time.tzinfo is None:
             event_time = event_time.tz_localize("UTC")
