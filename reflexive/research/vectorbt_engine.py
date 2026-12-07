@@ -1,4 +1,4 @@
-"""RFA VectorBT 1.2.1 research adapter: an independent next-close replay.
+"""RFA VectorBT 1.2.2 research adapter: an independent next-close replay.
 
 VectorBT never grants promotion or order authority. Its order model approximates
 target-percent fills at the next observed close, with a separate cash pool and
@@ -195,7 +195,7 @@ def run_vectorbt_backtest(
     fee_usd = np.zeros(len(close), dtype=float)
     notional_usd = np.zeros(len(close), dtype=float)
     if n_orders:
-        # Pinned vectorbt 1.2.1 exposes native order records as a pandas
+        # Pinned vectorbt 1.2.2 exposes native order records as a pandas
         # DataFrame, not a NumPy structured record array. Keep type/schema
         # checks, never silently fabricate missing price/commission rows.
         if (
