@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _HASH = set("0123456789abcdef")
 
@@ -197,6 +197,16 @@ class ExecutionAuthorityRequest(BaseModel):
     broker_execution_enabled: bool = False
     requested_at: str
     expires_at: str
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def parse_explicit_mode(cls, value):
+        if type(value) is str:
+            try:
+                return ExecutionMode(value)
+            except ValueError as exc:
+                raise ValueError("unsupported execution mode") from exc
+        return value
 
     @model_validator(mode="after")
     def validate_request(self):
