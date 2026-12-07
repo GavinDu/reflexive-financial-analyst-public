@@ -151,11 +151,13 @@ def strategy_quarterly_accelerator(state):
     if "SPY" in w:
         w["SPY"] = state_lbl.map({"expansion": 1.0, "late_expansion": 0.5,
                                   "neutral": 0.25, "recovery": 0.5,
-                                  "inversion": -0.5}).astype(float)
+                                  # Keep the bearish hedge inside a 100% gross
+                                  # budget: 25% short SPY, 37.5% long each TLT/GLD.
+                                  "inversion": -0.25}).astype(float)
     if "TLT" in w:
         w["TLT"] = state_lbl.map({"expansion": 0.0, "late_expansion": 0.25,
                                   "neutral": 0.375, "recovery": 0.25,
-                                  "inversion": 0.75}).astype(float)
+                                  "inversion": 0.375}).astype(float)
     if "GLD" in w:
         w["GLD"] = state_lbl.map({"expansion": 0.0, "late_expansion": 0.25,
                                   "neutral": 0.375, "recovery": 0.25,
