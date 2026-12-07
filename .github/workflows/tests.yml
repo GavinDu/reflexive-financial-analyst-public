@@ -30,7 +30,7 @@ env:
 
 jobs:
   environment:
-    name: Python 3.14.10 and dependency validation
+    name: CPython 3.14.10 and dependency validation
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -514,7 +514,7 @@ jobs:
           assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
           assert run.get("path") == ".github/workflows/tests.yml"
           required_jobs = [
-              "Python 3.14.10 and dependency validation",
+              "CPython 3.14.10 and dependency validation",
               "Full Ruff lint gate",
               "Python compilation",
               "Full original pytest suite (warnings are errors)",
@@ -576,7 +576,7 @@ jobs:
             --expected-run-id "$GITHUB_RUN_ID" \
             --expected-attempt "$GITHUB_RUN_ATTEMPT" \
             --output artifacts/qualification/qualification.json \
-            --required-job "Python 3.14.10 and dependency validation" \
+            --required-job "CPython 3.14.10 and dependency validation" \
             --required-job "Full Ruff lint gate" \
             --required-job "Python compilation" \
             --required-job "Full original pytest suite (warnings are errors)" \
@@ -587,9 +587,9 @@ jobs:
             --required-job "Quant accounting and reconciliation" \
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
-            --required-step "Python 3.14.10 and dependency validation=Verify exact CPython interpreter" \
-            --required-step "Python 3.14.10 and dependency validation=Install core application and test dependencies" \
-            --required-step "Python 3.14.10 and dependency validation=Verify package metadata and entry points" \
+            --required-step "CPython 3.14.10 and dependency validation=Verify exact CPython interpreter" \
+            --required-step "CPython 3.14.10 and dependency validation=Install core application and test dependencies" \
+            --required-step "CPython 3.14.10 and dependency validation=Verify package metadata and entry points" \
             --required-step "Full Ruff lint gate=Verify exact CPython interpreter" \
             --required-step "Full Ruff lint gate=Enforce full repository lint" \
             --required-step "Python compilation=Verify exact CPython interpreter" \
