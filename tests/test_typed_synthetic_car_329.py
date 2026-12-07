@@ -25,7 +25,7 @@ def setup(n=12):
 def typed(events=None, *, idx=None, decision=None, current=None, **options):
     default_idx, _, _, _, default_events, _now = setup()
     idx = default_idx if idx is None else idx
-    return synthetic_event(now if current is None else current,
+    return synthetic_event(_now if current is None else current,
                            default_events if events is None else events,
                            ["SPY", "QQQ"], horizon="5d",
                            response_family="typed_car_h5", source_sessions=idx,
@@ -54,7 +54,7 @@ def test_explicit_typed_car_mode_preserves_unit_clocks_and_blocks_broker():
 def test_default_legacy_api_unchanged_and_no_typed_result():
     idx, residuals, factors, raw, _, _now = setup()
     legacy = make_events(raw, residuals, factors)
-    result = synthetic_event(now, legacy, ["SPY", "QQQ"], horizon="5d")
+    result = synthetic_event(_now, legacy, ["SPY", "QQQ"], horizon="5d")
     assert isinstance(result, dict)
     assert set(["weights", "response", "contributors", "ess", "sigma", "horizon"]).issubset(result)
     assert result["response"]["SPY"] <= 0
@@ -130,6 +130,15 @@ def test_zero_confidence_far_outlier_never_changes_typed_weights():
     assert evs[2].event_id not in after.weights.index
 
 
+
+def test_zero_confidence_incomplete_car_does_not_poison_positive_analog():
+    idx, _, _, _, evs, _now = setup()
+    evs[2].confidence = 0.0
+    evs[2].typed_car_5d = None
+    result = typed(evs, idx=idx)
+    assert set(result.weights.index) == {evs[0].event_id, evs[1].event_id}
+    assert evs[2].event_id not in result.contributors["event_id"].tolist()
+
 def test_missing_or_unidentifiable_factor_state_denied():
     idx, _, _, _, evs, _now = setup()
     for ev in evs:
@@ -154,7 +163,7 @@ def test_topk_one_is_not_a_predictive_typed_analog():
 def test_mode_family_horizon_and_unpaired_clock_invalid():
     idx, _, _, _, evs, _now = setup()
     with pytest.raises(ValueError, match="family"):
-        synthetic_event(now, evs, ["SPY", "QQQ"], response_family=True)
+        synthetic_event(_now, evs, ["SPY", "QQQ"], response_family=True)
     with pytest.raises(ValueError, match="five event-inclusive"):
         synthetic_event(now, evs, ["SPY", "QQQ"], horizon="1d",
                         response_family="typed_car_h5", source_sessions=idx,
