@@ -91,7 +91,8 @@ def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
     """Download OHLCV via yfinance. Returns dict with 'close','volume','ohlc'."""
     if isinstance(tickers, str):
         tickers = [tickers]
-    data = _yf_download(list(tickers), period, interval, timeout)
+    tickers = list(tickers)
+    data = _yf_download(tickers, period, interval, timeout)
     if isinstance(data.columns, pd.MultiIndex):
         close = data["Close"].copy()
         volume = (
@@ -151,6 +152,7 @@ def fetch_prices_sequential(tickers, period="2y", interval="1d", timeout=60):
     """
     if isinstance(tickers, str):
         tickers = [tickers]
+    tickers = list(tickers)
     closes, volumes = {}, {}
     failed = []
     for t in tickers:
@@ -262,7 +264,7 @@ def fetch_fred(series_ids=None, api_key=None):
     """
     from reflexive.core.config import FRED_SERIES
 
-    series_ids = series_ids or list(FRED_SERIES)
+    series_ids = list(series_ids or list(FRED_SERIES))
     out = {}
     use_vault = api_key is None and not os.environ.get("FRED_API_KEY")
     if use_vault:
@@ -278,7 +280,18 @@ def fetch_fred(series_ids=None, api_key=None):
                 "[fred] no credential (vault or FRED_API_KEY) -> macro "
                 "factors will run in price-only degraded mode."
             )
-            return pd.DataFrame()
+            empty = pd.DataFrame()
+            empty.attrs["source_receipt"] = _local_provider_receipt(
+                "FRED",
+                "unavailable",
+                ",".join(sorted(series_ids)),
+                {"observations": []},
+                "observation_period_date_and_publication_time_unknown",
+            )
+            empty.attrs["source_vintage_records"] = None
+            empty.attrs["vendor_vintages_attested"] = False
+            empty.attrs["point_in_time_attested"] = False
+            return empty
         from fredapi import Fred
 
         fred = Fred(api_key=key)
@@ -330,11 +343,9 @@ def align_to_trading_calendar(frame, anchor="SPY"):
     return frame.loc[days]
 
 
-# Conservative release lags (calendar days from observation date to first
-# public availability), from BLS / BEA / Federal Reserve release schedules.
-# Point-in-time discipline: a macro print must not enter any feature before
-# the day it was actually published. This table is the 80% fix; full
-# ALFRED vintage retrieval (revision history) remains future work.
+# Approximate release lags retained only for explicitly non-attested analysis.
+# They are not a substitute for source-published/first-available timestamps,
+# revision history or ALFRED-style vintage receipts.
 RELEASE_LAG_DAYS = {
     "DGS10": 1,
     "DGS2": 1,
