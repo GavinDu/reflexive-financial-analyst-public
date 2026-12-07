@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - main
-      - "ci/**"
-      - "e2e/**"
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -17,7 +15,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: rfa-e2e-${{ github.workflow }}-${{ github.ref }}
+  group: rfa-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -378,7 +376,7 @@ jobs:
           assert sys.implementation.name == "cpython"
           assert sys.version_info[:3] == (3, 13, 18), sys.version
           tested = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          expected = os.environ["GITHUB_SHA"]
+          expected = os.environ["RFA_TESTED_SHA"]
           assert tested == expected, f"checkout SHA {tested} != event SHA {expected}"
           print(f"qualified checkout: {tested}")
           PY
@@ -387,23 +385,29 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
       - name: Capture workflow and job receipts
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p artifacts/qualification
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > artifacts/qualification/workflow-run.json
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" > artifacts/qualification/workflow-run.json
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/tests.yml" > artifacts/qualification/workflow-definition.json
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
           from rfa.e2e.qualification import receipt_from_github
           run = json.loads(Path("artifacts/qualification/workflow-run.json").read_text())
           pages = json.loads(Path("artifacts/qualification/workflow-job-pages.json").read_text())
+          definition = json.loads(Path("artifacts/qualification/workflow-definition.json").read_text())
           tested_sha = os.environ["RFA_TESTED_SHA"]
           checkout_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           assert run["id"] == int(os.environ["GITHUB_RUN_ID"])
           assert run["run_attempt"] == int(os.environ["GITHUB_RUN_ATTEMPT"])
           assert run["event"] == os.environ["GITHUB_EVENT_NAME"]
+          assert run["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"]
+          assert run["head_branch"] == os.environ["RFA_TESTED_BRANCH"]
+          assert run["workflow_id"] == definition["id"]
           assert run["head_sha"] == tested_sha, "workflow API head SHA differs from tested source"
           assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
           assert run.get("path") == ".github/workflows/tests.yml"
@@ -425,10 +429,12 @@ jobs:
           )
           receipt["checkout_sha"] = checkout_sha
           receipt["required_jobs"] = required_jobs
-          receipt["optional_jobs"] = [
-              job["name"] for job in receipt["jobs"]
-              if job.get("name") not in required_jobs
-          ]
+          optional_jobs = ["Exact-HEAD qualification and evidence archive"]
+          actual_names = [job["name"] for job in receipt["jobs"]]
+          expected_names = set(required_jobs) | set(optional_jobs)
+          assert len(actual_names) == len(set(actual_names)), "duplicate workflow job names"
+          assert set(actual_names) == expected_names, "workflow job inventory differs from the explicit required/optional contract"
+          receipt["optional_jobs"] = optional_jobs
           for job in receipt["jobs"]:
               job["required"] = job.get("name") in required_jobs
           assert receipt["pagination"]["complete"], "GitHub job pagination is incomplete"
@@ -458,6 +464,7 @@ jobs:
           )
           PY
       - name: Validate exact-HEAD workflow and job receipts
+        if: always()
         run: |
           python -m rfa.e2e.qualification \
             --receipt artifacts/qualification/workflow-receipt.json \
@@ -502,6 +509,7 @@ jobs:
             --required-step "Package build and clean installation=Build wheel and source distribution" \
             --required-step "Package build and clean installation=Install wheel into isolated target and inspect entry points"
       - name: Execute final offline E2E and verify its archive
+        if: always()
         env:
           RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
           RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
