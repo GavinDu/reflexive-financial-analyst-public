@@ -737,9 +737,9 @@ def _equity_from_fills(
         raise ValueError(
             "Nautilus order report contains invalid or unknown fill evidence"
         )
-    # Stable order is used only for identical timestamps. Such ties are NOT
-    # original exchange sequencing; do not certify intra-timestamp parity.
-    f = f.sort_values("ts", kind="stable")
+    # Preserve the native report's row sequence for equal event timestamps.
+    # This is simulator-report ordering, not external exchange sequencing.
+    f = f.sort_values(["ts", "native_report_sequence"], kind="stable")
     f["notional"] = f["qty"] * f["px"]
     f["fee"] = f["native_fee"]
     f["cash_flow"] = -f["signed_qty"] * f["px"] - f["fee"]
