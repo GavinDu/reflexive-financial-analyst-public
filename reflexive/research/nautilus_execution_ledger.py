@@ -26,6 +26,16 @@ def _decimal(value: object, field: str, *, allow_zero: bool = False) -> Decimal:
     return number
 
 
+
+def _money(value: object, field: str) -> Decimal:
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.endswith(" USD"):
+            raise ValueError(f"native {field} must be denominated in USD")
+        value = text[:-4]
+    return _decimal(value, field, allow_zero=True)
+
+
 def _epoch_ns(value: object) -> int:
     if isinstance(value, (bool, np.bool_)):
         raise TypeError("Nautilus native fill timestamp must be exact UTC nanoseconds")
@@ -162,7 +172,7 @@ def normalize_native_execution_receipts(
         for execution in group.to_dict(orient="records"):
             qty = _decimal(execution["last_qty"], "execution quantity")
             px = _decimal(execution["last_px"], "execution price")
-            fee = _decimal(execution["commission"], "execution commission", allow_zero=True)
+            fee = _money(execution["commission"], "execution commission")
             if qty != qty.to_integral_value():
                 raise ValueError("native equity execution quantity is not whole shares")
             if (str(execution["currency"]) != "USD"
@@ -196,7 +206,7 @@ def normalize_native_execution_receipts(
         if not isinstance(commissions, (list, tuple)) or len(commissions) != len(per_fill_fees):
             raise ValueError(f"native per-fill commissions missing for order {order_id}")
         reported_fees = [
-            _decimal(value, "order commission", allow_zero=True)
+            _money(value, "order commission")
             for value in commissions
         ]
         if reported_fees != per_fill_fees or sum(reported_fees, Decimal("0")) != fee_total:
