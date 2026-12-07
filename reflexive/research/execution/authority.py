@@ -108,6 +108,8 @@ def make_kill_switch_transition(
         generation = 1
         previous_hash = None
     else:
+        if not isinstance(previous, KillSwitchReceipt):
+            raise TypeError("previous kill-switch receipt must be typed")
         previous_payload = previous.model_dump(mode="json", exclude={"receipt_sha256"})
         if _digest(previous_payload) != previous.receipt_sha256:
             raise ValueError("previous kill-switch receipt checksum mismatch")
