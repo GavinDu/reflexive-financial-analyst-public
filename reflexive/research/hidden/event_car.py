@@ -57,7 +57,7 @@ class ArithmeticResidualCAR:
         for cell in abnormal_return_sum.to_numpy(dtype=object, na_value=np.nan):
             if (isinstance(cell, (bool, np.bool_))
                     or not isinstance(cell, (int, float, np.integer, np.floating))):
-                raise ValueError("event CAR requires numeric measured residuals")
+                raise TypeError("event CAR requires numeric measured residuals")
             try:
                 value = float(cell)
             except (ValueError, TypeError, OverflowError) as exc:
@@ -138,7 +138,7 @@ def cumulative_arithmetic_event_residual(
     for cell in window.to_numpy(dtype=object, na_value=np.nan).flat:
         if (isinstance(cell, (bool, np.bool_))
                 or not isinstance(cell, (int, float, np.integer, np.floating))):
-            raise ValueError("event CAR requires measured numeric daily residuals")
+            raise TypeError("event CAR requires measured numeric daily residuals")
     try:
         segment = window.to_numpy(dtype=float, na_value=np.nan)
     except (TypeError, ValueError, OverflowError) as exc:
