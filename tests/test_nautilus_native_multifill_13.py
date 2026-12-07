@@ -15,7 +15,7 @@ from reflexive.research.nautilus_settlement import build_observed_session_settle
 @pytest.mark.parametrize(
     ("order_qty", "cancel_after_second_fill", "expected_status"),
     [
-        (10, False, "FILLED"),
+        (2, False, "FILLED"),
         (100, False, "PARTIALLY_FILLED"),
         (100, True, "CANCELED"),
     ],
@@ -36,7 +36,6 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         StrategyConfig,
     )
     from nautilus_trader.execution import (
-        LimitOrderPartialFillModel,
         MakerTakerFeeModel,
     )
     from nautilus_trader.model import (
@@ -56,9 +55,13 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
 
     sessions = pd.bdate_range("2026-12-01", periods=4, tz="UTC")
     close = pd.Series([100.0] * 4, index=sessions, name="SPY")
-    volume = pd.Series([1_000_000] * 4, index=sessions)
+    volume = pd.Series([4] * 4, index=sessions)
+    flat = pd.DataFrame({"SPY": [100.0] * 4}, index=sessions)
+    high = pd.DataFrame({"SPY": [101.0] * 4}, index=sessions)
+    low = pd.DataFrame({"SPY": [99.0] * 4}, index=sessions)
+    ohlc = {"Open": flat, "High": high, "Low": low, "Close": flat}
     instrument = make_equity("SPY")
-    bars = bars_from_frame("SPY", close, volume=volume)
+    bars = bars_from_frame("SPY", close, ohlc=ohlc, volume=volume)
     bar_type = bars[0].bar_type
     venue = Venue("SIM")
     usd = Currency.from_str("USD")
@@ -115,7 +118,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         base_currency=usd,
         book_type=BookType.L1_MBP,
         bar_execution=True,
-        fill_model=LimitOrderPartialFillModel(),
+        liquidity_consumption=True,
         fee_model=MakerTakerFeeModel(
             maker_rate=Decimal(0),
             taker_rate=Decimal(0),
@@ -156,6 +159,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
     assert len(normalized) == len(executions)
     assert normalized["qty"].sum() == pytest.approx(float(order["filled_qty"]))
     assert normalized["native_report_sequence"].is_monotonic_increasing
+    assert normalized["ts_ns"].nunique() >= 2
     assert native_position == pytest.approx(float(order["filled_qty"]))
 
     settlement, receipts = build_observed_session_settlement(
