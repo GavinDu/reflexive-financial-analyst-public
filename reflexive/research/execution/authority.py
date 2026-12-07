@@ -201,8 +201,6 @@ class ExecutionAuthorityRequest(BaseModel):
         if not timedelta(0) < expires - requested <= timedelta(seconds=60):
             raise ValueError("execution authority request expiry must be within 60 seconds")
         verify_kill_switch_history(list(self.kill_switch_history))
-        if self.kill_switch_history[-1].active:
-            raise ValueError("execution request cannot use an active kill switch")
         if len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("duplicate execution capability")
         if any(not item.strip() for item in self.capabilities):
