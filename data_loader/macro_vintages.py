@@ -226,6 +226,9 @@ def align_macro_vintages_to_daily(
                     "observation_id": use.vintage.observation_id,
                     "revision_id": use.vintage.revision_id,
                     "license_id": use.vintage.license_id,
+                    "license_terms_sha256": use.vintage.license_terms_sha256,
+                    "redistribution_allowed": use.vintage.redistribution_allowed,
+                    "attribution_required": use.vintage.attribution_required,
                     "content_sha256": use.vintage.content_sha256,
                     "availability_basis": use.availability_basis,
                     "source_receipt_sha256": use.vintage.source_receipt_sha256,
@@ -243,3 +246,19 @@ def align_macro_vintages_to_daily(
     )
     aligned.attrs["macro_fill_policy"] = "latest_available_observation_no_backfill"
     return aligned
+
+
+def require_macro_redistributable(aligned: pd.DataFrame) -> None:
+    """Fail closed before exporting aligned macro observations or derived panels."""
+    if not isinstance(aligned, pd.DataFrame):
+        raise TypeError("macro redistribution check requires an aligned DataFrame")
+    receipts = aligned.attrs.get("source_use_receipts")
+    if not isinstance(receipts, list) or not receipts:
+        raise PermissionError("macro source license receipts are unavailable")
+    for receipt in receipts:
+        if (
+            receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
+            or not receipt.get("license_terms_sha256")
+            or receipt.get("redistribution_allowed") is not True
+        ):
+            raise PermissionError("macro source license does not authorize redistribution")
