@@ -164,6 +164,8 @@ def make_source_vintage(
         "availability_evidence_sha256",
         optional=True,
     )
+    if redistribution_allowed and terms_hash is None:
+        raise ValueError("redistribution requires a pinned license terms digest")
 
     if ingested < event:
         raise ValueError("local ingestion precedes observation event time")
