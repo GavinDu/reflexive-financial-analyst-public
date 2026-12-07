@@ -97,7 +97,8 @@ CI_TEST_REQUIRED_EVIDENCE = {
 def _verify_runtime() -> None:
     if (
         sys.implementation.name != "cpython"
-        or sys.version_info[:2] != (3, 13) or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
     ):
         raise RuntimeError(
             "RFA E2E requires CPython 3.13 excluding 3.13.11; "
