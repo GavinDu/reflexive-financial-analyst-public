@@ -12,8 +12,13 @@ def test_state_builder_uses_synthetic_vintages_and_drops_unvintaged_macro():
         panels["volume"],
         panels["ohlc"],
         panels["macro"],
+        require_point_in_time=True,
     )
     assert not state.macro.empty
+    assert state.data_provenance["price_point_in_time_status"] == (
+        "synthetic_local_first_observed"
+    )
+    assert state.data_provenance["price_source_use_receipts"]
     assert state.data_provenance["macro_availability_policy"] == (
         "synthetic_local_first_observed"
     )
@@ -34,3 +39,19 @@ def test_state_builder_uses_synthetic_vintages_and_drops_unvintaged_macro():
     assert raw_state.data_provenance["macro_availability_policy"] == (
         "omitted_missing_source_vintage_receipts"
     )
+
+
+def test_point_in_time_state_rejects_price_panel_without_vintage_receipts():
+    import pytest
+
+    panels = make_synthetic_bars(years=1)
+    unvintaged_close = panels["close"].copy()
+    unvintaged_close.attrs.clear()
+    with pytest.raises(ValueError, match="per-observation price vintages"):
+        build_state_from_frames(
+            unvintaged_close,
+            panels["volume"],
+            panels["ohlc"],
+            panels["macro"],
+            require_point_in_time=True,
+        )
