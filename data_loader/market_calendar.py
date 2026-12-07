@@ -83,6 +83,87 @@ class ObservedClose:
     first_available_at: str
     price: float
     source_id: str
+    source_version: str = "unknown"
+    source_published_at: str | None = None
+    ingested_at: str | None = None
+    revision_id: str = "unversioned"
+    license_id: str = "unknown"
+    license_terms_sha256: str | None = None
+    redistribution_allowed: bool = False
+    attribution_required: bool = True
+    content_sha256: str | None = None
+    vendor_first_available_attested: bool = False
+    availability_evidence_sha256: str | None = None
+
+    def __post_init__(self):
+        if any(
+            not isinstance(value, str) or not value.strip()
+            for value in (self.instrument, self.session_date, self.source_id)
+        ):
+            raise ValueError("observed close requires instrument, session and source identity")
+        event_time = _instant(self.observed_at)
+        first_available = _instant(self.first_available_at)
+        if first_available < event_time:
+            raise ValueError("source price claims availability before its bar event")
+        if self.source_published_at is not None:
+            published = _instant(self.source_published_at)
+            if published < event_time:
+                raise ValueError("source publication precedes observed bar event")
+        else:
+            published = None
+        if self.ingested_at is not None:
+            ingested = _instant(self.ingested_at)
+            if ingested < first_available:
+                raise ValueError("local ingestion precedes source first availability")
+        if self.vendor_first_available_attested:
+            if (
+                published is None
+                or self.ingested_at is None
+                or self.source_version.lower() in {"", "unknown"}
+                or self.revision_id.lower() in {"", "unversioned"}
+                or self.availability_evidence_sha256 is None
+                or self.content_sha256 is None
+            ):
+                raise ValueError("attested observed close requires complete source-vintage evidence")
+        elif self.availability_evidence_sha256 is not None:
+            raise ValueError("unattested observed close cannot carry availability evidence")
+        for name, digest in (
+            ("license_terms_sha256", self.license_terms_sha256),
+            ("content_sha256", self.content_sha256),
+            ("availability_evidence_sha256", self.availability_evidence_sha256),
+        ):
+            if digest is not None and (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)
+            ):
+                raise ValueError(f"{name} must be a lowercase SHA-256 digest")
+        if self.redistribution_allowed and self.license_terms_sha256 is None:
+            raise ValueError("observed close redistribution requires pinned license terms")
+
+    def to_source_vintage(self):
+        """Convert this bar to the shared immutable source-vintage contract."""
+        from data_loader.source_vintage import make_source_vintage
+
+        if self.ingested_at is None or self.content_sha256 is None:
+            raise ValueError("observed close lacks local ingestion/content receipt")
+        return make_source_vintage(
+            source_id=self.source_id,
+            source_version=self.source_version,
+            observation_id=f"{self.instrument}|{self.session_date}",
+            event_time=self.observed_at,
+            source_published_at=self.source_published_at,
+            first_available_at=self.first_available_at,
+            ingested_at=self.ingested_at,
+            revision_id=self.revision_id,
+            license_id=self.license_id,
+            license_terms_sha256=self.license_terms_sha256,
+            redistribution_allowed=self.redistribution_allowed,
+            attribution_required=self.attribution_required,
+            content_sha256=self.content_sha256,
+            vendor_first_available_attested=self.vendor_first_available_attested,
+            availability_evidence_sha256=self.availability_evidence_sha256,
+        )
 
 
 class VenueCalendar:
@@ -296,6 +377,7 @@ class VenueCalendar:
         observed: list[ObservedClose],
         *,
         asof: str | datetime,
+        require_vendor_attestation: bool = True,
     ) -> ObservedClose:
         """Require a genuine recorded bar for the *first* eligible session.
 
@@ -341,4 +423,8 @@ class VenueCalendar:
             raise ValueError("source price claims availability before its bar event")
         if first_available > query_at:
             raise ValueError("source quote not yet available as of historical replay")
+        if require_vendor_attestation:
+            if not item.vendor_first_available_attested:
+                raise ValueError("observed close lacks vendor first-availability attestation")
+            item.to_source_vintage()
         return item
