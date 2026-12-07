@@ -26,7 +26,7 @@ def _yf_download(tickers, period, interval, timeout=90):
                 progress=False,
                 threads=True,
             )
-        except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError) as e: - report, don't crash
+        except (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError) as e:  # report, don't crash
             err["exc"] = e
 
     t = threading.Thread(target=run, daemon=True)
