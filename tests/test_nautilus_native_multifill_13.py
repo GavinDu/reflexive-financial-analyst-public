@@ -12,7 +12,17 @@ from reflexive.research.nautilus_report_coverage import require_execution_covera
 from reflexive.research.nautilus_settlement import build_observed_session_settlement
 
 
-def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipts():
+@pytest.mark.parametrize(
+    ("order_qty", "cancel_after_first_fill", "expected_status", "expected_filled"),
+    [
+        (8, False, "FILLED", 8),
+        (15, False, "PARTIALLY_FILLED", 8),
+        (15, True, "CANCELED", 4),
+    ],
+)
+def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipts(
+    order_qty, cancel_after_first_fill, expected_status, expected_filled
+):
     pytest.importorskip(
         "nautilus_trader", reason="native engine is installed in its dedicated CI job"
     )
@@ -60,22 +70,32 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         def __init__(self):
             super().__init__(_Config())
             self.submitted = False
+            self.order = None
+            self.cancel_requested = False
 
         def on_start(self):
             self.subscribe_bars(bar_type)
 
         def on_bar(self, bar):
-            if self.submitted:
+            if not self.submitted:
+                self.submitted = True
+                self.order = self.order_factory.limit(
+                    instrument_id=instrument.id,
+                    order_side=OrderSide.BUY,
+                    quantity=Quantity.from_int(order_qty),
+                    price=Price.from_str("100.00"),
+                    time_in_force=TimeInForce.GTC,
+                )
+                self.submit_order(self.order)
                 return
-            self.submitted = True
-            order = self.order_factory.limit(
-                instrument_id=instrument.id,
-                order_side=OrderSide.BUY,
-                quantity=Quantity.from_int(15),
-                price=Price.from_str("100.00"),
-                time_in_force=TimeInForce.GTC,
-            )
-            self.submit_order(order)
+            if (
+                cancel_after_first_fill
+                and self.order is not None
+                and not self.cancel_requested
+                and self.order.filled_qty.as_double() > 0
+            ):
+                self.cancel_order(self.order)
+                self.cancel_requested = True
 
     engine = BacktestEngine(
         config=BacktestEngineConfig(
@@ -113,9 +133,10 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
 
     assert len(orders) == 1
     order = orders.iloc[0]
-    assert order["status"] == "PARTIALLY_FILLED"
-    assert float(order["quantity"]) == 15
-    assert 0 < float(order["filled_qty"]) < float(order["quantity"])
+    assert order["status"] == expected_status
+    assert float(order["quantity"]) == order_qty
+    assert float(order["filled_qty"]) == expected_filled
+    assert float(order["quantity"]) - float(order["filled_qty"]) == order_qty - expected_filled
     assert len(executions) >= 2
     assert executions.index.nunique() == 1
     assert executions["trade_id"].is_unique
@@ -128,6 +149,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
     assert normalized["client_order_id"].nunique() == 1
     assert len(normalized) == len(executions)
     assert normalized["qty"].sum() == pytest.approx(float(order["filled_qty"]))
+    assert normalized["native_report_sequence"].is_monotonic_increasing
     assert native_position == pytest.approx(float(order["filled_qty"]))
 
     settlement, receipts = build_observed_session_settlement(
@@ -137,8 +159,8 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         settlement_lag_sessions=1,
         prohibit_unsettled_sale_proceeds=True,
     )
-    assert settlement.iloc[-1]["unsettled_cash_net_usd"] < 0
-    assert settlement.iloc[-1]["available_cash_usd"] < settlement.iloc[-1]["settled_cash_usd"]
+    assert settlement["unsettled_cash_net_usd"].lt(0).any()
+    assert settlement.iloc[-1]["available_cash_usd"] <= settlement.iloc[-1]["settled_cash_usd"]
     assert settlement.iloc[-1]["total_cash_usd"] == pytest.approx(native_cash)
     assert receipts["trade_id"].is_unique
     assert receipts["settlement_status"].isin(["SETTLED", "PENDING"]).all()
