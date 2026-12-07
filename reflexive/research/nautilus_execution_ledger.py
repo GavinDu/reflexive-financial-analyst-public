@@ -28,11 +28,11 @@ def _decimal(value: object, field: str, *, allow_zero: bool = False) -> Decimal:
 
 
 def _money(value: object, field: str) -> Decimal:
-    if isinstance(value, str):
-        text = value.strip()
-        if not text.endswith(" USD"):
-            raise ValueError(f"native {field} must be denominated in USD")
+    text = str(value).strip()
+    if text.endswith(" USD"):
         value = text[:-4]
+    elif isinstance(value, str):
+        raise ValueError(f"native {field} must be denominated in USD")
     return _decimal(value, field, allow_zero=True)
 
 
