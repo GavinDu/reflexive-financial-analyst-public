@@ -87,7 +87,7 @@ def test_credential_free_actual_four_route_cli_and_api_transcripts_match():
     assert first == again
     assert set(first["tested_routes"]) == set(PURE_ROUTES)
     assert first["tested_route_count"] == 4
-    assert first["unreviewed_or_untested_route_count"] == 17
+    assert first["unreviewed_or_untested_route_count"] == 18
     assert first["credential_free_worker_environment"] is True
     assert first["observed_side_effects_in_tested_paths"] == 0
     assert first["other_dynamic_or_native_effects_attested"] is False

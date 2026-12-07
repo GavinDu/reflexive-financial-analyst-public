@@ -51,7 +51,6 @@ def run_mvp(
         tickers = assets or [t for t in LATENT_UNIVERSE if not t.startswith("^")]
         close = fetch_prices_sequential(tickers, period=period)["close"]
     assets = [c for c in (assets or list(close.columns)) if c in close.columns]
-    rets = close[assets].pct_change()
 
     # 1. latent structure
     factors, loadings, explained = extract_latent_factors(rets.fillna(0.0), n_factors)
@@ -62,14 +61,13 @@ def run_mvp(
     raw = detect_price_shocks(close[assets])
     if news_events is None:
         try:
-            db = NewsDB(default_db_path())
             # Descriptive present-time model, not historical fold replay.
-            raw += events_from_newsdb(
-                db, close[assets], available_asof=datetime.now(UTC)
-            )
-            db.close()
-        except Exception:
-            pass
+            with NewsDB(default_db_path()) as db:
+                raw += events_from_newsdb(
+                    db, close[assets], available_asof=datetime.now(UTC)
+                )
+        except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
+            logging.warning("optional present-time news enrichment failed: %s", exc)
     else:
         raw += [
             {
