@@ -13,7 +13,7 @@ from typing import Any
 
 E2E_BRANCH = re.compile(
     r"(e2e|offline|synthetic|fixture|archive|qualification|artifact|"
-    r"entrypoint|cli|workflow)",
+    r"entrypoint|cli|workflow|nautilus|vectorbt)",
     re.IGNORECASE,
 )
 E2E_PATH = re.compile(
@@ -106,12 +106,10 @@ def inventory_branches(
             ancestry = "unrelated"
             ahead = None
             behind = None
-            tree_paths = _git(
-                repo, "ls-tree", "-r", "--name-only", ref_name
-            ).stdout.splitlines()
-            relevant_paths = sorted(
-                path for path in tree_paths if E2E_PATH.search(path)
-            )
+            # Without a merge base, tree paths cannot be attributed to this
+            # branch rather than to its shared historical snapshot. Preserve
+            # relevance as unknown unless the branch name itself is specific.
+            relevant_paths = []
         else:
             merge_base = merge_base_result.stdout.strip()
             counts = _git(
@@ -136,7 +134,7 @@ def inventory_branches(
                 path for path in changed_paths if E2E_PATH.search(path)
             )
 
-        name_relevant = bool(E2E_BRANCH.search(branch))
+        name_relevant = branch == "main" or bool(E2E_BRANCH.search(branch))
         rows.append(
             {
                 "branch": branch,
@@ -150,11 +148,16 @@ def inventory_branches(
                 "open_pull_requests": sorted(
                     pr_index.get(branch, []), key=lambda pr: pr["number"]
                 ),
-                "e2e_relevant": name_relevant or bool(relevant_paths),
+                "e2e_relevant": (
+                    True if name_relevant or relevant_paths
+                    else None if ancestry == "unrelated"
+                    else False
+                ),
                 "relevance_basis": (
-                    "branch-name" if name_relevant and not relevant_paths
+                    "branch-name-and-changed-paths" if name_relevant and relevant_paths
+                    else "branch-name" if name_relevant
                     else "changed-paths" if relevant_paths
-                    else "branch-name-and-changed-paths" if name_relevant
+                    else "unknown-no-common-ancestor" if ancestry == "unrelated"
                     else "none"
                 ),
                 "relevant_paths": relevant_paths,
@@ -172,7 +175,8 @@ def inventory_branches(
             "branch_count": len(rows),
             "unique_head_count": len(unique_heads),
             "duplicate_head_references": len(rows) - len(unique_heads),
-            "e2e_relevant_branch_count": sum(row["e2e_relevant"] for row in rows),
+            "e2e_relevant_branch_count": sum(row["e2e_relevant"] is True for row in rows),
+            "e2e_relevance_unknown_count": sum(row["e2e_relevant"] is None for row in rows),
             "branches_with_open_prs": sum(bool(row["open_pull_requests"]) for row in rows),
             "ancestry_counts": ancestry_counts,
         },
@@ -218,6 +222,7 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
         f"- Unique branch heads: **{summary['unique_head_count']}**",
         f"- Duplicate head references: **{summary['duplicate_head_references']}**",
         f"- E2E-relevant branches: **{summary['e2e_relevant_branch_count']}**",
+        f"- E2E relevance unknown (unrelated ancestry): **{summary['e2e_relevance_unknown_count']}**",
         f"- Branches with open PRs: **{summary['branches_with_open_prs']}**",
         "",
         "## Ancestry classification",
@@ -249,7 +254,7 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
             f"{row['ancestry']} | {row['ahead_of_main'] if row['ahead_of_main'] is not None else '—'} | "
             f"{row['behind_main'] if row['behind_main'] is not None else '—'} | "
             f"{row['last_commit_date']} — {subject} | {prs} | "
-            f"{'yes' if row['e2e_relevant'] else 'no'} |"
+            f"{'yes' if row['e2e_relevant'] is True else 'unknown' if row['e2e_relevant'] is None else 'no'} |"
         )
     (output_dir / "branch-inventory.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
