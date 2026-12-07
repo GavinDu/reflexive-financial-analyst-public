@@ -114,3 +114,27 @@ def test_news_query_exposes_source_use_receipts_with_local_or_vendor_basis(tmp_p
     assert by_key[local.dedup_key].availability_basis == "local_first_observed"
     assert by_key[attested.dedup_key].availability_basis == "vendor_attested"
     db.close()
+
+
+def test_news_local_first_observed_uses_database_ingestion_not_fetched_at(tmp_path):
+    ingestion_time = datetime(2026, 1, 2, 9, tzinfo=UTC)
+    db = NewsDB(tmp_path / "news-local-ingestion.sqlite3", clock=lambda: ingestion_time)
+    event = _event(
+        fetched_at=datetime(2026, 1, 2, 8, tzinfo=UTC),
+        dedup_key="researchwire|local-ingestion-boundary",
+    )
+    db.upsert(event)
+
+    before_ingestion = db.query_source_use_receipts(
+        available_asof=datetime(2026, 1, 2, 8, 30, tzinfo=UTC)
+    )
+    at_ingestion = db.query_source_use_receipts(
+        available_asof=datetime(2026, 1, 2, 9, 30, tzinfo=UTC)
+    )
+
+    assert before_ingestion == []
+    assert len(at_ingestion) == 1
+    assert at_ingestion[0].availability_basis == "local_first_observed"
+    assert at_ingestion[0].vintage.first_available_at is None
+    assert at_ingestion[0].vintage.ingested_at == ingestion_time
+    db.close()
