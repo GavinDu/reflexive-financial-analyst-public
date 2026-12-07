@@ -344,7 +344,9 @@ def test_macro_alignment_is_point_in_time():
         vintage("2025-12-31", 300.0, "2026-01-12T12:00:00Z", "vintage-1"),
         vintage("2026-01-31", 310.0, "2026-02-12T12:00:00Z", "vintage-2"),
     ]
-    out = align_macro_to_daily(macro, idx, vintage_records=vintages)
+    out = align_macro_to_daily(
+        macro, idx, vintage_records=vintages, decision_asof_index=idx
+    )
     assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0
     assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0
     assert out.attrs["point_in_time_attested"] is True
@@ -354,7 +356,7 @@ def test_macro_alignment_is_point_in_time():
         {**record, "redistribution_allowed": False} for record in vintages
     ]
     restricted = align_macro_to_daily(
-        macro, idx, vintage_records=restricted_records
+        macro, idx, vintage_records=restricted_records, decision_asof_index=idx
     )
     with pytest.raises(PermissionError, match="does not authorize redistribution"):
         require_macro_redistributable(restricted)
