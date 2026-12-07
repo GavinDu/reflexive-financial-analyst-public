@@ -27,7 +27,6 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         StrategyConfig,
     )
     from nautilus_trader.execution import (
-        LimitOrderPartialFillModel,
         MakerTakerFeeModel,
     )
     from nautilus_trader.model import (
@@ -47,7 +46,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
 
     sessions = pd.bdate_range("2026-12-01", periods=3, tz="UTC")
     close = pd.Series([100.0, 100.0, 100.0], index=sessions, name="SPY")
-    volume = pd.Series([1_000_000, 1_000_000, 1_000_000], index=sessions)
+    volume = pd.Series([4, 4, 4], index=sessions)
     instrument = make_equity("SPY")
     bars = bars_from_frame("SPY", close, volume=volume)
     bar_type = bars[0].bar_type
@@ -93,7 +92,7 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         base_currency=usd,
         book_type=BookType.L1_MBP,
         bar_execution=True,
-        fill_model=LimitOrderPartialFillModel(),
+        liquidity_consumption=True,
         fee_model=MakerTakerFeeModel(
             maker_rate=Decimal("0"),
             taker_rate=Decimal("0"),
