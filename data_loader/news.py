@@ -721,14 +721,16 @@ class NewsDB:
         return NewsEvent(**d)
 
     def query_source_use_receipts(
-        self, *, available_asof: datetime
+        self, *, available_asof: datetime, **filters
     ):
         """Return content-addressed source-use receipts for a news PIT snapshot."""
         from data_loader.source_vintage import select_asof_vintage
 
         cutoff = _aware(available_asof)
         receipts = []
-        for event, recorded_at in self.query_with_receipts(available_asof=cutoff):
+        for event, recorded_at in self.query_with_receipts(
+            available_asof=cutoff, **filters
+        ):
             vintage = event.to_source_vintage(recorded_at)
             receipts.append(
                 select_asof_vintage(
@@ -751,12 +753,16 @@ class NewsDB:
     ) -> list[NewsEvent]:
         """Return news only when rights and attribution requirements are met."""
         cutoff = self._observed_at() if available_asof is None else _aware(available_asof)
-        events = self.query(available_asof=cutoff, **filters)
-        for event in events:
-            require_news_redistributable(
-                event, attribution_provided=attribution_provided
+        from data_loader.source_vintage import require_redistributable
+
+        receipts = self.query_source_use_receipts(
+            available_asof=cutoff, **filters
+        )
+        for receipt in receipts:
+            require_redistributable(
+                receipt, attribution_provided=attribution_provided
             )
-        return events
+        return self.query(available_asof=cutoff, **filters)
 
     def close(self):
         self.conn.close()
