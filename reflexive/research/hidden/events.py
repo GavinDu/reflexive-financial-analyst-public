@@ -80,7 +80,7 @@ def detect_price_shocks(close: pd.DataFrame, z_thresh: float = 3.0,
         events.append({"date": peak, "label": f"price shock {peak.date()}",
                        "event_type": "price_shock",
                        "n_assets": int(breadth.loc[peak]),
-                       "confidence": min(0.9, 0.4 + 0.1 * breadth.loc[peak]),
+                       "confidence": float(min(0.9, 0.4 + 0.1 * breadth.loc[peak])),
                        "source": "price_detector"})
     return events
 
