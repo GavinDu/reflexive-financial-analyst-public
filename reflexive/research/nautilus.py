@@ -27,12 +27,16 @@ from importlib.metadata import PackageNotFoundError, version
 import numpy as np
 import pandas as pd
 
+from reflexive.research.nautilus_execution_ledger import (
+    native_order_state_supported,
+    normalize_native_execution_receipts,
+)
 from reflexive.research.nautilus_financial_receipts import (
     require_final_balances,
-    require_native_fee,
     require_position_reconciliation,
 )
 from reflexive.research.nautilus_report_coverage import require_execution_coverage
+from reflexive.research.nautilus_settlement import build_observed_session_settlement
 
 VENUE_NAME = "SIM"
 MAX_NATIVE_VOLUME = 2**53 - 1
@@ -72,9 +76,7 @@ class NautilusOrderExecutionError(RuntimeError):
         self.volume_mode = volume_mode
         failures = []
         for order_id, row in self.order_report.iterrows():
-            if row.get("status") != "FILLED" or not _native_order_quantity_is_complete(
-                row
-            ):
+            if not native_order_state_supported(row):
                 failures.append(
                     f"{order_id}:{row.get('instrument_id')}:"
                     f"{row.get('status')}:"
@@ -648,11 +650,11 @@ def _equity_from_fills(
     cost_bps: float = 0.0,
     native_executions: pd.DataFrame | None = None,
 ) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, pd.DataFrame]:
-    """Reconcile one native execution per final order into a cash ledger.
+    """Reconcile every native per-execution receipt into the paper cash ledger.
 
-    Prices, quantities, timestamps and commissions come from Nautilus's
-    execution report. Multi-execution/partial order sequences remain
-    unsupported and fail closed rather than being collapsed to an average.
+    Multiple native executions remain separate accounting events. Their
+    cumulative quantity, weighted average price, last event timestamp and
+    individual USD commissions are checked against the final order report.
     """
     if (
         type(starting_balance) not in (float, int)
@@ -693,88 +695,18 @@ def _equity_from_fills(
         )
     ):
         raise ValueError("Nautilus duplicate or missing client order identifier")
-    # A final FILLED status does not prove there were no intermediate partial
-    # executions. In particular, the report cannot establish queue priority.
-    if not fills["status"].eq("FILLED").all():
-        raise RuntimeError("unmodeled partial, cancelled or rejected Nautilus fills")
-    if (
-        not isinstance(native_executions, pd.DataFrame)
-        or not native_executions.columns.is_unique
-        or not {
-            "instrument_id",
-            "order_side",
-            "last_qty",
-            "last_px",
-            "currency",
-            "ts_event",
-            "commission",
-        }.issubset(native_executions.columns)
-        or not native_executions.index.is_unique
-        or native_executions.index.hasnans
-        or set(native_executions.index) != set(fills.index)
-    ):
-        raise RuntimeError(
-            "native execution receipts do not map one-to-one to final orders"
-        )
-    rows = []
-    for order_id, order in fills.iterrows():
-        if not _native_order_quantity_is_complete(order):
-            raise RuntimeError(
-                f"native order {order_id} did not fill its full submitted quantity"
-            )
-        execution = native_executions.loc[order_id]
-        if isinstance(execution, pd.DataFrame):
-            raise TypeError(
-                f"native order {order_id} has multiple execution events; "
-                "partial sequence is not modeled"
-            )
-        try:
-            qty = float(execution["last_qty"])
-            px = float(execution["last_px"])
-            order_qty = float(order["filled_qty"])
-            order_px = float(order["avg_px"])
-            ts_ns = _native_report_epoch_ns(execution["ts_event"])
-            order_ts_ns = int(order["ts_last"])
-        except TypeError as exc:
-            raise TypeError(
-                f"invalid native execution receipt type for order {order_id}"
-            ) from exc
-        except (ValueError, OverflowError) as exc:
-            raise ValueError(
-                f"invalid native execution receipt for order {order_id}"
-            ) from exc
-        if (
-            str(execution["currency"]) != "USD"
-            or str(execution["order_side"]) != str(order["side"])
-            or str(execution["instrument_id"]) != str(order["instrument_id"])
-            or qty != order_qty
-            or not math.isclose(px, order_px, rel_tol=0.0, abs_tol=1e-9)
-            or ts_ns != order_ts_ns
-        ):
-            raise ValueError(f"native execution/order report mismatch for {order_id}")
-        fee = _native_usd_commission(execution["commission"])
-        require_native_fee(execution["last_qty"], execution["last_px"], fee, cost_bps)
-        order_commissions = order.get("commissions")
-        if (
-            not isinstance(order_commissions, (list, tuple))
-            or len(order_commissions) != 1
-            or _native_usd_commission(order_commissions[0]) != fee
-        ):
-            raise ValueError(
-                f"native order/execution commission mismatch for {order_id}"
-            )
-        rows.append(
-            {
-                "client_order_id": order_id,
-                "instrument_id": str(execution["instrument_id"]),
-                "side": str(execution["order_side"]),
-                "qty": qty,
-                "px": px,
-                "ts_ns": ts_ns,
-                "native_fee": float(fee),
-            }
-        )
-    f = pd.DataFrame(rows).set_index("client_order_id")
+    # Preserve one row per native execution. Repeated client_order_id values
+    # are expected for multi-fill orders; the normalizer reconciles their
+    # cumulative quantity, VWAP, final timestamp and individual commissions.
+    if any(not native_order_state_supported(row) for _, row in fills.iterrows()):
+        raise RuntimeError("native order report contains unsupported state or quantity")
+    normalized = normalize_native_execution_receipts(
+        fills, native_executions, cost_bps=cost_bps
+    )
+    f = normalized.copy(deep=True)
+    if f.empty:
+        raise RuntimeError("native execution ledger is empty for submitted fills")
+    f["native_fee"] = f["fee"]
     f["ts"] = pd.to_datetime(f["ts_ns"], unit="ns", utc=True).dt.tz_localize(None)
     f["signed_qty"] = f["qty"] * f["side"].map({"BUY": 1, "SELL": -1})
     f["ticker"] = f["instrument_id"].astype(str).str.split(".").str[0]
@@ -805,9 +737,9 @@ def _equity_from_fills(
         raise ValueError(
             "Nautilus order report contains invalid or unknown fill evidence"
         )
-    # Stable order is used only for identical timestamps. Such ties are NOT
-    # original exchange sequencing; do not certify intra-timestamp parity.
-    f = f.sort_values("ts", kind="stable")
+    # Preserve the native report's row sequence for equal event timestamps.
+    # This is simulator-report ordering, not external exchange sequencing.
+    f = f.sort_values(["ts", "native_report_sequence"], kind="stable")
     f["notional"] = f["qty"] * f["px"]
     f["fee"] = f["native_fee"]
     f["cash_flow"] = -f["signed_qty"] * f["px"] - f["fee"]
@@ -1243,13 +1175,7 @@ def run_nautilus_backtest(
     if (
         fills is not None
         and len(fills)
-        and (
-            not fills["status"].eq("FILLED").all()
-            or any(
-                not _native_order_quantity_is_complete(row)
-                for _, row in fills.iterrows()
-            )
-        )
+        and any(not native_order_state_supported(row) for _, row in fills.iterrows())
     ):
         raise NautilusOrderExecutionError(
             fills, volume_mode=volume_mode, execution_report=native_executions
@@ -1277,6 +1203,29 @@ def run_nautilus_backtest(
         if not np.isfinite(rets.to_numpy()).all() or (rets <= -1).any():
             raise RuntimeError("unmodeled cost or execution exhausted Nautilus NAV")
         equity_adj = equity
+    native_fill_ledger = normalize_native_execution_receipts(
+        fills, native_executions, cost_bps=cost_bps
+    )
+    settlement_daily, settlement_receipts = build_observed_session_settlement(
+        native_fill_ledger,
+        pd.DatetimeIndex(close.index),
+        starting_cash_usd=starting_balance,
+        settlement_lag_sessions=1,
+        prohibit_unsettled_sale_proceeds=True,
+    )
+    if not np.allclose(
+        settlement_daily["total_cash_usd"].to_numpy(dtype=float),
+        modeled_cash.to_numpy(dtype=float),
+        rtol=0.0,
+        atol=1e-8,
+    ):
+        raise RuntimeError("settled plus unsettled cash does not reconcile to native fills")
+    order_lifecycle_report = fills.copy(deep=True)
+    if not order_lifecycle_report.empty:
+        order_lifecycle_report["remaining_qty"] = (
+            pd.to_numeric(order_lifecycle_report["quantity"], errors="raise")
+            - pd.to_numeric(order_lifecycle_report["filled_qty"], errors="raise")
+        )
     account_report_ok = (
         isinstance(native_account_report, pd.DataFrame)
         and not native_account_report.empty
@@ -1302,7 +1251,7 @@ def run_nautilus_backtest(
     return {
         "engine": "nautilus_trader_2.0.0rc10_offline",
         "execution_fidelity": (
-            "native_bar_execution_single_execution_per_order_with_native_cash_and_fee_reconciliation"
+            "native_bar_execution_per_fill_receipts_with_partial_order_and_settlement_reconciliation"
         ),
         "original_partial_execution_sequence_attested": False,
         "market_ohlcv_source_attested": False,
@@ -1313,8 +1262,19 @@ def run_nautilus_backtest(
         "assumed_volume_per_bar": assumed_volume_per_bar,
         "liquidity_source_attested": False,
         "event_clock_mode": "daily_session_labels_not_exchange_timestamps",
-        "security_settlement_mode": "not_simulated_no_T_plus_cycle",
+        "security_settlement_mode": "synthetic_T_plus_1_observed_session",
         "security_settlement_attested": False,
+        "settlement_calendar_verified": False,
+        "settlement_cash_reconciled": True,
+        "native_simulated_fill_sequence_retained": True,
+        "native_execution_count": len(native_fill_ledger),
+        "native_fill_ledger": native_fill_ledger,
+        "order_lifecycle_report": order_lifecycle_report,
+        "settlement_ledger": settlement_daily,
+        "settlement_receipts": settlement_receipts,
+        "cash_settled_usd": float(settlement_daily["settled_cash_usd"].iloc[-1]),
+        "cash_unsettled_usd": float(settlement_daily["unsettled_cash_net_usd"].iloc[-1]),
+        "cash_available_after_reservations_usd": float(settlement_daily["available_cash_usd"].iloc[-1]),
         "source_truth_attested": False,
         "fill_quality_attested": False,
         "native_submitted_orders_matched_report_rows": True,

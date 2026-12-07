@@ -133,7 +133,7 @@ def test_nautilus_close_only_missing_volume_requires_explicit_capacity_model():
     assert out["market_ohlcv_source_attested"] is False
     assert out["liquidity_source_attested"] is False
     assert out["source_truth_attested"] is False
-    assert out["security_settlement_mode"] == "not_simulated_no_T_plus_cycle"
+    assert out["security_settlement_mode"] == "synthetic_T_plus_1_observed_session"
     assert out["security_settlement_attested"] is False
     assert out["fills"]["status"].tolist() == ["FILLED"]
     assert out["native_account_reconciled"] is True
@@ -288,7 +288,7 @@ def test_pinned_native_walk_forward_requires_one_persistent_account():
     assert out["n_folds"] == 2
     assert out["native_engine_runs"] == 1
     assert out["native_account_reconciled"] is True
-    assert out["security_settlement_mode"] == "not_simulated_no_T_plus_cycle"
+    assert out["security_settlement_mode"] == "synthetic_T_plus_1_observed_session"
     assert out["security_settlement_attested"] is False
     assert [fold["signal_at"] for fold in out["folds"]] == [
         str(idx[3]),
