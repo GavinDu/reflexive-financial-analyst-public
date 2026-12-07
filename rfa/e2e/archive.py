@@ -169,7 +169,7 @@ def create_archive(
             {"path": name, "size": len(data), "sha256": _sha256(data), "stable": stable}
         )
         if stable:
-            stable_hash.update(name.encode("utf-8") + b"\\0" + data + b"\\0")
+            stable_hash.update(name.encode("utf-8") + b"\0" + data + b"\0")
     manifest = {
         "schema": "rfa-e2e-archive/1",
         "metadata": metadata or {},
@@ -260,7 +260,7 @@ def verify_archive(
         if record.get("size") != len(data) or record.get("sha256") != _sha256(data):
             raise ValueError(f"archive member integrity mismatch: {name}")
         if record.get("stable") is True:
-            stable_hash.update(name.encode("utf-8") + b"\\0" + data + b"\\0")
+            stable_hash.update(name.encode("utf-8") + b"\0" + data + b"\0")
     if stable_hash.hexdigest() != manifest.get("stable_sha256"):
         raise ValueError("canonical stable evidence digest mismatch")
     return {
