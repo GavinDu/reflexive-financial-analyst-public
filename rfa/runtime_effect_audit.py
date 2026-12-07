@@ -285,7 +285,6 @@ def audit_critical_runtime_routes(root: str | Path, document: dict) -> dict:
     if (
         sys.implementation.name != "cpython"
         or sys.version_info[:3] != (3, 14, 10)
-        or sys.version_info[:3] != (3, 14, 10)
     ):
         raise RuntimeError(
             "runtime route audit requires CPython 3.14.10"
