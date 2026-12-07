@@ -234,10 +234,12 @@ def _render_report(r: dict) -> str:
     lines = [
         "# Hidden news factors -- effectiveness proof",
         "",
-        f"Run at {r['run_at']} | {r['years']}y of data "
-        f"({r['start']}..{r['end']}), {r['n_tickers']} tickers, "
-        f"{r['n_events']} events in library, "
-        f"{r.get('n_news_events', 0)} from news DB.",
+        (
+            f"Run at {r['run_at']} | {r['years']}y of data "
+            f"({r['start']}..{r['end']}), {r['n_tickers']} tickers, "
+            f"{r['n_events']} events in library, "
+            f"{r.get('n_news_events', 0)} from news DB."
+        ),
         "",
         "## Verdict",
         "",

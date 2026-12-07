@@ -456,7 +456,7 @@ def rolling_origin_calibration(
     if ci["verdict"] != "BETTER" or not np.isfinite(skill) or skill <= min_brier_skill:
         reasons.append("no_significant_paired_brier_improvement")
     regimes = {}
-    for regime in sorted(set(x[3] for x in predictions)):
+    for regime in sorted({x[3] for x in predictions}):
         mask = np.asarray([x[3] == regime for x in predictions])
         group_brier = float(np.mean((p[mask] - y[mask]) ** 2))
         group_base = float(np.mean((base[mask] - y[mask]) ** 2))

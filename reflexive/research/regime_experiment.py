@@ -292,12 +292,11 @@ def evaluate_regime_protocol(
     if any(len(row.features) != dim for row in rows):
         raise ValueError("feature matrix does not match frozen feature ontology")
     for row in rows:
-        if row.label_known_at is not None:
-            if (
-                row.idx + spec.horizon_sessions >= len(rows)
-                or _clock(row.label_known_at) < times[row.idx + spec.horizon_sessions]
-            ):
-                raise ValueError("forward label known before horizon maturity")
+        if row.label_known_at is not None and (
+            row.idx + spec.horizon_sessions >= len(rows)
+            or _clock(row.label_known_at) < times[row.idx + spec.horizon_sessions]
+        ):
+            raise ValueError("forward label known before horizon maturity")
     if any(
         fold.test_end_idx >= len(rows) or times[fold.test_end_idx] > evaluation
         for fold in spec.folds
