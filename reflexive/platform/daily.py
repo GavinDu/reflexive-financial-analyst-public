@@ -466,9 +466,11 @@ def render_briefing(r: dict) -> str:
         L += [
             "",
             "## Portfolio risk (holdings-mix proxy)",
-            f"VaR95 {pr['var95_daily']:.2%}/day, ES95 {pr['es95_daily']:.2%}/day; "
-            f"max drawdown {pr['max_drawdown']:.2%}; "
-            f"ann. vol {pr['volatility']:.2%}, Sharpe {pr['sharpe']:.2f}.",
+            (
+                f"VaR95 {pr['var95_daily']:.2%}/day, ES95 {pr['es95_daily']:.2%}/day; "
+                f"max drawdown {pr['max_drawdown']:.2%}; "
+                f"ann. vol {pr['volatility']:.2%}, Sharpe {pr['sharpe']:.2f}."
+            ),
         ]
 
     prop = r.get("proposal")

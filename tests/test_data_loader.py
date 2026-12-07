@@ -17,7 +17,7 @@ from reflexive.platform.daily import render_briefing
 
 
 def _ev(**kw):
-    base = dict(
+    base = {
         published_at=datetime.now(UTC) - timedelta(hours=2),
         source="Reuters",
         headline="Brent spikes on Hormuz disruption",
@@ -28,7 +28,7 @@ def _ev(**kw):
         severity=0.8,
         reliability=0.9,
         dedup_key="reuters|2026-10-18|brent-spikes-hormuz",
-    )
+    }
     base.update(kw)
     return NewsEvent(**base)
 
@@ -207,7 +207,7 @@ from data_loader import validate_news_events
 def _raw(**kw):
     from datetime import datetime
 
-    base = dict(
+    base = {
         published_at=datetime.now(UTC).isoformat(),
         source="Reuters",
         headline="Brent spikes on Hormuz disruption",
@@ -217,7 +217,7 @@ def _raw(**kw):
         severity=0.8,
         reliability=0.9,
         dedup_key="reuters|2026-10-18|brent-spikes",
-    )
+    }
     base.update(kw)
     return base
 

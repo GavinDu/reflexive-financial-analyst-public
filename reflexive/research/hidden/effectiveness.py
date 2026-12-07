@@ -301,8 +301,10 @@ def _render_report(r: dict) -> str:
             "density. News incremental gain = news-augmented score minus price-only "
             "score on matched fold dates."
         ),
-        "- Approximate intervals are diagnostic; folds/assets are not fully "
-        "independent. This report alone does not authorize production promotion.",
+        (
+            "- Approximate intervals are diagnostic; folds/assets are not fully "
+            "independent. This report alone does not authorize production promotion."
+        ),
     ]
     return "\n".join(lines) + "\n"
 

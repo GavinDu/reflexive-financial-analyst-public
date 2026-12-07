@@ -53,7 +53,7 @@ def scan(
 
 def _strict_utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("anomaly scan asof requires an explicit UTC offset")
+        raise TypeError("anomaly scan asof requires an explicit UTC offset")
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:

@@ -137,7 +137,7 @@ def _validated_records(records: list[dict]) -> list[tuple]:
         # unbounded numeric into a measured forecast score.
         score_raw = row["score"]
         if isinstance(score_raw, bool) or not isinstance(score_raw, (int, float)):
-            raise ValueError("forecast score must be typed finite numeric evidence")
+            raise TypeError("forecast score must be typed finite numeric evidence")
         try:
             score = float(score_raw)
         except (ValueError, TypeError, OverflowError) as exc:

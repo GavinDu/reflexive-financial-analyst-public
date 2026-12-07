@@ -16,7 +16,7 @@ from reflexive.research.probability_calibration import chronological_calibration
 
 
 def _date(iso):
-    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return datetime.fromisoformat(iso)
 
 
 def _forecast(i=1, issued="2026-11-03T14:00:00Z", event="event-1"):

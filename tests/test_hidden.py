@@ -207,7 +207,7 @@ def test_walk_forward_runs():
 def test_walk_forward_shrinkage_dampens():
     # shrinkage pulls ll_gain toward 0 vs the naive spec
     close = _synth(n_days=650)
-    kw = dict(horizon=5, step=126, min_events=3, z_thresh=2.5, min_assets=2)
+    kw = {"horizon": 5, "step": 126, "min_events": 3, "z_thresh": 2.5, "min_assets": 2}
     naive = walk_forward_event_score(close, "GLD", **kw)
     shrunk = walk_forward_event_score(close, "GLD", shrink_k=20.0, **kw)
     assert not shrunk.empty

@@ -177,8 +177,17 @@ def test_sparse_oversize_source_refused_before_hash_and_parse(tmp_path):
         read_consumed_eod_csv(source, role="prices", expected_sha256="0" * 64)
 
 
-@pytest.mark.parametrize("digest", [None, "f" * 63, "ABCDEF" * 10 + "abcd", True, {}])
-def test_unpinned_source_rejected_without_read(tmp_path, digest):
+@pytest.mark.parametrize(
+    ("digest", "error"),
+    [
+        (None, TypeError),
+        ("f" * 63, ValueError),
+        ("ABCDEF" * 10 + "abcd", ValueError),
+        (True, TypeError),
+        ({}, TypeError),
+    ],
+)
+def test_unpinned_source_rejected_without_read(tmp_path, digest, error):
     path = tmp_path / "missing.csv"
-    with pytest.raises(ValueError, match="pinned SHA-256"):
+    with pytest.raises(error, match="SHA-256"):
         read_consumed_eod_csv(path, role="prices", expected_sha256=digest)

@@ -146,7 +146,6 @@ def walk_forward_event_score(
     from .synthetic import synthetic_event
 
     assets = [c for c in close.columns if c != "^VIX"]
-    rets = close[assets].pct_change()
     rows = []
     dates = close.index
     for i in range(252 + horizon, len(dates) - horizon, step):
@@ -200,7 +199,7 @@ def walk_forward_event_score(
             kde_c = gaussian_kde(fwd[mask].values, weights=w[mask].values)
             kde_u = gaussian_kde(fwd.values)
         except (ValueError, np.linalg.LinAlgError) as exc:
-            logging.debug("skip singular conditional KDE fold: %s", exc)
+            logging.getLogger(__name__).debug("skip singular conditional KDE fold: %s", exc)
             continue
         realized = float(_forward_returns(close[target], horizon).loc[t])
         if not np.isfinite(realized):

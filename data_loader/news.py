@@ -570,6 +570,11 @@ class NewsDB:
     def __exit__(self, exc_type, exc, traceback):
         self.close()
 
+    def __del__(self):
+        connection = getattr(self, "conn", None)
+        if connection is not None:
+            connection.close()
+
 
 def _aware(dt: datetime) -> datetime:
     if dt.tzinfo is None:

@@ -14,6 +14,7 @@ def test_cli_wiring_audit_has_no_critical_bypasses():
     result = subprocess.run(
         [sys.executable, "scripts/audit_wiring.py", "--check"],
         cwd=ROOT,
+        check=False,
         capture_output=True,
         text=True,
     )

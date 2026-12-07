@@ -121,7 +121,7 @@ def test_shock_day_term_disabled_in_vol_evidence():
     (727 shock days) showed the opposite sign -- after >4% Brent days VIX
     tends to FALL. The detector (_shock_day_z) still fires (tested
     above), but the term must not enter vol evidence."""
-    est_calm, _, notes_calm = evidence_for_assumption(_vol_state(0.01), "vol")
+    est_calm, _, _notes_calm = evidence_for_assumption(_vol_state(0.01), "vol")
     est_shock, _, notes_shock = evidence_for_assumption(_vol_state(0.055), "vol")
     titles_shock = [t for t, _, _ in notes_shock]
     assert "energy shock day" not in titles_shock

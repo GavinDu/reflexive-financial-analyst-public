@@ -149,7 +149,7 @@ def test_duplicate_and_missing_observation_identity_are_denied():
     with pytest.raises(ValueError, match="duplicate"):
         _score(doc)
     doc["evidence"]["observations"] = [_obs("")]
-    with pytest.raises(ValueError, match="needs an id"):
+    with pytest.raises(ValueError, match="needs a bounded id"):
         _score(doc)
 
 

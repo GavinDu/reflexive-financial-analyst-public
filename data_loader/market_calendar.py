@@ -192,7 +192,7 @@ class VenueCalendar:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError("invalid venue calendar JSON source") from exc
         if not isinstance(parsed, dict):
-            raise ValueError("venue calendar JSON source must be an object")
+            raise TypeError("venue calendar JSON source must be an object")
         return cls(parsed)
 
     def close_at(

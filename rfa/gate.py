@@ -71,7 +71,7 @@ def _quotes(raw: object, assets: list[str]) -> dict:
 def _book_prior(doc: dict, assets: list[str], cutoff: datetime) -> list[float]:
     book = doc.get("book") or {}
     if not isinstance(book, dict) or not isinstance(book.get("positions"), list):
-        raise ValueError("missing book positions")
+        raise TypeError("missing book positions")
     if _number(book["total_market_value"]) <= 0:
         raise ValueError("missing/invalid book value")
     at = _time(book["asof"])
@@ -187,20 +187,27 @@ def apply(doc: dict) -> dict:
                 for code in screen["reason_codes"]
                 if code != "numeric_screen_only_independent_approval_required"
             )
-            if allocation.get("alpha") is not None:
-                if abs(_number(allocation["alpha"]) - bounds.tail_confidence) > 1e-12:
-                    reasons.append("tail_confidence_policy_mismatch")
+            if (
+                allocation.get("alpha") is not None
+                and abs(_number(allocation["alpha"]) - bounds.tail_confidence) > 1e-12
+            ):
+                reasons.append("tail_confidence_policy_mismatch")
             empirical = screen["metrics"].get("empirical_cvar_loss")
-            if budget is not None and empirical is not None:
-                if empirical > _number(budget) + 1e-12:
-                    reasons.append("es_budget_exceeded")
+            if (
+                budget is not None
+                and empirical is not None
+                and empirical > _number(budget) + 1e-12
+            ):
+                reasons.append("es_budget_exceeded")
             cutoff = _time(doc["asof"])
             prior = _book_prior(doc, assets, cutoff)
             new_weights = [_number(w) for w in weights]
             turnover = math.fsum(abs(w - p) for w, p in zip(new_weights, prior))
-            if proposal.get("turnover") is not None:
-                if abs(_number(proposal["turnover"]) - turnover) > 1e-8:
-                    reasons.append("reported_turnover_mismatch")
+            if (
+                proposal.get("turnover") is not None
+                and abs(_number(proposal["turnover"]) - turnover) > 1e-8
+            ):
+                reasons.append("reported_turnover_mismatch")
             cap = controls.get("turnover_cap", allocation.get("turnover_cap"))
             if cap is not None and turnover > _number(cap) + 1e-12:
                 reasons.append("turnover_cap_exceeded")

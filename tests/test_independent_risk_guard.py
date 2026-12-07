@@ -4,7 +4,7 @@ import pytest
 
 from reflexive.research.independent_risk_guard import screen_new_risk
 
-E = dict(
+E = {
     reconciled=True,
     kill_switch_clear=True,
     calibration_eligible=True,
@@ -17,8 +17,8 @@ E = dict(
     order_participation=0.01,
     turnover=0.1,
     cash_after_orders=100.0,
-)
-P = dict(
+}
+P = {
     max_quote_age_seconds=60,
     max_gross_leverage=1.5,
     max_position_concentration=0.4,
@@ -26,7 +26,7 @@ P = dict(
     max_order_participation=0.05,
     max_turnover=0.2,
     min_cash=50.0,
-)
+}
 
 
 def screen(e=None, p=None):

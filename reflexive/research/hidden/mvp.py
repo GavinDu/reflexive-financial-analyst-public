@@ -56,7 +56,7 @@ def run_mvp(
     rets = close[assets].pct_change().dropna()
 
     # 1. latent structure
-    factors, loadings, explained = extract_latent_factors(rets.fillna(0.0), n_factors)
+    factors, _loadings, explained = extract_latent_factors(rets.fillna(0.0), n_factors)
     betas = estimate_betas(rets.fillna(0.0), factors)
     neutral = factor_neutral_returns(rets.fillna(0.0), betas, factors)
 
@@ -70,7 +70,7 @@ def run_mvp(
                     db, close[assets], available_asof=datetime.now(UTC)
                 )
         except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
-            logging.warning("optional present-time news enrichment failed: %s", exc)
+            logging.getLogger(__name__).warning("optional present-time news enrichment failed: %s", exc)
     else:
         raw += [
             {

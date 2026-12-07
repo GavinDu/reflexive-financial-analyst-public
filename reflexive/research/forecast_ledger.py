@@ -534,3 +534,14 @@ class ForecastEvidenceLedger:
 
     def close(self):
         self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
+
+    def __del__(self):
+        connection = getattr(self, "conn", None)
+        if connection is not None:
+            connection.close()

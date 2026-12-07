@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 import subprocess
 import sys
 from pathlib import Path
@@ -159,7 +160,7 @@ def test_limit_ladder_conserves_quantities_and_marks_probabilities():
     assert method == "empirical_touch_scenarios_uncalibrated"
     assert sum(x["quantity"] for x in levels) == 12
     assert all(x["estimated_fill_probability"] is None for x in levels)
-    assert all(a["limit_price"] > b["limit_price"] for a, b in zip(levels, levels[1:]))
+    assert all(a["limit_price"] > b["limit_price"] for a, b in pairwise(levels))
     assert all(0 <= x["estimated_touch_probability"] <= 1 for x in levels)
 
 
@@ -615,7 +616,7 @@ def test_corrupt_touch_history_is_not_silently_reweighted_to_empirical(bad):
 
 def test_complete_unchanged_touch_history_is_deterministic_and_not_fill_claim():
     series = [0.001, -0.002, 0.003, 0.0] * 20
-    kwargs = dict(
+    kwargs = {
         symbol="GLD",
         side="BUY",
         quantity=12,
@@ -623,7 +624,7 @@ def test_complete_unchanged_touch_history_is_deterministic_and_not_fill_claim():
         ask=100.1,
         historical_returns=series,
         bars_per_window=[12, 39, 78],
-    )
+    }
     first, method = propose_levels(**kwargs)
     again, second_method = propose_levels(**kwargs)
     assert first == again

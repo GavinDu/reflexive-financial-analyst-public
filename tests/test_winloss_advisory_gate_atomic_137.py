@@ -137,7 +137,7 @@ def test_invalid_research_controls_are_rejected(name, bad):
 
 
 def test_unknown_metric_mapping_and_nonunit_finite_probs_never_approve():
-    with pytest.raises(ValueError, match="metrics"):
+    with pytest.raises(TypeError, match="metrics"):
         _run(proposed=["not a metric mapping"])
     with pytest.raises(ValueError, match="unit mass"):
         _run(probs=pd.Series({"calm": 0.95, "stress": 0.2}))

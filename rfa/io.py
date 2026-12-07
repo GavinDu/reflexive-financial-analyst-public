@@ -144,7 +144,7 @@ def load_json_object(source: str | Path | TextIO) -> dict[str, Any]:
     except (json.JSONDecodeError, RecursionError) as exc:
         raise ValueError("invalid RFA JSON document") from exc
     if not isinstance(parsed, dict):
-        raise ValueError("RFA input must be one JSON object")
+        raise TypeError("RFA input must be one JSON object")
     return parsed
 
 

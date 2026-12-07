@@ -216,6 +216,11 @@ class PredictionLedger:
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
 
+    def __del__(self) -> None:
+        connection = getattr(self, "conn", None)
+        if connection is not None:
+            connection.close()
+
 
 def _implied_at(close: pd.DataFrame, macro: pd.DataFrame, upto: pd.Timestamp) -> dict:
     """Implied prior as of `upto`, using the engine's own formulas."""

@@ -180,6 +180,7 @@ def test_installed_brief_cli_does_not_emit_forged_decision_on_injection():
     run = subprocess.run(
         [sys.executable, "scripts/rfa-brief"],
         cwd=ROOT,
+        check=False,
         input=json.dumps(doc),
         capture_output=True,
         text=True,

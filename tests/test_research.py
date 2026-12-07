@@ -112,7 +112,7 @@ def test_full_promotion_flow_approve(close, tmp_path):
     )
     assert cand.status == "candidate"
 
-    report = run_promotion_protocol(
+    run_promotion_protocol(
         cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
     )
     assert {"oos_risk", "regimes", "benchmark", "gates", "all_passed"} <= set(report)

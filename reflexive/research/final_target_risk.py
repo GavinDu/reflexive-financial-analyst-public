@@ -169,9 +169,9 @@ def assess_final_target(
                 claimed = _number(reported_cvar_loss)
                 if claimed < 0 or abs(claimed - cvar) > 1e-9:
                     reasons.append("reported_cvar_mismatch")
-            except ValueError:
+            except (ValueError, TypeError):
                 reasons.append("reported_cvar_mismatch")
-        for name, quote in quotes.items():
+        for quote in quotes.values():
             try:
                 if not isinstance(quote, dict):
                     raise TypeError("quote must be a mapping")

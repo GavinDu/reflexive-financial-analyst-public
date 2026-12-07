@@ -189,7 +189,7 @@ class TestBranchDeletionSelector(unittest.TestCase):
             with (
                 patch(
                     "scripts.rfa_branch_cleanup.ls_remote",
-                    side_effect=lambda *_: next(remote_values),
+                    side_effect=lambda *_, values=remote_values: next(values),
                 ),
                 patch("scripts.rfa_branch_cleanup.run") as writer,
             ):

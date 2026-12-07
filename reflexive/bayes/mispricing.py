@@ -358,13 +358,21 @@ def repricing_probability(state) -> float:
         if (recent["regime"] == "amplify").any():
             score += 1
     g = state.gain
-    if g is not None and not g.empty and "stability" in g.columns:
-        if (g["stability"].tail(20) == "amplifying").any():
-            score += 1
+    if (
+        g is not None
+        and not g.empty
+        and "stability" in g.columns
+        and (g["stability"].tail(20) == "amplifying").any()
+    ):
+        score += 1
     oh = state.factors.get("offhours")
-    if oh is not None and not oh.empty and "weekend_fear" in oh.columns:
-        if oh["weekend_fear"].abs().tail(4).max() > 2.0:
-            score += 1
+    if (
+        oh is not None
+        and not oh.empty
+        and "weekend_fear" in oh.columns
+        and oh["weekend_fear"].abs().tail(4).max() > 2.0
+    ):
+        score += 1
     return min(1.0, 0.2 + 0.25 * score)
 
 

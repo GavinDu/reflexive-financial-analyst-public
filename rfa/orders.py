@@ -188,7 +188,7 @@ def apply(doc: dict) -> dict:
     execution = (doc.get("policy") or {}).get("execution") or {}
     try:
         if not isinstance(execution, dict):
-            raise ValueError("execution settings must be a mapping")
+            raise TypeError("execution settings must be a mapping")
         windows = execution.get("bars_per_window", (12, 39, 78))
         if (
             not isinstance(windows, (list, tuple))
@@ -230,8 +230,8 @@ def apply(doc: dict) -> dict:
     # An explicit malformed order inventory is not the same as NO orders.
     # The independent last-hop screen already enforces this contract, but
     # the standalone planner must not emit optimistic candidate paper plans.
-    pending_inventory = doc["open_orders"] if "open_orders" in doc else []
-    if not isinstance(pending_inventory, list):
+    pending_inventory = doc.get("open_orders", [])
+    if not isinstance(pending_inventory, list) or len(pending_inventory) > 1000:
         base["reason_code"] = "malformed_existing_open_order"
         out["order_plan"] = base
         return out

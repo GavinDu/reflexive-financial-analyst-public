@@ -21,6 +21,7 @@ def _cli(name: str, option: str, path: Path):
     return subprocess.run(
         [sys.executable, str(ROOT / "scripts" / name), option, str(path)],
         input=DOCUMENT,
+        check=False,
         capture_output=True,
         text=True,
         cwd=ROOT,

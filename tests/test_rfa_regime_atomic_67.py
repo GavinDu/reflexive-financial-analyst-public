@@ -197,7 +197,7 @@ def test_installed_regime_cli_denies_bool_numeric_masquerade():
 
 
 def test_non_mapping_market_does_not_bypass_classification():
-    with pytest.raises(ValueError, match="mapping"):
+    with pytest.raises(TypeError, match="mapping"):
         apply_regime({"market": "not a mapping"})
     with pytest.raises(ValueError, match="mapping"):
         apply_regime({"market": []})

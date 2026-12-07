@@ -32,7 +32,7 @@ def _existing_reservations(
     positions: dict[str, dict],
 ) -> tuple[float, dict[str, float], bool]:
     """Local worst-case reservations; no claims of broker-reconciled inventory."""
-    raw = doc["open_orders"] if "open_orders" in doc else []
+    raw = doc.get("open_orders", [])
     if not isinstance(raw, list):
         raise TypeError("existing order inventory must be a list")
     if len(raw) > 1000:

@@ -62,6 +62,7 @@ def _cli(path):
         capture_output=True,
         text=True,
         cwd=ROOT,
+        check=False,
         timeout=15,
     )
 

@@ -51,11 +51,10 @@ def validate_case(store: Store, case_id: str) -> list[Violation]:
         if r.rel_type != RelType.CAUSES:
             continue
         s, t = nodes.get(r.source_id), nodes.get(r.target_id)
-        if s and t and s.occurred_at and t.occurred_at:
-            if s.occurred_at > t.occurred_at:
-                v.append(
-                    Violation("R3", "error", "cause occurs after its effect", r.id)
-                )
+        if s and t and s.occurred_at and t.occurred_at and s.occurred_at > t.occurred_at:
+            v.append(
+                Violation("R3", "error", "cause occurs after its effect", r.id)
+            )
 
     # R4: dangling references.
     for r in rels:

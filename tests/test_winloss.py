@@ -48,7 +48,7 @@ def _panel(n=1800, seed=0, signal=True):
 
 
 def test_transition_rows_sum_to_one_and_forward_probs_valid():
-    close, lab = _panel()
+    _close, lab = _panel()
     A = transition_matrix(lab)
     assert np.allclose(A.sum(axis=1), 1.0)
     p = forward_regime_probs("calm", A, 21)
