@@ -215,9 +215,9 @@ def inventory_digest(
 
 
 def check_tools(*, apply: bool = False) -> None:
-    if sys.implementation.name != "cpython" or sys.version_info[:3] != (3, 13, 5):
+    if sys.implementation.name != "cpython" or sys.version_info[:3] != (3, 14, 10):
         raise ReconciliationError(
-            "Only CPython 3.13.5 is admitted for RFA reconciliation"
+            "Only CPython 3.14.10 is admitted for RFA reconciliation"
         )
     for tool in ("gh", "git") if apply else ("gh",):
         if not shutil.which(tool):
