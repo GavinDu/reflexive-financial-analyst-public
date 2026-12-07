@@ -128,7 +128,7 @@ def make_trial_family_manifest(
         "trials": [trial.model_dump(mode="json") for trial in frozen_trials],
     }
     return TrialFamilyManifest(
-        **payload,
+        **{**payload, "trials": frozen_trials},
         manifest_sha256=_digest(payload),
     )
 
