@@ -13,8 +13,8 @@ from typing import Any
 
 def _time(value: Any) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp missing")
-    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string")
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timezone missing")
     return dt.astimezone(UTC)
@@ -22,7 +22,7 @@ def _time(value: Any) -> datetime:
 
 def _finite(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("invalid numeric evidence")
+        raise TypeError("numeric evidence must be an int or float")
     result = float(value)
     if not math.isfinite(result):
         raise ValueError("nonfinite numeric evidence")
@@ -36,7 +36,7 @@ def screen_new_risk(
     try:
         cutoff = _time(now)
         if not isinstance(evidence, dict) or not isinstance(policy, dict):
-            raise ValueError("missing risk evidence or policy")
+            raise TypeError("risk evidence and policy must be mappings")
         if evidence.get("reconciled") is not True:
             reasons.append("unreconciled_orders_or_positions")
         if evidence.get("kill_switch_clear") is not True:
