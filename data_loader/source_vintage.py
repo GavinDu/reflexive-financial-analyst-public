@@ -360,9 +360,13 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
         raise ValueError("source vintage use receipt checksum mismatch")
 
 
-def require_redistributable(receipt: SourceUseReceipt) -> None:
-    """Fail closed before exporting data without verified redistribution rights."""
+def require_redistributable(
+    receipt: SourceUseReceipt, *, attribution_provided: bool = False
+) -> None:
+    """Fail closed on redistribution rights and required attribution."""
     verify_source_use_receipt(receipt)
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
     vintage = receipt.vintage
     if (
         vintage.license_id.lower() in _UNKNOWN
@@ -370,6 +374,8 @@ def require_redistributable(receipt: SourceUseReceipt) -> None:
         or not vintage.redistribution_allowed
     ):
         raise PermissionError("source license does not authorize redistribution")
+    if vintage.attribution_required and not attribution_provided:
+        raise PermissionError("source license requires attribution before redistribution")
 
 
 def _observation_content_sha256(instrument: str, event_time: datetime, value: float) -> str:
