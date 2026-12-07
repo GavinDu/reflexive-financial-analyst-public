@@ -197,3 +197,33 @@ def test_unpinned_source_rejected_without_read(tmp_path, digest, error):
     path = tmp_path / "missing.csv"
     with pytest.raises(error, match="SHA-256"):
         read_consumed_eod_csv(path, role="prices", expected_sha256=digest)
+
+
+def test_consumed_panel_license_is_bound_into_receipt(tmp_path):
+    price, digest = _csv(tmp_path)
+    terms = sha256(b"approved redistribution terms").hexdigest()
+    _frame, receipt = read_consumed_eod_csv(
+        price,
+        role="prices",
+        expected_sha256=digest,
+        source_id="vendor-a",
+        source_version="vendor-a-v2",
+        revision_id="revision-2026-10-06",
+        license_id="CC-BY-4.0",
+        license_terms_sha256=terms,
+        redistribution_allowed=True,
+        attribution_required=True,
+    )
+    assert receipt["license_id"] == "CC-BY-4.0"
+    assert receipt["license_terms_sha256"] == terms
+    assert receipt["redistribution_allowed"] is True
+    assert receipt["receipt_sha256"]
+
+    with pytest.raises(ValueError, match="pinned license terms"):
+        read_consumed_eod_csv(
+            price,
+            role="prices",
+            expected_sha256=digest,
+            license_id="CC-BY-4.0",
+            redistribution_allowed=True,
+        )
