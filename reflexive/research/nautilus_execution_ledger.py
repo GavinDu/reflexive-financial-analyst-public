@@ -16,7 +16,7 @@ from reflexive.research.nautilus_financial_receipts import require_native_fee
 
 def _decimal(value: object, field: str, *, allow_zero: bool = False) -> Decimal:
     if isinstance(value, (bool, np.bool_)):
-        raise ValueError(f"invalid native {field}")
+        raise TypeError(f"invalid native {field} type")
     try:
         number = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError) as exc:
@@ -61,7 +61,7 @@ def native_order_state_supported(order: pd.Series) -> bool:
     if status == "FILLED":
         return filled == submitted
     return status in {"PARTIALLY_FILLED", "CANCELED", "REJECTED"} and (
-        Decimal("0") < filled < submitted
+        Decimal(0) < filled < submitted
     )
 
 
@@ -105,19 +105,27 @@ def normalize_native_execution_receipts(
         raise ValueError("native order/execution report exceeds reviewed bounds")
 
     duplicate_order_index = not executions.index.is_unique
-    if "trade_id" in executions.columns:
-        if (executions["trade_id"].isna().any()
-                or not executions["trade_id"].is_unique
-                or any(not str(x).strip() for x in executions["trade_id"])):
-            raise ValueError("duplicate or missing native execution trade_id")
-    elif duplicate_order_index:
+    if (
+        "trade_id" in executions.columns
+        and (
+            executions["trade_id"].isna().any()
+            or not executions["trade_id"].is_unique
+            or any(not str(x).strip() for x in executions["trade_id"])
+        )
+    ):
+        raise ValueError("duplicate or missing native execution trade_id")
+    if "trade_id" not in executions.columns and duplicate_order_index:
         raise ValueError("multi-fill native report requires unique trade_id per execution")
-    if "client_order_id" in executions.columns:
-        if (executions["client_order_id"].isna().any()
-                or not executions["client_order_id"].astype(str).eq(
-                    executions.index.astype(str)
-                ).all()):
-            raise ValueError("native execution client-order identity mismatch")
+    if (
+        "client_order_id" in executions.columns
+        and (
+            executions["client_order_id"].isna().any()
+            or not executions["client_order_id"].astype(str).eq(
+                executions.index.astype(str)
+            ).all()
+        )
+    ):
+        raise ValueError("native execution client-order identity mismatch")
 
     expected_ids: set[object] = set()
     order_specs: dict[object, tuple[Decimal, Decimal, str, str]] = {}
@@ -131,7 +139,7 @@ def normalize_native_execution_receipts(
             if filled != submitted:
                 raise ValueError(f"native FILLED order {order_id} has remaining quantity")
         elif status in {"PARTIALLY_FILLED", "CANCELED", "REJECTED"}:
-            if not Decimal("0") < filled < submitted:
+            if not Decimal(0) < filled < submitted:
                 raise ValueError(f"native {status} order {order_id} has invalid partial quantity")
         else:
             raise ValueError(f"unsupported native terminal/order state {status!r}")
@@ -164,9 +172,9 @@ def normalize_native_execution_receipts(
             group["_trade_key"] = [f"{order_id}:single"]
         group = group.sort_values(["_ts_ns", "_trade_key"], kind="stable")
 
-        qty_total = Decimal("0")
-        notional_total = Decimal("0")
-        fee_total = Decimal("0")
+        qty_total = Decimal(0)
+        notional_total = Decimal(0)
+        fee_total = Decimal(0)
         per_fill_fees: list[Decimal] = []
         order_init_ns = _epoch_ns(orders.loc[order_id, "ts_init"])
         order_last_ns = _epoch_ns(orders.loc[order_id, "ts_last"])
@@ -212,7 +220,7 @@ def normalize_native_execution_receipts(
             _money(value, "order commission")
             for value in commissions
         ]
-        if reported_fees != per_fill_fees or sum(reported_fees, Decimal("0")) != fee_total:
+        if reported_fees != per_fill_fees or sum(reported_fees, Decimal(0)) != fee_total:
             raise ValueError(f"native per-fill commission sequence differs for order {order_id}")
 
     result = pd.DataFrame(rows, columns=[
