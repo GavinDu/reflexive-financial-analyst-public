@@ -11,7 +11,8 @@ def _sessions(n=5):
 
 
 def _fill(trade_id, order_id, side, day, qty, px, fee=0.0):
-    ts = pd.Timestamp(day, tz="UTC")
+    ts = pd.Timestamp(day)
+    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
     return {
         "trade_id": trade_id,
         "client_order_id": order_id,
