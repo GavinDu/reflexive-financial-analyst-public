@@ -41,9 +41,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            requirements.txt
+          cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
         run: |
           python - <<'PY'
@@ -127,9 +125,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            requirements.txt
+          cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install application and test dependencies
@@ -164,9 +160,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            requirements.txt
+          cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install application
@@ -380,9 +374,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
-          cache-dependency-path: |
-            pyproject.toml
-            requirements.txt
+          cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install project and audit tool
