@@ -212,8 +212,10 @@ def normalize_native_execution_receipts(
         weighted = notional_total / qty_total
         if abs(weighted - avg_px) > Decimal("0.00000001"):
             raise ValueError(f"native execution VWAP differs from order {order_id}")
-        if max(group["_ts_ns"]) != order_last_ns:
-            raise ValueError(f"native last execution timestamp differs from order {order_id}")
+        if max(group["_ts_ns"]) > order_last_ns:
+            raise ValueError(f"native execution occurred after final order event for {order_id}")
+        if orders.loc[order_id, "status"] == "FILLED" and max(group["_ts_ns"]) != order_last_ns:
+            raise ValueError(f"native FILLED order timestamp differs from final execution for {order_id}")
         commissions = orders.loc[order_id, "commissions"]
         if not isinstance(commissions, (list, tuple)) or len(commissions) != len(per_fill_fees):
             raise ValueError(f"native per-fill commissions missing for order {order_id}")
