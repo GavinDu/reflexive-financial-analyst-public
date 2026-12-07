@@ -137,3 +137,13 @@ def test_input_series_not_modified_on_success():
                {"LF1": 2.0, "LF2": 0.3})
     state_distances(now, e)
     pd.testing.assert_series_equal(now, orig)
+
+
+def test_missing_event_confidence_is_rejected_before_state_filtering():
+    class MissingConfidence:
+        event_id = "missing-confidence"
+        factor_state = pd.Series({"LF1": np.nan})
+
+    cohort = [*events({"LF1": 0.0}, {"LF1": 2.0}), MissingConfidence()]
+    with pytest.raises(ValueError, match="invalid synthetic event confidence"):
+        state_distances(pd.Series({"LF1": 1.0}), cohort)
