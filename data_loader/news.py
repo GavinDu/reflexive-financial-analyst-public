@@ -130,6 +130,11 @@ class NewsEvent(BaseModel):
             raise ValueError("news source version and revision identity are required")
         if not self.license_id.strip():
             raise ValueError("news license identity is required")
+        if self.vendor_first_available_at is not None:
+            if self.vendor_first_available_at < self.published_at:
+                raise ValueError("vendor first availability precedes news publication")
+            if self.fetched_at < self.vendor_first_available_at:
+                raise ValueError("news fetched before vendor first availability")
         if self.vendor_first_available_attested:
             if (
                 self.vendor_first_available_at is None
@@ -141,10 +146,6 @@ class NewsEvent(BaseModel):
                     "vendor first-availability attestation requires timestamp, "
                     "source version, revision identity and evidence digest"
                 )
-            if self.vendor_first_available_at < self.published_at:
-                raise ValueError("vendor first availability precedes news publication")
-            if self.fetched_at < self.vendor_first_available_at:
-                raise ValueError("news fetched before vendor first availability")
         elif self.availability_evidence_sha256 is not None:
             raise ValueError("unattested news availability cannot carry evidence digest")
         if self.redistribution_allowed and self.license_terms_sha256 is None:
