@@ -25,10 +25,11 @@ def _valid_receipt() -> dict:
             {
                 "id": number,
                 "name": name,
+                "required": True,
                 "status": "completed",
                 "conclusion": "success",
                 "steps": [
-                    {"number": 1, "name": "Run required check", "conclusion": "success"}
+                    {"number": 1, "name": "Run required check", "status": "completed", "conclusion": "success"}
                 ],
             }
         )
@@ -43,7 +44,9 @@ def _valid_receipt() -> dict:
         "event": "push",
         "workflow_sha": "b" * 40,
         "workflow_path": ".github/workflows/tests.yml",
-        "pagination": {"complete": True, "reported_total": 2, "retrieved_total": 2},
+        "required_jobs": ["core-e2e", "ruff"],
+        "optional_jobs": [],
+        "pagination": {"complete": True, "reported_total": 2, "retrieved_total": 2, "page_count": 1},
         "jobs": jobs,
     }
 
@@ -257,6 +260,9 @@ def test_github_receipt_detects_incomplete_pagination() -> None:
 )
 def test_unknown_optional_job_state_blocks_qualification(field, value, message):
     receipt = _valid_receipt()
+    receipt["required_jobs"] = ["core-e2e"]
+    receipt["optional_jobs"] = ["ruff"]
+    receipt["jobs"][1]["required"] = False
     receipt["jobs"][1][field] = value
     result = qualify_receipt(
         receipt,
@@ -270,6 +276,9 @@ def test_unknown_optional_job_state_blocks_qualification(field, value, message):
 
 def test_unknown_optional_step_state_blocks_qualification():
     receipt = _valid_receipt()
+    receipt["required_jobs"] = ["core-e2e"]
+    receipt["optional_jobs"] = ["ruff"]
+    receipt["jobs"][1]["required"] = False
     receipt["jobs"][1]["steps"][0]["status"] = "mystery"
     result = qualify_receipt(
         receipt,

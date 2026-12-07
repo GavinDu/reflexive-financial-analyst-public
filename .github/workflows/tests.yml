@@ -475,20 +475,30 @@ jobs:
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
             --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
+            --required-step "Python 3.13.18 and dependency validation=Install core application and test dependencies" \
             --required-step "Python 3.13.18 and dependency validation=Verify package metadata and entry points" \
             --required-step "Full Ruff lint gate=Verify exact CPython interpreter" \
             --required-step "Full Ruff lint gate=Enforce full repository lint" \
+            --required-step "Python compilation=Verify exact CPython interpreter" \
             --required-step "Python compilation=Compile every project package and test" \
+            --required-step "Full original pytest suite (warnings are errors)=Verify exact CPython interpreter" \
             --required-step "Full original pytest suite (warnings are errors)=Run complete test suite without warning suppression" \
+            --required-step "Offline synthetic application and RFA document E2E=Verify exact CPython interpreter" \
             --required-step "Offline synthetic application and RFA document E2E=Run documented offline E2E runner" \
+            --required-step "Native VectorBT 1.2.1=Verify exact CPython interpreter" \
             --required-step "Native VectorBT 1.2.1=Verify exact native engine version" \
             --required-step "Native VectorBT 1.2.1=Execute actual VectorBT order and fill path" \
+            --required-step "Native NautilusTrader 2.0.0rc10=Verify exact CPython interpreter" \
             --required-step "Native NautilusTrader 2.0.0rc10=Verify exact native engine version" \
             --required-step "Native NautilusTrader 2.0.0rc10=Execute native v2 engine, clock, order, fee and accounting tests" \
+            --required-step "Cross-engine comparison on identical synthetic inputs=Verify exact CPython interpreter" \
             --required-step "Cross-engine comparison on identical synthetic inputs=Verify exact native engine versions" \
             --required-step "Cross-engine comparison on identical synthetic inputs=Run same-input cross-engine comparisons" \
+            --required-step "Quant accounting and reconciliation=Verify exact CPython interpreter" \
             --required-step "Quant accounting and reconciliation=Reconcile cash, positions, fees, fills and paper-only constraints" \
+            --required-step "Dependency security audit=Verify exact CPython interpreter" \
             --required-step "Dependency security audit=Audit resolved installed dependencies" \
+            --required-step "Package build and clean installation=Verify exact CPython interpreter" \
             --required-step "Package build and clean installation=Build wheel and source distribution" \
             --required-step "Package build and clean installation=Install wheel into isolated target and inspect entry points"
       - name: Execute final offline E2E and verify its archive

@@ -50,9 +50,9 @@ def qualify_receipt(
             failures.append(f"{key} is missing or invalid")
     if (
         not isinstance(receipt.get("repository"), str)
-        or "/" not in receipt["repository"]
+        or not re.fullmatch(r"[^/\\s]+/[^/\\s]+", receipt["repository"])
     ):
-        failures.append("repository identity is missing")
+        failures.append("repository identity is missing or malformed")
     if not isinstance(receipt.get("branch"), str) or not receipt["branch"]:
         failures.append("branch identity is missing")
     if not isinstance(receipt.get("event"), str) or not receipt["event"]:
@@ -78,13 +78,23 @@ def qualify_receipt(
         or any(type(value) is not int or value <= 0 for value in ids)
     ):
         failures.append("job inventory contains malformed or duplicate IDs")
+    declared_required = receipt.get("required_jobs")
+    declared_optional = receipt.get("optional_jobs")
+    if not isinstance(declared_required, list) or set(declared_required) != set(required_jobs):
+        failures.append("required job classification is missing or inconsistent")
+    if not isinstance(declared_optional, list) or set(declared_optional) & set(required_jobs):
+        failures.append("optional job classification is malformed or overlaps required jobs")
     by_name: dict[str, list[dict[str, Any]]] = {}
     for job in jobs:
         if not isinstance(job, dict):
             continue
         name = job.get("name")
-        if isinstance(name, str):
+        if isinstance(name, str) and name:
             by_name.setdefault(name, []).append(job)
+        else:
+            failures.append("job inventory contains a missing or malformed name")
+        if job.get("required") is not (name in required_jobs):
+            failures.append(f"job required/optional classification is invalid: {name}")
         if type(job.get("id")) is not int or job["id"] <= 0:
             failures.append(f"job has invalid ID: {name}")
         status = job.get("status")
@@ -93,6 +103,8 @@ def qualify_receipt(
         conclusion = job.get("conclusion")
         if conclusion is not None and conclusion not in KNOWN_CONCLUSIONS:
             failures.append(f"job has unknown conclusion: {name}")
+        if status == "completed" and conclusion is None:
+            failures.append(f"completed job has no conclusion: {name}")
         steps = job.get("steps")
         if steps is not None:
             if not isinstance(steps, list):
@@ -111,6 +123,8 @@ def qualify_receipt(
                     if not isinstance(step, dict):
                         failures.append(f"job contains malformed step: {name}")
                         continue
+                    if not isinstance(step.get("name"), str) or not step["name"]:
+                        failures.append(f"job contains step with missing or malformed name: {name}")
                     if type(step.get("number")) is not int or step["number"] <= 0:
                         failures.append(f"job contains step with invalid ID: {name}")
                     if step.get("status") not in KNOWN_STATUSES:
@@ -157,6 +171,7 @@ def qualify_receipt(
         "run_id": receipt.get("run_id"),
         "attempt": receipt.get("attempt"),
         "required_jobs": list(required_jobs),
+        "optional_jobs": list(receipt.get("optional_jobs", [])),
         "failures": failures,
     }
 
