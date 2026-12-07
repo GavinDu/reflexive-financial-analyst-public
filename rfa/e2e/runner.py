@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from rfa.e2e.archive import create_archive, verify_archive
-from rfa.e2e.offline import install_offline_network_guard
 from rfa.e2e.fixtures import (
     DEFAULT_ASOF,
     FIXTURE_SEED,
@@ -24,6 +23,7 @@ from rfa.e2e.fixtures import (
     canonical_fixture_bytes,
     canonical_fixture_sha256,
 )
+from rfa.e2e.offline import install_offline_network_guard
 
 
 def _sha(data: bytes) -> str:
