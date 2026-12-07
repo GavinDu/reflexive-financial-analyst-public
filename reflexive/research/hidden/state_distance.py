@@ -62,7 +62,7 @@ def state_distances(current_state: pd.Series, events: Sequence[object]) -> pd.Se
         if type(eid) is not str or not eid.strip() or eid in ids:
             raise ValueError("synthetic analog requires unique event identifiers")
         ids.append(eid)
-        confidence = getattr(event, "confidence", 1.0)
+        confidence = getattr(event, "confidence", None)
         if (type(confidence) not in (int, float)
                 or not 0 <= confidence <= 1 or not isfinite(confidence)):
             raise ValueError("invalid synthetic event confidence")
