@@ -228,3 +228,53 @@ def test_attested_first_available_requires_evidence_digest():
             content_sha256=_hash("payload"),
             vendor_first_available_attested=True,
         )
+
+
+def test_provider_switch_requires_explicit_source_identity():
+    vendor_a = _vintage("rev-1", source_id="vendor-a")
+    vendor_b = _vintage(
+        "rev-2",
+        source_id="vendor-b",
+        available="2026-01-03T08:00:00Z",
+        ingested="2026-01-03T09:00:00Z",
+    )
+    with pytest.raises(ValueError, match="provider is ambiguous"):
+        select_asof_vintage(
+            [vendor_a, vendor_b],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-04T16:00:00Z",
+        )
+    selected = select_asof_vintage(
+        [vendor_a, vendor_b],
+        observation_id="SPY|2026-01-01",
+        source_id="vendor-a",
+        decision_asof="2026-01-04T16:00:00Z",
+    )
+    assert selected.vintage.source_id == "vendor-a"
+
+
+def test_revision_id_cannot_be_reused_for_different_content():
+    first = _vintage("rev-1")
+    conflicting = make_source_vintage(
+        source_id="vendor-a",
+        source_version="vendor-api-v3",
+        observation_id="SPY|2026-01-01",
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at="2026-01-02T07:00:00Z",
+        first_available_at="2026-01-03T08:00:00Z",
+        ingested_at="2026-01-03T09:00:00Z",
+        revision_id="rev-1",
+        license_id="CC-BY-4.0",
+        license_terms_sha256=_hash("license terms"),
+        redistribution_allowed=True,
+        attribution_required=True,
+        content_sha256=_hash("different-payload"),
+        vendor_first_available_attested=True,
+        availability_evidence_sha256=_hash("different-attestation"),
+    )
+    with pytest.raises(ValueError, match="revision identity"):
+        select_asof_vintage(
+            [first, conflicting],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-04T16:00:00Z",
+        )
