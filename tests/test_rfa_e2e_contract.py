@@ -618,3 +618,24 @@ def test_archive_rejects_file_replaced_by_symlink_between_stat_and_open(
         archive_module._safe_regular_files(source)
     assert swapped is True
     assert outside.read_text(encoding="utf-8") == "attacker-controlled"
+
+
+
+def test_archive_rejects_symlinked_archive_input_and_output(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "payload.txt").write_text("evidence", encoding="utf-8")
+    target = tmp_path / "target.zip"
+    target.write_bytes(b"do not follow")
+    output_link = tmp_path / "output-link.zip"
+    output_link.symlink_to(target)
+    with pytest.raises(ValueError, match="destination"):
+        create_archive(source, output_link)
+    assert target.read_bytes() == b"do not follow"
+
+    valid_archive = tmp_path / "valid.zip"
+    create_archive(source, valid_archive)
+    input_link = tmp_path / "input-link.zip"
+    input_link.symlink_to(valid_archive)
+    with pytest.raises(ValueError, match="regular, unlinked"):
+        verify_archive(input_link)
