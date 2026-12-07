@@ -225,13 +225,18 @@ def similar_events(current_state: pd.Series, events: list[EventRecord],
     """Closest historical events by latent-state distance."""
     if not isinstance(events, (list, tuple)) or not 1 <= len(events) <= 10000:
         raise ValueError("synthetic analog requires bounded historical events")
+    eligible = []
     for event in events:
-        _strict_event_confidence(event)
-    d = state_distances(current_state, events)
+        confidence = _strict_event_confidence(event)
+        if confidence > 0:
+            eligible.append(event)
+    if len(eligible) < 2:
+        raise ValueError("synthetic analog lacks two positive-confidence event states")
+    d = state_distances(current_state, eligible)
     d = d.replace([np.inf, -np.inf], np.nan).dropna().nsmallest(n)
     rows = []
     for eid in d.index:
-        e = next(e for e in events if e.event_id == eid)
+        e = next(e for e in eligible if e.event_id == eid)
         rows.append({"event_id": eid, "date": e.date, "label": e.label,
                      "event_type": e.event_type, "distance": float(d[eid]),
                      "confidence": e.confidence})
