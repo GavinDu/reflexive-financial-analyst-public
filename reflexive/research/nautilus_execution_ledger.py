@@ -94,7 +94,7 @@ def normalize_native_execution_receipts(
             "qty", "px", "ts_ns", "fee",
         ])
     if not {
-        "status", "quantity", "filled_qty", "avg_px", "ts_last",
+        "status", "quantity", "filled_qty", "avg_px", "ts_init", "ts_last",
         "side", "instrument_id", "commissions",
     }.issubset(orders.columns) or not {
         "instrument_id", "order_side", "last_qty", "last_px",
@@ -168,7 +168,10 @@ def normalize_native_execution_receipts(
         notional_total = Decimal("0")
         fee_total = Decimal("0")
         per_fill_fees: list[Decimal] = []
+        order_init_ns = _epoch_ns(orders.loc[order_id, "ts_init"])
         order_last_ns = _epoch_ns(orders.loc[order_id, "ts_last"])
+        if int(group["_ts_ns"].min()) < order_init_ns:
+            raise ValueError(f"native execution preceded order initiation for {order_id}")
         for execution in group.to_dict(orient="records"):
             qty = _decimal(execution["last_qty"], "execution quantity")
             px = _decimal(execution["last_px"], "execution price")
