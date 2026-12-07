@@ -55,7 +55,9 @@ def build_fixture(
     if end.tzinfo is None:
         raise ValueError("asof must include an explicit timezone")
     end = end.tz_convert("UTC")
-    index = pd.bdate_range(end=end, periods=periods, tz="UTC")
+    index = pd.bdate_range(
+        end=end, periods=periods, tz="UTC", normalize=False
+    )
     rng = np.random.default_rng(seed)
     innovations = rng.normal(
         loc=np.array([0.00025, 0.00008, 0.00015]),
@@ -138,7 +140,11 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
     if asof.tzinfo is None or asof.tz_convert("UTC") != index[-1]:
         raise ValueError("synthetic as-of timestamp must equal the final market bar")
     canonical_calendar = pd.bdate_range(
-        start=index[0], end=index[-1], freq="B", tz="UTC"
+        start=index[0],
+        end=index[-1],
+        freq="B",
+        tz="UTC",
+        normalize=False,
     )
     if not index.equals(canonical_calendar):
         raise ValueError("synthetic calendar has missing or unexpected business sessions")
@@ -200,7 +206,7 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
     ):
         raise ValueError("synthetic numerical tolerances are invalid")
     if not isinstance(fixture.events, tuple):
-        raise ValueError("synthetic events must be an ordered tuple")
+        raise TypeError("synthetic events must be an ordered tuple")
     previous = None
     seen_event_ids: set[str] = set()
     asof_utc = pd.Timestamp(fixture.asof).tz_convert("UTC")
