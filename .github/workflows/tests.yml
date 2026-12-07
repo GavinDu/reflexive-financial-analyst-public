@@ -27,6 +27,8 @@ env:
   RFA_OFFLINE: "1"
   RFA_E2E: "1"
   RFA_ALLOW_NETWORK: "0"
+  RFA_TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  RFA_TESTED_BRANCH: ${{ github.head_ref || github.ref_name }}
 
 jobs:
   environment:
@@ -35,6 +37,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -71,6 +75,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -99,6 +105,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -115,6 +123,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -145,6 +155,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -176,6 +188,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -199,6 +213,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -222,6 +238,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -250,6 +268,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -271,6 +291,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -294,6 +316,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -338,6 +362,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -366,52 +392,109 @@ jobs:
         run: |
           mkdir -p artifacts/qualification
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > artifacts/qualification/workflow-run.json
-          gh api --paginate --jq '.jobs[]' "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" | jq -s '{jobs: .}' > artifacts/qualification/workflow-jobs.json
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
           python - <<'PY'
-          import json, os
+          import json, os, subprocess
           from pathlib import Path
+          from rfa.e2e.qualification import receipt_from_github
           run = json.loads(Path("artifacts/qualification/workflow-run.json").read_text())
+          pages = json.loads(Path("artifacts/qualification/workflow-job-pages.json").read_text())
+          tested_sha = os.environ["RFA_TESTED_SHA"]
+          checkout_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           assert run["id"] == int(os.environ["GITHUB_RUN_ID"])
           assert run["run_attempt"] == int(os.environ["GITHUB_RUN_ATTEMPT"])
           assert run["event"] == os.environ["GITHUB_EVENT_NAME"]
-          assert run["head_sha"]
-          jobs = json.loads(Path("artifacts/qualification/workflow-jobs.json").read_text())
-          assert isinstance(jobs.get("jobs"), list) and jobs["jobs"]
-          assert all(job.get("id") and job.get("name") for job in jobs["jobs"])
-          current = "Exact-HEAD qualification and evidence archive"
-          assert all(
-              job.get("conclusion") is not None
-              for job in jobs["jobs"] if job.get("name") != current
-          ), "a completed diagnostic job has no final conclusion"
-          assert all(
-              all(step.get("name") and step.get("number") is not None
-                  for step in job.get("steps", []))
-              for job in jobs["jobs"]
+          assert run["head_sha"] == tested_sha, "workflow API head SHA differs from tested source"
+          assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
+          assert run.get("path") == ".github/workflows/tests.yml"
+          required_jobs = [
+              "Python 3.13.18 and dependency validation",
+              "Full Ruff lint gate",
+              "Python compilation",
+              "Full original pytest suite (warnings are errors)",
+              "Offline synthetic application and RFA document E2E",
+              "Native VectorBT 1.2.1",
+              "Native NautilusTrader 2.0.0rc10",
+              "Cross-engine comparison on identical synthetic inputs",
+              "Quant accounting and reconciliation",
+              "Dependency security audit",
+              "Package build and clean installation",
+          ]
+          receipt = receipt_from_github(
+              run, pages, workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"]
           )
-          workflow_evidence = {
-              "repository": os.environ["GITHUB_REPOSITORY"],
-              "branch": os.environ["GITHUB_REF_NAME"],
-              "commit_sha": os.environ["GITHUB_SHA"],
-              "checkout_sha": __import__("subprocess").check_output(
-                  ["git", "rev-parse", "HEAD"], text=True
-              ).strip(),
-              "workflow_id": run["workflow_id"],
-              "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"],
-              "workflow_path": run["path"],
-              "run_id": str(run["id"]),
-              "run_attempt": str(run["run_attempt"]),
-              "event": run["event"],
-              "head_sha": run["head_sha"],
-              "jobs": jobs["jobs"],
+          receipt["checkout_sha"] = checkout_sha
+          receipt["required_jobs"] = required_jobs
+          receipt["optional_jobs"] = [
+              job["name"] for job in receipt["jobs"]
+              if job.get("name") not in required_jobs
+          ]
+          for job in receipt["jobs"]:
+              job["required"] = job.get("name") in required_jobs
+          assert receipt["pagination"]["complete"], "GitHub job pagination is incomplete"
+          assert receipt["pagination"]["retrieved_total"] == len(receipt["jobs"])
+          Path("artifacts/qualification/workflow-receipt.json").write_text(
+              json.dumps(receipt, sort_keys=True, indent=2) + "\n"
+          )
+          evidence = {
+              "repository": receipt["repository"],
+              "branch": receipt["branch"],
+              "commit_sha": tested_sha,
+              "checkout_sha": checkout_sha,
+              "workflow_id": receipt["workflow_id"],
+              "workflow_sha": receipt["workflow_sha"],
+              "workflow_path": receipt["workflow_path"],
+              "run_id": str(receipt["run_id"]),
+              "run_attempt": str(receipt["attempt"]),
+              "event": receipt["event"],
+              "head_sha": receipt["head_sha"],
+              "jobs": receipt["jobs"],
+              "pagination": receipt["pagination"],
+              "required_jobs": receipt["required_jobs"],
+              "optional_jobs": receipt["optional_jobs"],
           }
-          assert workflow_evidence["checkout_sha"] == workflow_evidence["commit_sha"]
           Path("artifacts/qualification/workflow-evidence.json").write_text(
-              json.dumps(workflow_evidence, sort_keys=True, indent=2) + "\n"
+              json.dumps(evidence, sort_keys=True, indent=2) + "\n"
           )
           PY
+      - name: Validate exact-HEAD workflow and job receipts
+        run: |
+          python -m rfa.e2e.qualification \
+            --receipt artifacts/qualification/workflow-receipt.json \
+            --expected-sha "$RFA_TESTED_SHA" \
+            --output artifacts/qualification/qualification.json \
+            --required-job "Python 3.13.18 and dependency validation" \
+            --required-job "Full Ruff lint gate" \
+            --required-job "Python compilation" \
+            --required-job "Full original pytest suite (warnings are errors)" \
+            --required-job "Offline synthetic application and RFA document E2E" \
+            --required-job "Native VectorBT 1.2.1" \
+            --required-job "Native NautilusTrader 2.0.0rc10" \
+            --required-job "Cross-engine comparison on identical synthetic inputs" \
+            --required-job "Quant accounting and reconciliation" \
+            --required-job "Dependency security audit" \
+            --required-job "Package build and clean installation" \
+            --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
+            --required-step "Python 3.13.18 and dependency validation=Verify package metadata and entry points" \
+            --required-step "Full Ruff lint gate=Verify exact CPython interpreter" \
+            --required-step "Full Ruff lint gate=Enforce full repository lint" \
+            --required-step "Python compilation=Compile every project package and test" \
+            --required-step "Full original pytest suite (warnings are errors)=Run complete test suite without warning suppression" \
+            --required-step "Offline synthetic application and RFA document E2E=Run documented offline E2E runner" \
+            --required-step "Native VectorBT 1.2.1=Verify exact native engine version" \
+            --required-step "Native VectorBT 1.2.1=Execute actual VectorBT order and fill path" \
+            --required-step "Native NautilusTrader 2.0.0rc10=Verify exact native engine version" \
+            --required-step "Native NautilusTrader 2.0.0rc10=Execute native v2 engine, clock, order, fee and accounting tests" \
+            --required-step "Cross-engine comparison on identical synthetic inputs=Verify exact native engine versions" \
+            --required-step "Cross-engine comparison on identical synthetic inputs=Run same-input cross-engine comparisons" \
+            --required-step "Quant accounting and reconciliation=Reconcile cash, positions, fees, fills and paper-only constraints" \
+            --required-step "Dependency security audit=Audit resolved installed dependencies" \
+            --required-step "Package build and clean installation=Build wheel and source distribution" \
+            --required-step "Package build and clean installation=Install wheel into isolated target and inspect entry points"
       - name: Execute final offline E2E and verify its archive
         env:
           RFA_WORKFLOW_EVIDENCE_PATH: artifacts/qualification/workflow-evidence.json
+          RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
         run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Enforce every required independent job conclusion
         if: always()

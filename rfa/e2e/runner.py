@@ -313,8 +313,8 @@ def run_e2e(
 
             execution = {
                 "repository": os.getenv("GITHUB_REPOSITORY", "local"),
-                "branch": os.getenv("GITHUB_REF_NAME", "local"),
-                "commit_sha": os.getenv("GITHUB_SHA", "local"),
+                "branch": os.getenv("RFA_TESTED_BRANCH", os.getenv("GITHUB_REF_NAME", "local")),
+                "commit_sha": os.getenv("RFA_TESTED_SHA", os.getenv("GITHUB_SHA", "local")),
                 "workflow_id": os.getenv("GITHUB_WORKFLOW_ID"),
                 "workflow_sha": os.getenv("GITHUB_WORKFLOW_SHA"),
                 "event": os.getenv("GITHUB_EVENT_NAME"),
@@ -331,9 +331,13 @@ def run_e2e(
                 )
                 if not isinstance(workflow_evidence, dict):
                     raise RuntimeError("workflow evidence must be a JSON object")
-                if workflow_evidence.get("commit_sha") != execution["commit_sha"]:
+                if (
+                    workflow_evidence.get("commit_sha") != execution["commit_sha"]
+                    or workflow_evidence.get("checkout_sha") != execution["commit_sha"]
+                    or workflow_evidence.get("head_sha") != execution["commit_sha"]
+                ):
                     raise RuntimeError(
-                        "workflow evidence commit differs from tested HEAD"
+                        "workflow evidence commit/checkout/head differs from tested HEAD"
                     )
                 if workflow_evidence.get("run_id") != execution["workflow_run_id"]:
                     raise RuntimeError(
@@ -346,7 +350,39 @@ def run_e2e(
                     raise RuntimeError(
                         "workflow evidence attempt differs from execution"
                     )
+                qualification_path = os.getenv("RFA_QUALIFICATION_PATH")
+                if not qualification_path:
+                    raise RuntimeError("exact-HEAD qualification receipt path is missing")
+                qualification = json.loads(
+                    Path(qualification_path).read_text(encoding="utf-8")
+                )
+                if (
+                    qualification.get("qualified") is not True
+                    or qualification.get("target_sha") != execution["commit_sha"]
+                ):
+                    raise RuntimeError("exact-HEAD workflow qualification did not pass")
+                execution.update(
+                    {
+                        "repository": workflow_evidence.get("repository"),
+                        "branch": workflow_evidence.get("branch"),
+                        "workflow_id": workflow_evidence.get("workflow_id"),
+                        "workflow_sha": workflow_evidence.get("workflow_sha"),
+                        "event": workflow_evidence.get("event"),
+                        "workflow_run_id": str(workflow_evidence.get("run_id")),
+                        "workflow_attempt": str(workflow_evidence.get("run_attempt")),
+                    }
+                )
                 _write_json(evidence / "workflow-evidence.json", workflow_evidence)
+                _write_json(
+                    evidence / "jobs.json",
+                    {
+                        "pagination": workflow_evidence.get("pagination"),
+                        "required_jobs": workflow_evidence.get("required_jobs"),
+                        "optional_jobs": workflow_evidence.get("optional_jobs"),
+                        "jobs": workflow_evidence.get("jobs"),
+                    },
+                )
+                _write_json(evidence / "qualification.json", qualification)
             _write_json(evidence / "execution.json", execution)
             result = create_archive(
                 evidence,

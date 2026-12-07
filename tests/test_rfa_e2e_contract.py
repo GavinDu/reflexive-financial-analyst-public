@@ -42,6 +42,7 @@ def _valid_receipt() -> dict:
         "attempt": 1,
         "event": "push",
         "workflow_sha": "b" * 40,
+        "workflow_path": ".github/workflows/tests.yml",
         "pagination": {"complete": True, "reported_total": 2, "retrieved_total": 2},
         "jobs": jobs,
     }
@@ -239,10 +240,12 @@ def test_github_receipt_detects_incomplete_pagination() -> None:
         "head_branch": "main",
         "event": "push",
         "repository": {"full_name": "example/rfa"},
+        "path": ".github/workflows/tests.yml",
     }
     pages = [{"total_count": 2, "jobs": [{"id": 1}]}]
     receipt = receipt_from_github(run, pages, workflow_sha="b" * 40)
     assert receipt["pagination"]["complete"] is False
+    assert receipt["workflow_path"] == ".github/workflows/tests.yml"
 
 
 @pytest.mark.parametrize(
@@ -314,3 +317,13 @@ def test_archive_rejects_oversized_source_and_nonregular_member(tmp_path: Path) 
         zipped.writestr(info, b"not a regular file")
     with pytest.raises(ValueError, match="unsafe archive member"):
         verify_archive(nonregular)
+
+
+def test_wrong_workflow_definition_path_blocks_qualification() -> None:
+    receipt = _valid_receipt()
+    receipt["workflow_path"] = ".github/workflows/other.yml"
+    result = qualify_receipt(
+        receipt, expected_sha=SHA, required_jobs=("core-e2e", "ruff")
+    )
+    assert result["qualified"] is False
+    assert any("workflow definition path" in failure for failure in result["failures"])

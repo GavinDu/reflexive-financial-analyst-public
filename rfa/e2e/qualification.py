@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+EXPECTED_WORKFLOW_PATH = ".github/workflows/tests.yml"
 SUCCESS = {"success"}
 KNOWN_CONCLUSIONS = {
     "success",
@@ -39,6 +40,8 @@ def qualify_receipt(
         failures.append("workflow head SHA does not match exact target SHA")
     if receipt.get("checkout_sha") != expected_sha:
         failures.append("checked-out source SHA does not match exact target SHA")
+    if receipt.get("workflow_path") != EXPECTED_WORKFLOW_PATH:
+        failures.append("workflow definition path is missing or unexpected")
     for key in ("workflow_sha",):
         if not isinstance(receipt.get(key), str) or not SHA_RE.fullmatch(receipt[key]):
             failures.append(f"{key} is missing or malformed")
@@ -55,14 +58,25 @@ def qualify_receipt(
     if not isinstance(receipt.get("event"), str) or not receipt["event"]:
         failures.append("event identity is missing")
     pagination = receipt.get("pagination")
-    if not isinstance(pagination, dict) or pagination.get("complete") is not True:
-        failures.append("job pagination is incomplete")
+    if (
+        not isinstance(pagination, dict)
+        or pagination.get("complete") is not True
+        or type(pagination.get("reported_total")) is not int
+        or type(pagination.get("retrieved_total")) is not int
+        or pagination["reported_total"] != pagination["retrieved_total"]
+        or pagination["retrieved_total"] < 1
+    ):
+        failures.append("job pagination is incomplete or inconsistent")
     jobs = receipt.get("jobs")
     if not isinstance(jobs, list):
         failures.append("job inventory is missing")
         jobs = []
     ids = [job.get("id") for job in jobs if isinstance(job, dict)]
-    if len(ids) != len(jobs) or len(ids) != len(set(ids)):
+    if (
+        len(ids) != len(jobs)
+        or len(ids) != len(set(ids))
+        or any(type(value) is not int or value <= 0 for value in ids)
+    ):
         failures.append("job inventory contains malformed or duplicate IDs")
     by_name: dict[str, list[dict[str, Any]]] = {}
     for job in jobs:
@@ -84,6 +98,15 @@ def qualify_receipt(
             if not isinstance(steps, list):
                 failures.append(f"job step inventory is malformed: {name}")
             else:
+                step_numbers = [step.get("number") for step in steps if isinstance(step, dict)]
+                step_names = [step.get("name") for step in steps if isinstance(step, dict)]
+                if (
+                    len(step_numbers) != len(steps)
+                    or len(step_numbers) != len(set(step_numbers))
+                    or any(type(value) is not int or value <= 0 for value in step_numbers)
+                    or len(step_names) != len(set(step_names))
+                ):
+                    failures.append(f"job step inventory has malformed or duplicate IDs/names: {name}")
                 for step in steps:
                     if not isinstance(step, dict):
                         failures.append(f"job contains malformed step: {name}")
@@ -122,7 +145,7 @@ def qualify_receipt(
             step = by_step.get(step_name)
             if step is None:
                 failures.append(f"required step missing: {name}/{step_name}")
-            elif step.get("conclusion") not in SUCCESS:
+            elif step.get("status") != "completed" or step.get("conclusion") not in SUCCESS:
                 failures.append(
                     f"required step did not succeed: {name}/{step_name} "
                     f"({step.get('conclusion')})"
@@ -166,6 +189,7 @@ def receipt_from_github(
         "attempt": run.get("run_attempt"),
         "event": run.get("event"),
         "workflow_sha": workflow_sha,
+        "workflow_path": run.get("path"),
         "pagination": {
             "complete": complete,
             "reported_total": total,
