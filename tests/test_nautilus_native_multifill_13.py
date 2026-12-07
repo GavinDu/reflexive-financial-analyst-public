@@ -113,8 +113,8 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
         bar_execution=True,
         liquidity_consumption=True,
         fee_model=MakerTakerFeeModel(
-            maker_rate=Decimal("0"),
-            taker_rate=Decimal("0"),
+            maker_rate=Decimal(0),
+            taker_rate=Decimal(0),
         ),
     )
     engine.add_instrument(instrument)
