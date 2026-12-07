@@ -52,11 +52,11 @@ def test_explicit_typed_car_mode_preserves_unit_clocks_and_blocks_broker():
 
 
 def test_default_legacy_api_unchanged_and_no_typed_result():
-    idx, residuals, factors, raw, _, _now = setup()
+    _idx, residuals, factors, raw, _, _now = setup()
     legacy = make_events(raw, residuals, factors)
     result = synthetic_event(_now, legacy, ["SPY", "QQQ"], horizon="5d")
     assert isinstance(result, dict)
-    assert set(["weights", "response", "contributors", "ess", "sigma", "horizon"]).issubset(result)
+    assert {"weights", "response", "contributors", "ess", "sigma", "horizon"}.issubset(result)
     assert result["response"]["SPY"] <= 0
 
 
@@ -69,7 +69,7 @@ def test_typed_mode_does_not_invoke_old_legacy_matrix(monkeypatch):
 
 
 def test_valid_minus_115_percent_residual_survives_in_typed_not_price():
-    idx, residuals, factors, raw, evs, _now = setup()
+    idx, residuals, factors, raw, _evs, _now = setup()
     residuals.iloc[0, 0] = -1.15
     revised = make_events(raw, residuals, factors, attach_arithmetic_car=True)
     result = typed(revised, idx=idx)
