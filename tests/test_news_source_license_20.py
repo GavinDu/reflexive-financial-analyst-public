@@ -9,7 +9,6 @@ from data_loader.news import (
     EventType,
     NewsDB,
     NewsEvent,
-    require_news_redistributable,
 )
 
 
