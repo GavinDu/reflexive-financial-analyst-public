@@ -274,6 +274,15 @@ def select_asof_vintage(
         raise ValueError(
             "no source vintage is verifiably available as-of the decision cutoff"
         )
+    candidate_sources = {item.source_id for item in candidates}
+    if source_id is None and len(candidate_sources) > 1:
+        raise ValueError("source provider is ambiguous; explicit source_id is required")
+    revision_receipts = {}
+    for item in candidates:
+        previous = revision_receipts.get(item.revision_id)
+        if previous is not None and previous != item.source_receipt_sha256:
+            raise ValueError("source revision identity has conflicting receipts")
+        revision_receipts[item.revision_id] = item.source_receipt_sha256
     latest_time = max(item.first_available_at for item in candidates)
     latest = [item for item in candidates if item.first_available_at == latest_time]
     if len(latest) != 1:
