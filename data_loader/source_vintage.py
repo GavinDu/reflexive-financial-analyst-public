@@ -7,7 +7,7 @@ opt-in and only when ingestion preceded the decision cutoff.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
@@ -163,8 +163,12 @@ def make_source_vintage(
         optional=True,
     )
 
+    if ingested < event:
+        raise ValueError("local ingestion precedes observation event time")
     if published is not None and published < event:
         raise ValueError("source publication precedes observation event time")
+    if published is not None and ingested < published:
+        raise ValueError("local ingestion precedes source publication")
     if available is not None:
         if published is not None and available < published:
             raise ValueError("first availability precedes source publication")
@@ -197,11 +201,9 @@ def make_source_vintage(
         availability_evidence_sha256=evidence_hash,
         source_receipt_sha256="0" * 64,
     )
-    return SourceVintage(
-        **{
-            **provisional.__dict__,
-            "source_receipt_sha256": _digest(_vintage_payload(provisional)),
-        }
+    return replace(
+        provisional,
+        source_receipt_sha256=_digest(_vintage_payload(provisional)),
     )
 
 
