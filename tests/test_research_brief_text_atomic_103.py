@@ -152,7 +152,12 @@ def test_hostile_line_and_unicode_control_injection_fails_closed(mutate, field):
 def test_malformed_markdown_collections_cannot_be_rendered_as_data(mutate, field):
     doc = _doc()
     mutate(doc)
-    with pytest.raises(ValueError, match="invalid RFA brief " + field):
+    error = (
+        TypeError
+        if field in {"blocked orders collection", "blocked order entry"}
+        else ValueError
+    )
+    with pytest.raises(error, match="invalid RFA brief " + field):
         brief(doc)
 
 
