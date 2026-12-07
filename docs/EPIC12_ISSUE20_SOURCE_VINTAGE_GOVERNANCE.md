@@ -104,8 +104,9 @@ the current SQLite view and append-only revision payloads.
 
 `ObservedClose` preserves source version/revision, publication and ingestion
 clocks, license metadata and availability evidence. Its point-in-time lookup
-requires vendor first-availability attestation by default. Synthetic fixture
-callers must explicitly opt out.
+requires vendor first-availability attestation by default. Explicit local
+fixture mode uses the immutable ingestion timestamp and never treats an
+unattested provider availability claim as a vendor first-known time.
 
 `read_consumed_eod_csv` records local file/content hashes, source identity,
 ingestion time, and explicit unknown vendor availability and license defaults.
