@@ -10,6 +10,7 @@ from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 EXPECTED_WORKFLOW_PATH = ".github/workflows/tests.yml"
+MAX_WORKFLOW_ATTEMPTS = 3
 SUCCESS = {"success"}
 KNOWN_CONCLUSIONS = {
     "success",
@@ -55,6 +56,13 @@ def qualify_receipt(
     for key in ("workflow_id", "run_id", "attempt"):
         if type(receipt.get(key)) is not int or receipt[key] <= 0:
             failures.append(f"{key} is missing or invalid")
+    if (
+        type(receipt.get("attempt")) is int
+        and receipt["attempt"] > MAX_WORKFLOW_ATTEMPTS
+    ):
+        failures.append(
+            f"workflow attempt exceeds maximum of {MAX_WORKFLOW_ATTEMPTS}"
+        )
     repository = receipt.get("repository")
     if (
         not isinstance(repository, str)

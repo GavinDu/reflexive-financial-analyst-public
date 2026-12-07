@@ -47,11 +47,13 @@ Run the same application-level E2E command used by CI:
 bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
 ```
 
-Equivalent module invocation:
+Direct module invocation (Python-level network guard only; no OS firewall):
 
 ```bash
 python -m rfa.e2e.runner --output-dir artifacts/e2e --timeout 90
 ```
+
+This direct invocation is diagnostic only. For the strict offline guarantee, always use the wrapper command above; it blocks IPv4 and IPv6 outbound traffic.
 
 The runner creates a clean temporary workspace, checks the installed package and CLI entry points, builds canonical synthetic fixtures, executes the research backtest, exercises the composed `rfa-question -> rfa-answer` document pipeline, executes the synthetic strategy application, and validates the fail-closed paper-only gate. It records stage-level evidence and creates a SHA-256-manifested archive, then verifies that archive before returning success.
 
@@ -64,7 +66,7 @@ The runner installs the Python-level guard in both its own process and child pro
 ```bash
 ruff check .
 python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
-pytest -W error -q
+bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q
 ```
 
 Warnings are escalated for pytest itself. Do not set a process-wide `PYTHONWARNINGS=error` during editable installation: setuptools emits an informational editable-install warning that is unrelated to application tests.
@@ -92,7 +94,7 @@ The final qualification job checks the checkout SHA against the tested event SHA
 
 The E2E runner writes structured stage results, canonical fixture and output files, stdout/stderr, execution identity, and the verified archive under the selected output directory. In GitHub Actions, workflow metadata includes repository, branch, tested checkout SHA, workflow identity, run ID, attempt, event, jobs, and steps.
 
-Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete run is not qualification evidence. A retry is a new workflow attempt; preserve the prior attempt and its artifacts rather than overwriting them. Artifacts are named by run ID and attempt.
+Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete run is not qualification evidence. A workflow run permits at most **three attempts** (the initial attempt plus two retries). An attempt above three cannot qualify. Every attempt is a distinct immutable evidence record; preserve earlier attempts rather than overwriting them. Qualification artifacts are named by run ID and attempt and retained for 90 days.
 
 ## Failure diagnosis
 

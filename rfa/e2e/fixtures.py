@@ -124,12 +124,24 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
     if (
         not isinstance(index, pd.DatetimeIndex)
         or index.tz is None
+        or str(index.tz) != "UTC"
         or not index.is_unique
         or not index.is_monotonic_increasing
     ):
         raise ValueError(
-            "synthetic timestamps must be unique, ordered and timezone-aware"
+            "synthetic timestamps must be unique, ordered and UTC timezone-aware"
         )
+    try:
+        asof = pd.Timestamp(fixture.asof)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("synthetic as-of timestamp is invalid") from exc
+    if asof.tzinfo is None or asof.tz_convert("UTC") != index[-1]:
+        raise ValueError("synthetic as-of timestamp must equal the final market bar")
+    canonical_calendar = pd.bdate_range(
+        start=index[0], end=index[-1], freq="B", tz="UTC"
+    )
+    if not index.equals(canonical_calendar):
+        raise ValueError("synthetic calendar has missing or unexpected business sessions")
     for name, frame in (
         ("close", fixture.close),
         ("volume", fixture.volume),
@@ -143,12 +155,14 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
             or not np.isfinite(frame.to_numpy(dtype=float)).all()
         ):
             raise ValueError(f"{name} contains duplicate columns or nonfinite values")
-    if tuple(fixture.close.columns) != SYNTHETIC_SYMBOLS:
-        raise ValueError(
-            "synthetic symbol ordering differs from the canonical contract"
-        )
-    if not set(REQUIRED_FACTORS).issubset(fixture.factors.columns):
-        raise ValueError("required synthetic factors are missing")
+    for name in ("close", "volume", "weights"):
+        frame = getattr(fixture, name)
+        if tuple(frame.columns) != SYNTHETIC_SYMBOLS:
+            raise ValueError(
+                f"{name} symbol ordering differs from the canonical contract"
+            )
+    if tuple(fixture.factors.columns[: len(REQUIRED_FACTORS)]) != REQUIRED_FACTORS:
+        raise ValueError("required synthetic factors are missing or out of order")
     close_values = fixture.close.to_numpy(dtype=float)
     if (close_values <= 0).any():
         raise ValueError("synthetic prices must be positive")
@@ -156,8 +170,9 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
         close_values * 100.0, np.rint(close_values * 100.0), rtol=0.0, atol=1e-8
     ):
         raise ValueError("synthetic equity prices must use the USD cent grid")
-    if (fixture.volume.to_numpy(dtype=float) < 0).any():
-        raise ValueError("synthetic volume must be nonnegative")
+    volume_values = fixture.volume.to_numpy(dtype=float)
+    if (volume_values < 0).any() or not np.equal(volume_values, np.floor(volume_values)).all():
+        raise ValueError("synthetic volume must be nonnegative whole units")
     weights = fixture.weights.to_numpy(dtype=float)
     gross = np.abs(weights).sum(axis=1)
     if (weights < 0).any() or (gross > 1.0 + 1e-12).any():
@@ -165,20 +180,63 @@ def validate_fixture(fixture: SyntheticFixture) -> None:
     if (weights.sum(axis=1) > 1.0 + 1e-12).any():
         raise ValueError("synthetic portfolio weights exceed fully funded capital")
     if fixture.expected_outputs is not None and (
-        set(fixture.expected_outputs) != set(EXPECTED_OUTPUTS)
-        or not np.isfinite(list(fixture.expected_outputs.values())).all()
+        not isinstance(fixture.expected_outputs, dict)
+        or set(fixture.expected_outputs) != set(EXPECTED_OUTPUTS)
+        or any(
+            type(value) not in (int, float) or not np.isfinite(float(value))
+            for value in fixture.expected_outputs.values()
+        )
     ):
         raise ValueError("synthetic expected outputs are malformed")
-    if set(fixture.numerical_tolerances) != set(NUMERICAL_TOLERANCES) or any(
-        not np.isfinite(value) or value <= 0
-        for value in fixture.numerical_tolerances.values()
+    if (
+        not isinstance(fixture.numerical_tolerances, dict)
+        or set(fixture.numerical_tolerances) != set(NUMERICAL_TOLERANCES)
+        or any(
+            type(value) not in (int, float)
+            or not np.isfinite(float(value))
+            or value <= 0
+            for value in fixture.numerical_tolerances.values()
+        )
     ):
         raise ValueError("synthetic numerical tolerances are invalid")
+    if not isinstance(fixture.events, tuple):
+        raise ValueError("synthetic events must be an ordered tuple")
     previous = None
+    seen_event_ids: set[str] = set()
+    asof_utc = pd.Timestamp(fixture.asof).tz_convert("UTC")
     for event in fixture.events:
-        observed = pd.Timestamp(event["observed_at"])
-        available = pd.Timestamp(event["available_at"])
-        if observed.tzinfo is None or available.tzinfo is None or available < observed:
+        if not isinstance(event, dict):
+            raise TypeError("synthetic event must be a mapping")
+        event_id = event.get("event_id")
+        event_type = event.get("event_type")
+        source = event.get("source")
+        severity = event.get("severity")
+        if (
+            not isinstance(event_id, str)
+            or not event_id
+            or event_id in seen_event_ids
+            or not isinstance(event_type, str)
+            or not event_type
+            or not isinstance(source, str)
+            or not source
+            or type(severity) not in (int, float)
+            or not np.isfinite(float(severity))
+            or not 0.0 <= float(severity) <= 1.0
+        ):
+            raise ValueError("synthetic event identity, type, severity or provenance is invalid")
+        seen_event_ids.add(event_id)
+        try:
+            observed = pd.Timestamp(event["observed_at"])
+            available = pd.Timestamp(event["available_at"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("synthetic event timestamps are malformed") from exc
+        if (
+            observed.tzinfo is None
+            or available.tzinfo is None
+            or observed.tz_convert("UTC") not in index
+            or available.tz_convert("UTC") < observed.tz_convert("UTC")
+            or available.tz_convert("UTC") > asof_utc
+        ):
             raise ValueError("synthetic event clocks or provenance are invalid")
         if previous is not None and observed < previous:
             raise ValueError("synthetic events are not chronologically ordered")

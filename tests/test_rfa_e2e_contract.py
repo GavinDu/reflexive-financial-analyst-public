@@ -6,14 +6,21 @@ import os
 import subprocess
 import sys
 import zipfile
+from dataclasses import replace
 from pathlib import Path
+
+import numpy as np
 
 import pytest
 
 from reflexive.research.backtest import backtest
 from rfa.e2e.archive import create_archive, verify_archive
 from rfa.e2e.fixtures import build_fixture, canonical_fixture_sha256, validate_fixture
-from rfa.e2e.qualification import qualify_receipt, receipt_from_github
+from rfa.e2e.qualification import (
+    MAX_WORKFLOW_ATTEMPTS,
+    qualify_receipt,
+    receipt_from_github,
+)
 from rfa.e2e.runner import _archive_evidence
 
 SHA = "a" * 40
@@ -127,6 +134,84 @@ def test_fixture_rejects_misaligned_timestamp_and_invalid_weights() -> None:
     fixture.weights.iloc[:, 0] = 1.5
     with pytest.raises(ValueError, match="weights"):
         validate_fixture(fixture)
+
+
+def test_fixture_rejects_empty_data_missing_factors_and_nonfinite_values() -> None:
+    fixture = build_fixture()
+    with pytest.raises(ValueError, match="non-empty"):
+        validate_fixture(replace(fixture, close=fixture.close.iloc[:0]))
+    with pytest.raises(ValueError, match="required synthetic factors"):
+        validate_fixture(
+            replace(fixture, factors=fixture.factors.drop(columns=["momentum_5d"]))
+        )
+    for value in (np.nan, np.inf, -np.inf):
+        factors = fixture.factors.copy()
+        factors.iloc[5, 0] = value
+        with pytest.raises(ValueError, match="nonfinite"):
+            validate_fixture(replace(fixture, factors=factors))
+
+
+def test_fixture_rejects_missing_calendar_asof_and_event_leakage() -> None:
+    fixture = build_fixture()
+    missing_index = fixture.close.index[10]
+    with pytest.raises(ValueError, match="calendar"):
+        validate_fixture(
+            replace(
+                fixture,
+                close=fixture.close.drop(index=missing_index),
+                volume=fixture.volume.drop(index=missing_index),
+                factors=fixture.factors.drop(index=missing_index),
+                weights=fixture.weights.drop(index=missing_index),
+            )
+        )
+    with pytest.raises(ValueError, match="as-of"):
+        validate_fixture(replace(fixture, asof="2026-12-05T21:00:00Z"))
+    event = dict(fixture.events[0])
+    event["available_at"] = "2026-12-05T21:00:00Z"
+    with pytest.raises(ValueError, match="provenance"):
+        validate_fixture(replace(fixture, events=(event,)))
+
+
+def test_fixture_rejects_invalid_weight_sign_and_symbol_alignment() -> None:
+    fixture = build_fixture()
+    weights = fixture.weights.copy()
+    weights.iloc[0, 0] = -0.01
+    with pytest.raises(ValueError, match="weights"):
+        validate_fixture(replace(fixture, weights=weights))
+    weights = fixture.weights.copy()
+    weights.columns = ["SYN_EQ_A", "OTHER", "SYN_GOLD_C"]
+    with pytest.raises(ValueError, match="symbol ordering"):
+        validate_fixture(replace(fixture, weights=weights))
+
+
+def test_offline_wrapper_rejects_untrusted_pytest_overrides(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    env["PYTEST_ADDOPTS"] = "--ignore=tests"
+    result = subprocess.run(
+        ["bash", "scripts/ci/run_offline_e2e.sh", "--", sys.executable, "-c", "pass"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "untrusted test/git environment override" in result.stderr
+
+
+def test_exact_head_qualification_enforces_bounded_attempts() -> None:
+    receipt = _valid_receipt()
+    receipt["attempt"] = MAX_WORKFLOW_ATTEMPTS
+    accepted = qualify_receipt(
+        receipt, expected_sha=SHA, required_jobs=("core-e2e", "ruff")
+    )
+    assert accepted["qualified"] is True
+    receipt["attempt"] = MAX_WORKFLOW_ATTEMPTS + 1
+    rejected = qualify_receipt(
+        receipt, expected_sha=SHA, required_jobs=("core-e2e", "ruff")
+    )
+    assert rejected["qualified"] is False
+    assert any("maximum of 3" in failure for failure in rejected["failures"])
 
 
 def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
