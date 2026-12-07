@@ -30,7 +30,7 @@ def _blend(e, **kw):
 
 @pytest.mark.parametrize("invalid", [
     None, True, False, "0.5", "1", -0.001, 1.00001,
-    float("nan"), float("inf"), -float("inf"), [], {},
+    float("nan"), float("inf"), -float("inf"), np.float64(0.5), np.int64(1), [], {},
 ])
 def test_invalid_comparable_event_confidence_never_forged(invalid):
     event = [_event(0, .5), _event(1, invalid)]
