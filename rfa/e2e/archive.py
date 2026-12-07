@@ -1,9 +1,10 @@
-"""Deterministic ZIP evidence archives with fail-closed filesystem checks."""
+"""Deterministic ZIP evidence archives with descriptor-relative filesystem checks."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import stat
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -20,36 +21,114 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _safe_regular_files(root: Path) -> list[tuple[str, Path, bytes]]:
-    if root.is_symlink() or not root.is_dir():
-        raise ValueError("evidence root must be a real directory")
-    found: list[tuple[str, Path, bytes]] = []
+def _open_flags(*, directory: bool = False) -> int:
+    required = ("O_NOFOLLOW", "O_CLOEXEC")
+    if directory:
+        required += ("O_DIRECTORY",)
+    if any(not hasattr(os, flag) for flag in required):
+        raise ValueError("platform lacks required no-follow filesystem primitives")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    if directory:
+        flags |= os.O_DIRECTORY
+    return flags
+
+
+def _safe_regular_files(root: Path) -> list[tuple[str, bytes]]:
+    """Read a tree without following path components or reopening checked paths."""
+    try:
+        root_fd = os.open(root, _open_flags(directory=True))
+    except OSError as exc:
+        raise ValueError("evidence root must be a real directory") from exc
+
+    found: list[tuple[str, bytes]] = []
     total = 0
-    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix()):
-        relative = path.relative_to(root).as_posix()
-        pure = PurePosixPath(relative)
-        if pure.is_absolute() or ".." in pure.parts or not relative:
-            raise ValueError("unsafe evidence path")
-        if path.is_symlink():
-            raise ValueError(f"symlink is not permitted: {relative}")
-        if path.is_dir():
-            continue
-        info = path.stat(follow_symlinks=False)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError(
-                f"evidence entry is not an unlinked regular file: {relative}"
-            )
-        if info.st_size > MAX_FILE_BYTES:
-            raise ValueError(f"evidence file exceeds size limit: {relative}")
-        data = path.read_bytes()
-        if len(data) != info.st_size:
-            raise ValueError(f"evidence file changed while reading: {relative}")
-        total += len(data)
-        if total > MAX_TOTAL_BYTES:
-            raise ValueError("evidence archive exceeds total size limit")
-        found.append((relative, path, data))
-        if len(found) > MAX_FILES:
-            raise ValueError("evidence archive exceeds file-count limit")
+
+    def visit(directory_fd: int, prefix: str) -> None:
+        nonlocal total
+        for name in sorted(os.listdir(directory_fd)):
+            if name in {"", ".", ".."} or "/" in name:
+                raise ValueError("unsafe evidence path")
+            relative = f"{prefix}/{name}" if prefix else name
+            pure = PurePosixPath(relative)
+            if pure.is_absolute() or ".." in pure.parts:
+                raise ValueError("unsafe evidence path")
+            try:
+                before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError as exc:
+                raise ValueError(f"evidence entry changed during inspection: {relative}") from exc
+
+            if stat.S_ISDIR(before.st_mode):
+                try:
+                    child_fd = os.open(name, _open_flags(directory=True), dir_fd=directory_fd)
+                except OSError as exc:
+                    raise ValueError(f"directory is linked or changed: {relative}") from exc
+                try:
+                    opened = os.fstat(child_fd)
+                    if (
+                        not stat.S_ISDIR(opened.st_mode)
+                        or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino)
+                        or opened.st_nlink < 2
+                    ):
+                        raise ValueError(f"directory changed during inspection: {relative}")
+                    visit(child_fd, relative)
+                finally:
+                    os.close(child_fd)
+                continue
+
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise ValueError(f"evidence entry is not an unlinked regular file: {relative}")
+            if before.st_size > MAX_FILE_BYTES:
+                raise ValueError(f"evidence file exceeds size limit: {relative}")
+
+            try:
+                file_fd = os.open(
+                    name, _open_flags() | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=directory_fd,
+                )
+            except OSError as exc:
+                raise ValueError(f"evidence file is linked or changed: {relative}") from exc
+            try:
+                opened = os.fstat(file_fd)
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
+                    or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino)
+                    or opened.st_size != before.st_size
+                ):
+                    raise ValueError(f"evidence file changed during inspection: {relative}")
+                chunks: list[bytes] = []
+                remaining = MAX_FILE_BYTES + 1
+                while remaining:
+                    chunk = os.read(file_fd, min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                data = b"".join(chunks)
+                after = os.fstat(file_fd)
+                if (
+                    len(data) != opened.st_size
+                    or (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+                    != (opened.st_dev, opened.st_ino, opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+                ):
+                    raise ValueError(f"evidence file changed while reading: {relative}")
+            finally:
+                os.close(file_fd)
+
+            total += len(data)
+            if total > MAX_TOTAL_BYTES:
+                raise ValueError("evidence archive exceeds total size limit")
+            found.append((relative, data))
+            if len(found) > MAX_FILES:
+                raise ValueError("evidence archive exceeds file-count limit")
+
+    try:
+        root_info = os.fstat(root_fd)
+        if not stat.S_ISDIR(root_info.st_mode):
+            raise ValueError("evidence root must be a real directory")
+        visit(root_fd, "")
+    finally:
+        os.close(root_fd)
     return found
 
 
@@ -78,21 +157,19 @@ def create_archive(
     root = Path(source_dir)
     destination = Path(archive_path)
     if destination.resolve().is_relative_to(root.resolve()):
-        raise ValueError(
-            "archive destination must be outside evidence source directory"
-        )
+        raise ValueError("archive destination must be outside evidence source directory")
     entries = _safe_regular_files(root)
-    if any(name == MANIFEST_NAME for name, _, _ in entries):
+    if any(name == MANIFEST_NAME for name, _ in entries):
         raise ValueError("manifest.json is reserved for the archive writer")
     records = []
     stable_hash = hashlib.sha256()
-    for name, _, data in entries:
+    for name, data in entries:
         stable = name not in execution_files
         records.append(
             {"path": name, "size": len(data), "sha256": _sha256(data), "stable": stable}
         )
         if stable:
-            stable_hash.update(name.encode("utf-8") + b"\0" + data + b"\0")
+            stable_hash.update(name.encode("utf-8") + b"\\0" + data + b"\\0")
     manifest = {
         "schema": "rfa-e2e-archive/1",
         "metadata": metadata or {},
@@ -110,7 +187,7 @@ def create_archive(
     with zipfile.ZipFile(
         destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
     ) as archive:
-        for name, _, data in entries:
+        for name, data in entries:
             info = zipfile.ZipInfo(name, date_time=_FIXED_ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = (stat.S_IFREG | 0o644) << 16
@@ -183,7 +260,7 @@ def verify_archive(
         if record.get("size") != len(data) or record.get("sha256") != _sha256(data):
             raise ValueError(f"archive member integrity mismatch: {name}")
         if record.get("stable") is True:
-            stable_hash.update(name.encode("utf-8") + b"\0" + data + b"\0")
+            stable_hash.update(name.encode("utf-8") + b"\\0" + data + b"\\0")
     if stable_hash.hexdigest() != manifest.get("stable_sha256"):
         raise ValueError("canonical stable evidence digest mismatch")
     return {
