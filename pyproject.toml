@@ -12,7 +12,7 @@ dependencies = [
     "numpy==2.5.5",
     "pandas==3.1.2",
     "pydantic==2.14.4",
-    "pgmpy==1.1.2",
+    "pgmpy @ git+https://github.com/pgmpy/pgmpy.git@9f61170f42cbbe72b597823c236c53cd46fae7f8",
     "google-genai==3.7.0",
     "networkx==3.7",
     "scipy==1.18.1",
@@ -24,8 +24,8 @@ dependencies = [
 
 [project.optional-dependencies]
 nautilus = ["nautilus_trader==2.0.0rc10"]
-vectorbt = ["vectorbt==1.2.2"]
-backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.2"]
+vectorbt = ["vectorbt==1.2.1"]
+backtest_engines = ["nautilus_trader==2.0.0rc10", "vectorbt==1.2.1"]
 dev = ["pytest==9.2.0", "pytest-cov==7.0.0", "ruff==0.17.6"]
 
 [project.scripts]
