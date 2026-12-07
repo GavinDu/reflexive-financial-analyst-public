@@ -37,8 +37,8 @@ class FinalTargetRiskPolicy(BaseModel):
 
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be a string with UTC offset")
-    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string with UTC offset")
+    timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
     return timestamp.astimezone(UTC)
@@ -46,7 +46,7 @@ def _time(value: str) -> datetime:
 
 def _number(value: object) -> float:
     if type(value) not in (float, int):
-        raise ValueError("numeric evidence must be strictly typed")
+        raise TypeError("numeric evidence must be strictly typed")
     try:
         result = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -66,7 +66,7 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
     """
     ordered = sorted(losses, reverse=True)
     mass = len(ordered) * (1.0 - confidence)
-    whole = int(math.floor(mass))
+    whole = math.floor(mass)
     remaining = mass - whole
     total = math.fsum(ordered[:whole])
     if remaining:
@@ -94,7 +94,7 @@ def assess_final_target(
     metrics: dict[str, float | int] = {}
     try:
         if not isinstance(policy, FinalTargetRiskPolicy):
-            raise ValueError("validated versioned risk policy required")
+            raise TypeError("validated versioned risk policy required")
         # Pydantic model_copy(update=...) skips validation: recheck at API edge.
         policy = FinalTargetRiskPolicy.model_validate(policy.model_dump())
     except (ValueError, ValidationError, TypeError):
@@ -173,11 +173,10 @@ def assess_final_target(
                 reasons.append("reported_cvar_mismatch")
         for name, quote in quotes.items():
             try:
-                if not isinstance(quote, dict) or set(quote) != {
-                    "price",
-                    "observed_at",
-                }:
-                    raise ValueError("invalid quote")
+                if not isinstance(quote, dict):
+                    raise TypeError("quote must be a mapping")
+                if set(quote) != {"price", "observed_at"}:
+                    raise ValueError("invalid quote fields")
                 px = _number(quote["price"])
                 quoted = _time(quote["observed_at"])
                 if px <= 0:

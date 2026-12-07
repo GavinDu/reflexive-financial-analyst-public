@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 import re
+from itertools import pairwise
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -23,9 +24,9 @@ from scipy.special import expit, logsumexp
 
 def _clock(text: str) -> datetime:
     if not isinstance(text, str):
-        raise ValueError("missing offset-aware experiment clock")
+        raise TypeError("experiment clock must be a string")
     try:
-        value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        value = datetime.fromisoformat(text)
     except ValueError as exc:
         raise ValueError("invalid experiment clock") from exc
     if value.tzinfo is None:
@@ -285,7 +286,7 @@ def evaluate_regime_protocol(
         raise ValueError("sessions must have consecutive unique time indices")
     evaluation = _clock(spec.evaluation_asof)
     times = [_clock(row.decision_at) for row in rows]
-    if any(a >= b for a, b in zip(times, times[1:])):
+    if any(a >= b for a, b in pairwise(times)):
         raise ValueError("market decision session clocks not strictly increasing")
     dim = len(spec.feature_names)
     if any(len(row.features) != dim for row in rows):
@@ -356,7 +357,7 @@ def evaluate_regime_protocol(
             fold_info["reason_codes"].append("missing_training_features")
         if (
             len(known) < spec.min_labeled_train
-            or len(set(r.outcome for r in known)) < 2
+            or len({r.outcome for r in known}) < 2
         ):
             fold_info["reason_codes"].append("insufficient_matured_training_labels")
         if fold_info["reason_codes"]:
@@ -377,7 +378,7 @@ def evaluate_regime_protocol(
         high = x_known[:, 0] > pivot
 
         # Explicitly shrink both threshold bins to the unconditional rate.
-        def bin_rate(mask):
+        def bin_rate(mask, y=y, base=base):
             return float((y[mask].sum() + 8.0 * base) / (mask.sum() + 8.0))
 
         low_rate, high_rate = bin_rate(~high), bin_rate(high)
@@ -444,9 +445,9 @@ def evaluate_regime_protocol(
             }
             if row.outcome is not None and _clock(row.label_known_at) <= evaluation:
                 actual.append(row.outcome)
-                for key in predictions:
+                for key, values in predictions.items():
                     forecasts = "hmm_p_event" if key == "HMM" else key
-                    predictions[key].append(forecast[forecasts])
+                    values.append(forecast[forecasts])
                 forecast["label_available_for_evaluation"] = True
             else:
                 missing += 1

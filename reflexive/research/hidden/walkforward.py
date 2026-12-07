@@ -13,6 +13,8 @@ event structure carries information.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 from scipy.stats import gaussian_kde
@@ -176,7 +178,8 @@ def walk_forward_event_score(
         fstate = fac.loc[t] if t in fac.index else fac.iloc[-1]
         try:
             syn = synthetic_event(fstate, evs, assets, horizon="5d", top_k=12)
-        except ValueError:
+        except ValueError as exc:
+            logging.debug("skip synthetic event with invalid fold inputs: %s", exc)
             continue
         # conditional density: event-weighted historical forward returns
         fwd = _forward_returns(hist[target], horizon).dropna()
@@ -194,7 +197,8 @@ def walk_forward_event_score(
         try:
             kde_c = gaussian_kde(fwd[mask].values, weights=w[mask].values)
             kde_u = gaussian_kde(fwd.values)
-        except Exception:
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            logging.debug("skip singular conditional KDE fold: %s", exc)
             continue
         realized = float(_forward_returns(close[target], horizon).loc[t])
         if not np.isfinite(realized):
