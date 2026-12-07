@@ -34,6 +34,7 @@ def test_state_builder_uses_synthetic_vintages_and_drops_unvintaged_macro():
         panels["volume"],
         panels["ohlc"],
         raw_macro,
+        require_point_in_time=False,
     )
     assert raw_state.macro.empty
     assert raw_state.data_provenance["macro_availability_policy"] == (
