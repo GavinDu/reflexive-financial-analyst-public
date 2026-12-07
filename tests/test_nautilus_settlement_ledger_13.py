@@ -34,6 +34,7 @@ def test_sell_proceeds_remain_unsettled_and_unavailable_until_next_session():
     )
     assert daily.iloc[0]["settled_cash_usd"] == pytest.approx(100)
     assert daily.iloc[0]["unsettled_cash_net_usd"] == pytest.approx(499)
+    assert daily.iloc[0]["pending_sale_receivables_usd"] == pytest.approx(499)
     assert daily.iloc[0]["available_cash_usd"] == pytest.approx(100)
     assert daily.iloc[0]["total_cash_usd"] == pytest.approx(599)
     assert daily.iloc[1]["settled_cash_usd"] == pytest.approx(599)
