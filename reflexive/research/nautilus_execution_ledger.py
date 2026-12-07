@@ -83,14 +83,6 @@ def normalize_native_execution_receipts(
         or not executions.columns.is_unique
         or not orders.index.is_unique
         or orders.index.hasnans
-        or not {
-            "status", "quantity", "filled_qty", "avg_px", "ts_last",
-            "side", "instrument_id", "commissions",
-        }.issubset(orders.columns)
-        or not {
-            "instrument_id", "order_side", "last_qty", "last_px",
-            "currency", "ts_event", "commission",
-        }.issubset(executions.columns)
         or executions.index.hasnans
     ):
         raise RuntimeError("native order or per-execution report is incomplete")
@@ -101,6 +93,14 @@ def normalize_native_execution_receipts(
             "trade_id", "client_order_id", "instrument_id", "side",
             "qty", "px", "ts_ns", "fee",
         ])
+    if not {
+        "status", "quantity", "filled_qty", "avg_px", "ts_last",
+        "side", "instrument_id", "commissions",
+    }.issubset(orders.columns) or not {
+        "instrument_id", "order_side", "last_qty", "last_px",
+        "currency", "ts_event", "commission",
+    }.issubset(executions.columns):
+        raise RuntimeError("native order or per-execution report is incomplete")
     if len(orders) > 100_000 or len(executions) > 250_000:
         raise ValueError("native order/execution report exceeds reviewed bounds")
 
