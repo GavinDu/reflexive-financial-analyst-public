@@ -131,6 +131,7 @@ def _safe_regular_files(root: Path) -> list[tuple[str, bytes]]:
         visit(root_fd, "")
     finally:
         os.close(root_fd)
+    found.sort(key=lambda item: item[0])
     return found
 
 
