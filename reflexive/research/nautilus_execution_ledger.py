@@ -104,6 +104,8 @@ def normalize_native_execution_receipts(
     if len(orders) > 100_000 or len(executions) > 250_000:
         raise ValueError("native order/execution report exceeds reviewed bounds")
 
+    execution_frame = executions.copy(deep=True)
+    execution_frame["_report_sequence"] = range(len(execution_frame))
     duplicate_order_index = not executions.index.is_unique
     if (
         "trade_id" in executions.columns
@@ -159,18 +161,16 @@ def normalize_native_execution_receipts(
     for order_id, (submitted, expected_filled, side, instrument) in order_specs.items():
         if expected_filled == 0:
             continue
-        group = executions.loc[[order_id]]
+        group = execution_frame.loc[[order_id]]
         if isinstance(group, pd.Series):
             group = group.to_frame().T
         if group.empty:
             raise ValueError(f"native order {order_id} has no execution receipts")
         group = group.copy(deep=True)
         group["_ts_ns"] = [_epoch_ns(x) for x in group["ts_event"]]
-        if "trade_id" in group.columns:
-            group["_trade_key"] = group["trade_id"].astype(str)
-        else:
-            group["_trade_key"] = [f"{order_id}:single"]
-        group = group.sort_values(["_ts_ns", "_trade_key"], kind="stable")
+        group = group.sort_values(
+            ["_ts_ns", "_report_sequence"], kind="stable"
+        )
 
         qty_total = Decimal(0)
         notional_total = Decimal(0)
@@ -204,6 +204,7 @@ def normalize_native_execution_receipts(
                 "px": float(px),
                 "ts_ns": int(execution["_ts_ns"]),
                 "fee": float(fee),
+                "native_report_sequence": int(execution["_report_sequence"]),
             })
         if qty_total != expected_filled:
             raise ValueError(f"native execution quantity sum differs from order {order_id}")
@@ -225,13 +226,15 @@ def normalize_native_execution_receipts(
 
     result = pd.DataFrame(rows, columns=[
         "trade_id", "client_order_id", "instrument_id", "side",
-        "qty", "px", "ts_ns", "fee",
+        "qty", "px", "ts_ns", "fee", "native_report_sequence",
     ])
     if result.empty:
         return result
     if result["trade_id"].isna().any() or not result["trade_id"].is_unique:
         raise ValueError("duplicate normalized native execution identity")
-    return result.sort_values(["ts_ns", "trade_id"], kind="stable").reset_index(drop=True)
+    return result.sort_values(
+        ["ts_ns", "native_report_sequence"], kind="stable"
+    ).reset_index(drop=True)
 
 
 __all__ = ["native_order_state_supported", "normalize_native_execution_receipts"]
