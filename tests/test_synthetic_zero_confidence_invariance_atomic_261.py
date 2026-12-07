@@ -18,6 +18,9 @@ def _event(eid, x, confidence, response, *, second=None):
         state["LF2"] = second
     return EventRecord(
         event_id=eid,
+        date=pd.Timestamp("2020-01-02", tz="UTC"),
+        label=f"synthetic-{eid}",
+        event_type="synthetic_test",
         factor_state=pd.Series(state),
         confidence=confidence,
         response_5d=pd.Series({"GLD": response, "VOO": -response}),
@@ -110,10 +113,10 @@ def test_malformed_comparable_confidence_fails_closed(bad):
         _run(_base() + [_event("BAD", 1.0, bad, .03)])
 
 
-def test_invalid_confidence_for_truly_uncomparable_factor_does_not_get_weight():
-    baseline = _run(_base())
+def test_invalid_confidence_is_rejected_even_for_uncomparable_factor():
     ghost = _event("GHOST", np.nan, "not-a-number", .03)
-    _same(baseline, _run(_base() + [ghost]))
+    with pytest.raises(ValueError, match="invalid synthetic event confidence"):
+        _run(_base() + [ghost])
 
 
 def test_source_factors_and_responses_not_mutated():
