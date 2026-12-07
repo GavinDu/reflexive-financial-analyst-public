@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PYTHON_VERSION: "3.13.18"
+  PYTHON_VERSION: "3.14.10"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   RFA_OFFLINE: "1"
@@ -30,7 +30,7 @@ env:
 
 jobs:
   environment:
-    name: Python 3.13.18 and dependency validation
+    name: Python 3.14.10 and dependency validation
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -49,7 +49,7 @@ jobs:
           python - <<'PY'
           import sys
           assert sys.implementation.name == "cpython", sys.implementation
-          assert sys.version_info[:3] == (3, 13, 18), sys.version
+          assert sys.version_info[:3] == (3, 14, 10), sys.version
           print(sys.executable, sys.version)
           PY
       - name: Install core application and test dependencies
@@ -81,7 +81,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - run: python -m pip install --upgrade pip "ruff==0.17.6"
       - name: Enforce full repository lint
         run: ruff check .
@@ -111,7 +111,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Compile every project package and test
         run: python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
 
@@ -131,7 +131,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install application and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -168,7 +168,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install application
         run: |
           python -m pip install --upgrade pip
@@ -186,7 +186,7 @@ jobs:
           retention-days: 30
 
   native-vectorbt:
-    name: Native VectorBT 1.2.1
+    name: Native VectorBT 1.2.2
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -199,7 +199,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install native VectorBT
         run: |
           python -m pip install --upgrade pip
@@ -213,7 +213,7 @@ jobs:
           from pathlib import Path
 
           actual = version("vectorbt")
-          assert actual == "1.2.1", actual
+          assert actual == "1.2.2", actual
           Path("vectorbt-version.json").write_text(
               json.dumps({"distribution": "vectorbt", "version": actual}, sort_keys=True) + "\n",
               encoding="utf-8",
@@ -248,7 +248,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install native NautilusTrader 2.x
         run: |
           python -m pip install --upgrade pip
@@ -297,7 +297,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install all native comparison engines
         run: |
           python -m pip install --upgrade pip
@@ -314,7 +314,7 @@ jobs:
               "vectorbt": version("vectorbt"),
               "nautilus_trader": version("nautilus_trader"),
           }
-          assert versions["vectorbt"] == "1.2.1", versions
+          assert versions["vectorbt"] == "1.2.2", versions
           assert versions["nautilus_trader"] == "2.0.0rc10", versions
           Path("cross-engine-versions.json").write_text(
               json.dumps(versions, sort_keys=True) + "\n", encoding="utf-8"
@@ -349,7 +349,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install native accounting engine
         run: |
           python -m pip install --upgrade pip
@@ -384,7 +384,7 @@ jobs:
             pyproject.toml
             requirements.txt
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Install project and audit tool
         run: |
           python -m pip install --upgrade pip
@@ -417,7 +417,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Verify exact CPython interpreter
-        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 18), sys.version"
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 14, 10), sys.version"
       - name: Build wheel and source distribution
         run: |
           python -m pip install --upgrade pip build
@@ -469,7 +469,7 @@ jobs:
           import subprocess
           import sys
           assert sys.implementation.name == "cpython"
-          assert sys.version_info[:3] == (3, 13, 18), sys.version
+          assert sys.version_info[:3] == (3, 14, 10), sys.version
           tested = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           expected = os.environ["RFA_TESTED_SHA"]
           assert tested == expected, f"checkout SHA {tested} != event SHA {expected}"
@@ -514,12 +514,12 @@ jobs:
           assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
           assert run.get("path") == ".github/workflows/tests.yml"
           required_jobs = [
-              "Python 3.13.18 and dependency validation",
+              "Python 3.14.10 and dependency validation",
               "Full Ruff lint gate",
               "Python compilation",
               "Full original pytest suite (warnings are errors)",
               "Offline synthetic application and RFA document E2E",
-              "Native VectorBT 1.2.1",
+              "Native VectorBT 1.2.2",
               "Native NautilusTrader 2.0.0rc10",
               "Cross-engine comparison on identical synthetic inputs",
               "Quant accounting and reconciliation",
@@ -576,20 +576,20 @@ jobs:
             --expected-run-id "$GITHUB_RUN_ID" \
             --expected-attempt "$GITHUB_RUN_ATTEMPT" \
             --output artifacts/qualification/qualification.json \
-            --required-job "Python 3.13.18 and dependency validation" \
+            --required-job "Python 3.14.10 and dependency validation" \
             --required-job "Full Ruff lint gate" \
             --required-job "Python compilation" \
             --required-job "Full original pytest suite (warnings are errors)" \
             --required-job "Offline synthetic application and RFA document E2E" \
-            --required-job "Native VectorBT 1.2.1" \
+            --required-job "Native VectorBT 1.2.2" \
             --required-job "Native NautilusTrader 2.0.0rc10" \
             --required-job "Cross-engine comparison on identical synthetic inputs" \
             --required-job "Quant accounting and reconciliation" \
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
-            --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
-            --required-step "Python 3.13.18 and dependency validation=Install core application and test dependencies" \
-            --required-step "Python 3.13.18 and dependency validation=Verify package metadata and entry points" \
+            --required-step "Python 3.14.10 and dependency validation=Verify exact CPython interpreter" \
+            --required-step "Python 3.14.10 and dependency validation=Install core application and test dependencies" \
+            --required-step "Python 3.14.10 and dependency validation=Verify package metadata and entry points" \
             --required-step "Full Ruff lint gate=Verify exact CPython interpreter" \
             --required-step "Full Ruff lint gate=Enforce full repository lint" \
             --required-step "Python compilation=Verify exact CPython interpreter" \
@@ -598,9 +598,9 @@ jobs:
             --required-step "Full original pytest suite (warnings are errors)=Run complete test suite without warning suppression" \
             --required-step "Offline synthetic application and RFA document E2E=Verify exact CPython interpreter" \
             --required-step "Offline synthetic application and RFA document E2E=Run documented offline E2E runner" \
-            --required-step "Native VectorBT 1.2.1=Verify exact CPython interpreter" \
-            --required-step "Native VectorBT 1.2.1=Verify exact native engine version" \
-            --required-step "Native VectorBT 1.2.1=Execute actual VectorBT order and fill path" \
+            --required-step "Native VectorBT 1.2.2=Verify exact CPython interpreter" \
+            --required-step "Native VectorBT 1.2.2=Verify exact native engine version" \
+            --required-step "Native VectorBT 1.2.2=Execute actual VectorBT order and fill path" \
             --required-step "Native NautilusTrader 2.0.0rc10=Verify exact CPython interpreter" \
             --required-step "Native NautilusTrader 2.0.0rc10=Verify exact native engine version" \
             --required-step "Native NautilusTrader 2.0.0rc10=Execute native v2 engine, clock, order, fee and accounting tests" \
