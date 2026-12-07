@@ -109,6 +109,7 @@ class SourceUseReceipt:
 
     vintage: SourceVintage
     decision_asof: datetime
+    availability_basis: str
     use_receipt_sha256: str
 
 
@@ -210,8 +211,24 @@ def make_source_vintage(
 def verify_source_vintage(vintage: SourceVintage) -> None:
     if not isinstance(vintage, SourceVintage):
         raise TypeError("source vintage must be a SourceVintage receipt")
-    expected = _digest(_vintage_payload(vintage))
-    if vintage.source_receipt_sha256 != expected:
+    rebuilt = make_source_vintage(
+        source_id=vintage.source_id,
+        source_version=vintage.source_version,
+        observation_id=vintage.observation_id,
+        event_time=vintage.event_time,
+        source_published_at=vintage.source_published_at,
+        first_available_at=vintage.first_available_at,
+        ingested_at=vintage.ingested_at,
+        revision_id=vintage.revision_id,
+        license_id=vintage.license_id,
+        license_terms_sha256=vintage.license_terms_sha256,
+        redistribution_allowed=vintage.redistribution_allowed,
+        attribution_required=vintage.attribution_required,
+        content_sha256=vintage.content_sha256,
+        vendor_first_available_attested=vintage.vendor_first_available_attested,
+        availability_evidence_sha256=vintage.availability_evidence_sha256,
+    )
+    if vintage.source_receipt_sha256 != rebuilt.source_receipt_sha256:
         raise ValueError("source vintage receipt checksum mismatch")
 
 
@@ -288,25 +305,54 @@ def select_asof_vintage(
     if len(latest) != 1:
         raise ValueError("ambiguous source vintage at latest availability timestamp")
     vintage = latest[0]
+    availability_basis = (
+        "vendor_attested"
+        if vintage.vendor_first_available_attested
+        else "local_first_observed"
+    )
     use_hash = _digest(
         {
             "schema": "rfa/source-vintage-use/1",
             "source_receipt_sha256": vintage.source_receipt_sha256,
             "decision_asof": cutoff.isoformat(),
+            "availability_basis": availability_basis,
         }
     )
-    return SourceUseReceipt(vintage, cutoff, use_hash)
+    return SourceUseReceipt(vintage, cutoff, availability_basis, use_hash)
 
 
 def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
     if not isinstance(receipt, SourceUseReceipt):
         raise TypeError("source use receipt must be a SourceUseReceipt")
     verify_source_vintage(receipt.vintage)
+    cutoff = _utc(receipt.decision_asof, "decision_asof")
+    vintage = receipt.vintage
+    if (
+        vintage.source_published_at is None
+        or vintage.first_available_at is None
+        or vintage.event_time > cutoff
+        or vintage.source_published_at > cutoff
+        or vintage.first_available_at > cutoff
+    ):
+        raise ValueError("source use receipt is outside its decision-time availability")
+    expected_basis = (
+        "vendor_attested"
+        if vintage.vendor_first_available_attested
+        else "local_first_observed"
+    )
+    if receipt.availability_basis != expected_basis:
+        raise ValueError("source use receipt availability basis mismatch")
+    if (
+        receipt.availability_basis == "local_first_observed"
+        and vintage.ingested_at > cutoff
+    ):
+        raise ValueError("local source was ingested after the decision cutoff")
     expected = _digest(
         {
             "schema": "rfa/source-vintage-use/1",
-            "source_receipt_sha256": receipt.vintage.source_receipt_sha256,
-            "decision_asof": _utc(receipt.decision_asof, "decision_asof").isoformat(),
+            "source_receipt_sha256": vintage.source_receipt_sha256,
+            "decision_asof": cutoff.isoformat(),
+            "availability_basis": receipt.availability_basis,
         }
     )
     if receipt.use_receipt_sha256 != expected:
