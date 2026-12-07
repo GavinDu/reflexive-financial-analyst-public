@@ -123,7 +123,13 @@ def test_no_observed_price_is_fabricated_from_schedule():
     b = observed("2026-11-30", "2026-11-30T21:00:00Z", "2026-11-30T21:01:00Z")
     with pytest.raises(ValueError, match="not yet available"):
         cal.next_observed_close("SPY", signal, [b], asof="2026-11-30T21:00:30Z")
-    assert cal.next_observed_close("SPY", signal, [b], asof="2026-12-01T00:00:00Z") == b
+    assert cal.next_observed_close(
+        "SPY",
+        signal,
+        [b],
+        asof="2026-12-01T00:00:00Z",
+        require_vendor_attestation=False,
+    ) == b
     with pytest.raises(ValueError, match="duplicate"):
         cal.next_observed_close("SPY", signal, [b, b], asof="2026-12-01T00:00:00Z")
 
@@ -204,3 +210,38 @@ def test_unsupported_venue_is_not_authorized_by_forged_schedule_rows():
     )
     with pytest.raises(ValueError, match="unsupported venue calendar"):
         VenueCalendar(raw)
+
+
+def test_observed_close_requires_vendor_vintage_attestation_by_default():
+    from hashlib import sha256
+
+    cal = VenueCalendar(fixture())
+    b = observed("2026-11-30", "2026-11-30T21:00:00Z", "2026-11-30T21:01:00Z")
+    with pytest.raises(ValueError, match="lacks vendor first-availability attestation"):
+        cal.next_observed_close(
+            "SPY", "2026-11-27T18:00:00Z", [b], asof="2026-12-01T00:00:00Z"
+        )
+
+    attested = ObservedClose(
+        "SPY",
+        "2026-11-30",
+        "2026-11-30T21:00:00Z",
+        "2026-11-30T21:01:00Z",
+        110.0,
+        "vendor-feed",
+        source_version="feed-v2",
+        source_published_at="2026-11-30T21:00:00Z",
+        ingested_at="2026-11-30T21:02:00Z",
+        revision_id="revision-4",
+        license_id="vendor-licensed",
+        license_terms_sha256=sha256(b"vendor terms").hexdigest(),
+        redistribution_allowed=False,
+        attribution_required=True,
+        content_sha256=sha256(b"SPY close 110").hexdigest(),
+        vendor_first_available_attested=True,
+        availability_evidence_sha256=sha256(b"availability proof").hexdigest(),
+    )
+    result = cal.next_observed_close(
+        "SPY", "2026-11-27T18:00:00Z", [attested], asof="2026-12-01T00:00:00Z"
+    )
+    assert result.to_source_vintage().revision_id == "revision-4"
