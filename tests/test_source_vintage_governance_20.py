@@ -246,6 +246,12 @@ def test_provider_switch_requires_explicit_source_identity():
             observation_id="SPY|2026-01-01",
             decision_asof="2026-01-04T16:00:00Z",
         )
+    with pytest.raises(ValueError, match="provider is ambiguous"):
+        select_asof_vintage(
+            [vendor_a, vendor_b],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-02T12:00:00Z",
+        )
     selected = select_asof_vintage(
         [vendor_a, vendor_b],
         observation_id="SPY|2026-01-01",
