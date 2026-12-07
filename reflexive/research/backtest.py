@@ -98,14 +98,23 @@ def backtest_from_returns(
         raise ValueError("returns and targets must be fully aligned")
     _typed_numeric_frame(p, "aligned_positions")
     rv, pv = r.to_numpy(dtype=float), p.to_numpy(dtype=float)
-    if (
-        not np.isfinite(rv).all()
-        or not np.isfinite(pv).all()
-        or (rv < -1.0).any()
-        or (np.abs(pv).sum(axis=1) > 1 + 1e-8).any()
-        or (pv.sum(axis=1) > 1 + 1e-8).any()
-    ):
-        raise ValueError("invalid asset returns or gross-leveraged target weights")
+    invalid_returns = not np.isfinite(rv).all() or (rv < -1.0).any()
+    gross = np.abs(pv).sum(axis=1)
+    net = pv.sum(axis=1)
+    invalid_positions = (
+        not np.isfinite(pv).all()
+        or (gross > 1 + 1e-8).any()
+        or (net > 1 + 1e-8).any()
+    )
+    if invalid_returns or invalid_positions:
+        raise ValueError(
+            "invalid backtest inputs: "
+            f"nonfinite_returns={not np.isfinite(rv).all()}, "
+            f"return_below_minus_one={(rv < -1.0).any()}, "
+            f"nonfinite_positions={not np.isfinite(pv).all()}, "
+            f"max_gross_exposure={float(gross.max())}, "
+            f"max_net_exposure={float(net.max())}"
+        )
     if rebalance_flags is None:
         # Opting out of a discrete event mask explicitly means daily
         # rebalancing at the configured interval clock, not sparse signals.

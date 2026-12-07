@@ -42,3 +42,18 @@ def test_accelerator_all_labels_reachable_with_macro():
     st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], d["macro"])
     labels = set(S.strategy_quarterly_accelerator(st)["_state"].unique())
     assert {"expansion", "late_expansion", "inversion", "recovery", "neutral"} <= labels
+
+
+def test_quarterly_accelerator_respects_unlevered_gross_exposure():
+    """Every state must stay within the backtest's funded gross budget."""
+    d = make_synthetic_bars(years=10, seed=20261206, asof="2026-12-04")
+    st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], d["macro"])
+    result = S.strategy_quarterly_accelerator(st)
+    weights = result.drop(columns=["_state"])
+    assert (weights.abs().sum(axis=1) <= 1.0 + 1e-12).all()
+    assert (weights.sum(axis=1) <= 1.0 + 1e-12).all()
+    inversion = weights.loc[result["_state"] == "inversion"]
+    if not inversion.empty:
+        assert (inversion["SPY"] == -0.25).all()
+        assert (inversion["TLT"] == 0.375).all()
+        assert (inversion["GLD"] == 0.375).all()
