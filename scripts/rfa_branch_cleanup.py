@@ -1,4 +1,4 @@
-#!/usr/bin/env python3.14
+#!/usr/bin/env python3.13
 """Guarded, exact-head GitHub branch retirement for the RFA reconciliation snapshot.
 
 This is a *branch cleanup tool*, not a merger, rebasing agent, or CI substitute.
@@ -216,9 +216,9 @@ def inventory_digest(
 
 
 def check_tools(*, apply: bool = False) -> None:
-    if sys.implementation.name != "cpython" or sys.version_info[:3] != (3, 14, 10):
+    if sys.implementation.name != "cpython" or sys.version_info[:3] != (3, 13, 5):
         raise ReconciliationError(
-            "Only CPython 3.14.10 is admitted for RFA reconciliation"
+            "Only CPython 3.13.5 is admitted for RFA reconciliation"
         )
     for tool in ("gh", "git") if apply else ("gh",):
         if not shutil.which(tool):
@@ -322,7 +322,7 @@ def main() -> int:
         )
         print("To apply this exact inventory (on an authenticated local checkout):")
         print(
-            f"python3.14 scripts/rfa_branch_cleanup.py --apply --expect-main {actual_main} --expect-digest {digest} --expect-count {len(selections)}"
+            f"python3.13 scripts/rfa_branch_cleanup.py --apply --expect-main {actual_main} --expect-digest {digest} --expect-count {len(selections)}"
         )
         return 0
     if (

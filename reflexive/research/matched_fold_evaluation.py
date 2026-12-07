@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-# CPython 3.14 research-only guardrails, not empirical source truth or a claim
+# CPython 3.13 research-only guardrails, not empirical source truth or a claim
 # that a +1,000,000x 21-session return is economically plausible.
 MAX_MODELED_FOLDS = 10_000
 MAX_BOOTSTRAP_FOLD_DRAWS = 20_000_000

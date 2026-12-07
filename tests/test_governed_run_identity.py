@@ -21,7 +21,7 @@ def _sha(raw: bytes) -> str:
 
 def _spec(paths: dict[str, str]) -> dict:
     return {
-        "python_version": "3.14",
+        "python_version": "3.13",
         "code_commit": "a" * 40,
         "dirty_tree_sha256": "b" * 64,
         "dependency_lock_sha256": "c" * 64,
@@ -166,7 +166,7 @@ def test_source_data_corruption_deletion_and_calendar_revisions_fail(tmp_path):
 @pytest.mark.parametrize(
     "mutate,pattern",
     [
-        (lambda s: s.update(python_version="3.11"), "Python 3.14"),
+        (lambda s: s.update(python_version="3.11"), "Python 3.13"),
         (lambda s: s.update(seed=True), "seed"),
         (
             lambda s: s["fold"].update(test_start="2026-09-01T00:00:00Z"),
