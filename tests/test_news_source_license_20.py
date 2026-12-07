@@ -51,7 +51,9 @@ def test_news_revision_preserves_license_and_source_availability_metadata(tmp_pa
     assert current[0].license_id == "CC-BY-4.0"
     assert current[0].redistribution_allowed is True
 
-    distributed = db.query_for_distribution()
+    with pytest.raises(PermissionError, match="requires attribution"):
+        db.query_for_distribution()
+    distributed = db.query_for_distribution(attribution_provided=True)
     assert distributed[0].license_terms_sha256 == event.license_terms_sha256
     db.close()
 
