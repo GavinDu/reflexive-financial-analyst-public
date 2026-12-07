@@ -23,7 +23,7 @@ def _panel(n=1800, seed=0, signal=True):
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range("2012-01-02", periods=n)
     names = np.array(["calm", "stress", "boom"])
-    lab, i = [], 0
+    lab = []
     while len(lab) < n:
         s = rng.choice(3, p=[0.5, 0.2, 0.3])
         lab += [s] * int(rng.integers(40, 120))

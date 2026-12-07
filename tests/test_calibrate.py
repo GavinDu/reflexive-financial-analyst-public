@@ -45,7 +45,7 @@ def test_grid_search_keeps_defaults(labeled_state):
     """With one labeled case, the grid search should not move the params:
     ties break toward the current defaults."""
     ranked = calibrate.grid_search(labeled_state, verbose=False)
-    best_params, best_res, dist = ranked[0]
+    _best_params, best_res, dist = ranked[0]
     assert best_res["score"] >= 5, f"best score {best_res['score']} < 5"
     assert dist == pytest.approx(0.0), (
         f"grid search moved params (dist {dist}); review before accepting"

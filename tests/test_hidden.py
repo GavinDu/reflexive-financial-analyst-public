@@ -63,7 +63,7 @@ def _synth(n_days=800, seed=7):
 
 def _pipeline(close):
     rets = close.pct_change()
-    fac, loadings, expl = extract_latent_factors(rets.fillna(0.0), 3)
+    fac, _loadings, _expl = extract_latent_factors(rets.fillna(0.0), 3)
     betas = estimate_betas(rets.fillna(0.0), fac)
     neutral = factor_neutral_returns(rets.fillna(0.0), betas, fac)
     raw = detect_price_shocks(close, z_thresh=2.5, min_assets=2)
@@ -73,7 +73,7 @@ def _pipeline(close):
 
 def test_pca_factors():
     close = _synth()
-    fac, loadings, expl = extract_latent_factors(close.pct_change().fillna(0.0), 3)
+    fac, _loadings, expl = extract_latent_factors(close.pct_change().fillna(0.0), 3)
     assert fac.shape == (800, 3)
     assert abs(fac.std().mean() - 1.0) < 0.05
     assert expl.sum() <= 1.0 + 1e-9
@@ -82,7 +82,7 @@ def test_pca_factors():
 
 def test_factor_neutral_strips_common():
     close = _synth()
-    rets, fac, betas, neutral, _ = _pipeline(close)
+    _rets, fac, _betas, neutral, _ = _pipeline(close)
     # residuals ~uncorrelated with factors (in-sample, full overlap region)
     sub = neutral.iloc[200:].dropna()
     fsub = fac.loc[sub.index]
@@ -134,7 +134,6 @@ def test_groups_recover_true_clusters():
 
 
 def test_kl_divergence():
-    rng = np.random.default_rng(0)
     p = np.linspace(0.01, 0.09, 20)
     p /= p.sum()
     assert kl_divergence(p, p) < 1e-9
@@ -144,7 +143,7 @@ def test_kl_divergence():
 
 def test_synthetic_event_weights():
     close = _synth()
-    rets, fac, _, _, events = _pipeline(close)
+    _rets, fac, _, _, events = _pipeline(close)
     syn = synthetic_event(fac.iloc[-1], events, ASSETS, top_k=6)
     assert abs(syn["weights"].sum() - 1.0) < 1e-9
     assert syn["ess"] > 1.0
