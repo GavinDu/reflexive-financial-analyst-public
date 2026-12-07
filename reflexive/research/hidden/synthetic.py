@@ -19,8 +19,12 @@ from .state_distance import _numeric_state, state_distances
 
 
 def _state_matrix(events: list[EventRecord]) -> pd.DataFrame:
-    """Compatibility matrix for descriptive hidden-factor clustering."""
-    return pd.DataFrame({event.event_id: event.factor_state for event in events}).T
+    """Positive-confidence state matrix for descriptive hidden-factor clustering."""
+    eligible = []
+    for event in events:
+        if _strict_event_confidence(event) > 0:
+            eligible.append(event)
+    return pd.DataFrame({event.event_id: event.factor_state for event in eligible}).T
 
 
 def _strict_event_confidence(event: object) -> float:
