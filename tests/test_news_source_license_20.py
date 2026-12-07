@@ -93,3 +93,22 @@ def test_news_first_available_cannot_precede_publication_or_fetch():
 def test_news_redistribution_requires_license_terms_digest():
     with pytest.raises(ValueError, match="pinned license terms"):
         _event(license_id="CC-BY-4.0", redistribution_allowed=True)
+
+
+def test_news_query_exposes_source_use_receipts_with_local_or_vendor_basis(tmp_path):
+    db = NewsDB(tmp_path / "news.sqlite3")
+    local = _event(dedup_key="researchwire|local")
+    attested = _event(
+        dedup_key="researchwire|attested",
+        source_version="researchwire-api-v2",
+        source_revision_id="revision-7",
+        vendor_first_available_at=datetime(2026, 1, 2, 7, 30, tzinfo=UTC),
+        vendor_first_available_attested=True,
+        availability_evidence_sha256=sha256(b"vendor availability").hexdigest(),
+    )
+    db.upsert_many([local, attested])
+    receipts = db.query_source_use_receipts(available_asof=datetime.now(UTC))
+    by_key = {receipt.vintage.observation_id: receipt for receipt in receipts}
+    assert by_key[local.dedup_key].availability_basis == "local_first_observed"
+    assert by_key[attested.dedup_key].availability_basis == "vendor_attested"
+    db.close()
