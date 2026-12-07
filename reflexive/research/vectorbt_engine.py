@@ -1,4 +1,4 @@
-"""RFA VectorBT 1.2.1 research adapter: an independent next-close replay.
+"""RFA VectorBT 1.2.2 research adapter: an independent next-close replay.
 
 VectorBT never grants promotion or order authority. Its order model approximates
 target-percent fills at the next observed close, with a separate cash pool and
@@ -114,8 +114,8 @@ def run_vectorbt_backtest(
         current = version("vectorbt")
     except PackageNotFoundError as exc:
         raise RuntimeError("install the pinned research extra: .[vectorbt]") from exc
-    if current != "1.2.1":
-        raise RuntimeError("only vectorbt==1.2.1 is validated for CPython 3.13")
+    if current != "1.2.2":
+        raise RuntimeError("only vectorbt==1.2.2 is validated for CPython 3.14.10")
     import vectorbt as vbt
     from vectorbt.portfolio.enums import SizeType
 
@@ -165,7 +165,7 @@ def run_vectorbt_backtest(
     gap = (returns - canonical["returns"]).abs()
     comparison = {
         "reference_engine": "canonical_next_observed_close",
-        "actual_engine": "vectorbt_1.2.1",
+        "actual_engine": "vectorbt_1.2.2",
         "max_abs_daily_return_difference": float(gap.max()),
         "mean_abs_daily_return_difference": float(gap.mean()),
         "final_nav_difference_fraction": float(
@@ -195,7 +195,7 @@ def run_vectorbt_backtest(
     fee_usd = np.zeros(len(close), dtype=float)
     notional_usd = np.zeros(len(close), dtype=float)
     if n_orders:
-        # Pinned vectorbt 1.2.1 exposes native order records as a pandas
+        # Pinned vectorbt 1.2.2 exposes native order records as a pandas
         # DataFrame, not a NumPy structured record array. Keep type/schema
         # checks, never silently fabricate missing price/commission rows.
         if (
@@ -235,7 +235,7 @@ def run_vectorbt_backtest(
     gross_nav = value / starting_cash
     vol = float(net_return.std(ddof=1) * np.sqrt(252))
     return {
-        "engine": "vectorbt_1.2.1_offline",
+        "engine": "vectorbt_1.2.2_offline",
         "equity": gross_nav,
         "returns": net_return,
         "stats": {
