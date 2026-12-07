@@ -100,7 +100,7 @@ def _verify_runtime() -> None:
         or sys.version_info[:3] != (3, 13, 18)
     ):
         raise RuntimeError(
-            "RFA E2E requires CPython 3.13.18; "
+            "RFA E2E requires CPython 3.14.10; "
             f"found {sys.implementation.name} {sys.version.split()[0]}"
         )
 
