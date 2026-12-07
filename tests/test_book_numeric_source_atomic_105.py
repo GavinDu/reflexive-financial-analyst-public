@@ -118,7 +118,7 @@ def test_bad_csv_holdings_reject_before_book_emission(tmp_path, bad, field):
         input=json.dumps(doc),
         text=True,
         capture_output=True,
-    )
+     check=False)
     assert run.returncode != 0
     assert run.stdout == ""
 

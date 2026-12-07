@@ -178,7 +178,7 @@ def test_installed_answer_cli_reports_invalid_news_without_partial_stdout():
         input=json.dumps(doc),
         capture_output=True,
         text=True,
-    )
+     check=False)
     assert completed.returncode != 0
     assert "invalid untrusted news sentiment" in completed.stderr
     assert completed.stdout == ""
