@@ -98,9 +98,22 @@ class ObservedClose:
     def __post_init__(self):
         if any(
             not isinstance(value, str) or not value.strip()
-            for value in (self.instrument, self.session_date, self.source_id)
+            for value in (
+                self.instrument,
+                self.session_date,
+                self.source_id,
+                self.source_version,
+                self.revision_id,
+                self.license_id,
+            )
         ):
-            raise ValueError("observed close requires instrument, session and source identity")
+            raise ValueError("observed close requires instrument, session, source and license identity")
+        if not isinstance(self.vendor_first_available_attested, bool):
+            raise TypeError("vendor first-availability attestation must be boolean")
+        if not isinstance(self.redistribution_allowed, bool) or not isinstance(
+            self.attribution_required, bool
+        ):
+            raise TypeError("observed close license permissions must be explicit booleans")
         event_time = _instant(self.observed_at)
         first_available = _instant(self.first_available_at)
         if first_available < event_time:
@@ -423,6 +436,8 @@ class VenueCalendar:
             raise ValueError("source price claims availability before its bar event")
         if first_available > query_at:
             raise ValueError("source quote not yet available as of historical replay")
+        if not isinstance(require_vendor_attestation, bool):
+            raise TypeError("vendor first-availability requirement must be boolean")
         if require_vendor_attestation:
             if not item.vendor_first_available_attested:
                 raise ValueError("observed close lacks vendor first-availability attestation")
