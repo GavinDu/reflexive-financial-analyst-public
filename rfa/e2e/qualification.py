@@ -20,6 +20,7 @@ KNOWN_CONCLUSIONS = {
     "action_required",
     "stale",
 }
+KNOWN_STATUSES = {"queued", "in_progress", "completed", "waiting", "requested", "pending"}
 
 
 def qualify_receipt(
@@ -70,9 +71,33 @@ def qualify_receipt(
         name = job.get("name")
         if isinstance(name, str):
             by_name.setdefault(name, []).append(job)
+        if type(job.get("id")) is not int or job["id"] <= 0:
+            failures.append(f"job has invalid ID: {name}")
+        status = job.get("status")
+        if status not in KNOWN_STATUSES:
+            failures.append(f"job has unknown status: {name}")
         conclusion = job.get("conclusion")
-        if conclusion not in KNOWN_CONCLUSIONS:
+        if conclusion is not None and conclusion not in KNOWN_CONCLUSIONS:
             failures.append(f"job has unknown conclusion: {name}")
+        steps = job.get("steps")
+        if steps is not None:
+            if not isinstance(steps, list):
+                failures.append(f"job step inventory is malformed: {name}")
+            else:
+                for step in steps:
+                    if not isinstance(step, dict):
+                        failures.append(f"job contains malformed step: {name}")
+                        continue
+                    if type(step.get("number")) is not int or step["number"] <= 0:
+                        failures.append(f"job contains step with invalid ID: {name}")
+                    if step.get("status") not in KNOWN_STATUSES:
+                        failures.append(f"job contains step with unknown status: {name}")
+                    step_conclusion = step.get("conclusion")
+                    if (
+                        step_conclusion is not None
+                        and step_conclusion not in KNOWN_CONCLUSIONS
+                    ):
+                        failures.append(f"job contains step with unknown conclusion: {name}")
     for name in required_jobs:
         matches = by_name.get(name, [])
         if len(matches) != 1:

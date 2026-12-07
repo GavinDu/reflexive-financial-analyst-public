@@ -243,3 +243,36 @@ def test_github_receipt_detects_incomplete_pagination() -> None:
     pages = [{"total_count": 2, "jobs": [{"id": 1}]}]
     receipt = receipt_from_github(run, pages, workflow_sha="b" * 40)
     assert receipt["pagination"]["complete"] is False
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("status", "mystery", "unknown status"),
+        ("conclusion", "mystery", "unknown conclusion"),
+    ],
+)
+def test_unknown_optional_job_state_blocks_qualification(field, value, message):
+    receipt = _valid_receipt()
+    receipt["jobs"][1][field] = value
+    result = qualify_receipt(
+        receipt,
+        expected_sha=SHA,
+        required_jobs=("core-e2e",),
+        required_steps={"core-e2e": ("Run required check",)},
+    )
+    assert result["qualified"] is False
+    assert any(message in failure for failure in result["failures"])
+
+
+def test_unknown_optional_step_state_blocks_qualification():
+    receipt = _valid_receipt()
+    receipt["jobs"][1]["steps"][0]["status"] = "mystery"
+    result = qualify_receipt(
+        receipt,
+        expected_sha=SHA,
+        required_jobs=("core-e2e",),
+        required_steps={"core-e2e": ("Run required check",)},
+    )
+    assert result["qualified"] is False
+    assert any("step with unknown status" in failure for failure in result["failures"])
