@@ -29,7 +29,7 @@ def pr(n, name, base="main", sha=SHA_A, merged="2026-11-21", own=True):
             "ref": name,
             "sha": sha,
             "repo": {
-                "full_name": "Synthetic-RFA/reflexive-financial-analyst"
+                "full_name": "GavinDu/reflexive-financial-analyst-public"
                 if own
                 else "other/repo"
             },
