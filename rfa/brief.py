@@ -16,13 +16,13 @@ def _section(doc: dict, name: str) -> dict:
         return {}
     value = doc[name]
     if not isinstance(value, dict):
-        raise ValueError(f"invalid RFA brief {name} section")
+        raise TypeError(f"RFA brief {name} section must be a mapping")
     return value
 
 
 def _number(value: object, name: str, *, nonnegative: bool = False) -> float:
     if type(value) not in (float, int):
-        raise ValueError(f"invalid RFA brief {name}: strictly numeric required")
+        raise TypeError(f"RFA brief {name} must be strictly numeric")
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -183,11 +183,13 @@ def apply(doc: dict) -> dict:
                 "fill probability not validated)"
             )
         blocked_orders = plan.get("blocked", [])
-        if not isinstance(blocked_orders, list) or len(blocked_orders) > 1000:
-            raise ValueError("invalid RFA brief blocked orders collection")
+        if not isinstance(blocked_orders, list):
+            raise TypeError("RFA brief blocked orders must be a list")
+        if len(blocked_orders) > 1000:
+            raise ValueError("RFA brief blocked orders exceed limit")
         for item in blocked_orders:
             if not isinstance(item, dict):
-                raise ValueError("invalid RFA brief blocked order entry")
+                raise TypeError("RFA brief blocked order entry must be a mapping")
             lines.append(
                 f"- BLOCKED {_display(item.get('symbol'), 'blocked symbol', limit=128)}: "
                 f"{_display(item.get('reason_code'), 'blocked reason')}"

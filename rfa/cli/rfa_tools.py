@@ -24,7 +24,7 @@ def _mapping(path: str | None) -> dict[str, Any]:
         return {}
     value = load_source_yaml(path, context="RFA sidecar") or {}
     if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a mapping")
+        raise TypeError(f"{path} must contain a mapping")
     return value
 
 
