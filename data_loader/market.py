@@ -55,12 +55,15 @@ def _yf_download(tickers, period, interval, timeout=90):
     return box["data"]
 
 
-def _local_provider_receipt(source_id, source_version, identity, payload, event_time_semantics):
+def _local_provider_receipt(
+    source_id, source_version, identity, payload, event_time_semantics
+):
     ingested_at = datetime.now(UTC)
     content_sha = sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-    return {
+    receipt = {
+        "schema": "rfa/local-provider-panel-receipt/1",
         "source_id": source_id,
         "source_version": source_version or "unknown",
         "identity": identity,
@@ -75,13 +78,53 @@ def _local_provider_receipt(source_id, source_version, identity, payload, event_
         "redistribution_allowed": False,
         "attribution_required": True,
         "content_sha256": content_sha,
-        "receipt_sha256": receipt_sha256(
-            kind="provider-panel",
-            identity=f"{source_id}:{identity}",
-            recorded_at=ingested_at.isoformat(),
-            payload_sha256=content_sha,
-        ),
     }
+    bound_payload_sha = sha256(
+        json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    receipt["receipt_sha256"] = receipt_sha256(
+        kind="provider-panel",
+        identity=f"{source_id}:{identity}",
+        recorded_at=ingested_at.isoformat(),
+        payload_sha256=bound_payload_sha,
+    )
+    return receipt
+
+
+def verify_local_provider_receipt(receipt):
+    if (
+        not isinstance(receipt, dict)
+        or receipt.get("schema") != "rfa/local-provider-panel-receipt/1"
+    ):
+        raise ValueError("invalid local provider panel receipt")
+    payload = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+    bound_payload_sha = sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    expected = receipt_sha256(
+        kind="provider-panel",
+        identity=f"{receipt.get('source_id')}:{receipt.get('identity')}",
+        recorded_at=receipt.get("ingested_at"),
+        payload_sha256=bound_payload_sha,
+    )
+    if receipt.get("receipt_sha256") != expected:
+        raise ValueError("local provider panel receipt checksum mismatch")
+
+
+def require_provider_panel_redistributable(
+    receipt, *, attribution_provided: bool = False
+):
+    verify_local_provider_receipt(receipt)
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
+    if (
+        receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
+        or not receipt.get("license_terms_sha256")
+        or receipt.get("redistribution_allowed") is not True
+    ):
+        raise PermissionError("provider panel license does not authorize redistribution")
+    if receipt.get("attribution_required") is True and not attribution_provided:
+        raise PermissionError("provider panel license requires attribution before redistribution")
 
 
 def fetch_prices(tickers, period="10y", interval="1d", timeout=90):
