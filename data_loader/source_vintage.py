@@ -369,3 +369,133 @@ def require_redistributable(receipt: SourceUseReceipt) -> None:
         or not vintage.redistribution_allowed
     ):
         raise PermissionError("source license does not authorize redistribution")
+
+
+def _observation_content_sha256(instrument: str, event_time: datetime, value: float) -> str:
+    return sha256(
+        f"{instrument}|{event_time.isoformat()}|{value:.17g}".encode("utf-8")
+    ).hexdigest()
+
+
+def make_synthetic_price_vintage_records(close) -> list[dict]:
+    """Create deterministic per-instrument/session source receipts for fixtures."""
+    if not hasattr(close, "iterrows") or not hasattr(close, "columns"):
+        raise TypeError("synthetic price vintage input must be a DataFrame")
+    terms_hash = sha256(b"RFA synthetic fixture; unrestricted redistribution").hexdigest()
+    records = []
+    for timestamp, row in close.iterrows():
+        event_time = _utc(
+            timestamp if getattr(timestamp, "tzinfo", None) else timestamp.replace(tzinfo=UTC),
+            "event_time",
+        )
+        published = event_time.replace() + __import__("datetime").timedelta(minutes=5)
+        available = published + __import__("datetime").timedelta(minutes=5)
+        ingested = available + __import__("datetime").timedelta(minutes=5)
+        for instrument, raw_value in row.items():
+            value = float(raw_value)
+            if not __import__("math").isfinite(value):
+                continue
+            records.append(
+                {
+                    "source_id": "synthetic_fixture",
+                    "source_version": "synthetic-v1",
+                    "observation_id": f"{instrument}|{event_time.isoformat()}",
+                    "event_time": event_time,
+                    "source_published_at": published,
+                    "first_available_at": available,
+                    "ingested_at": ingested,
+                    "revision_id": f"synthetic-r1-{event_time:%Y%m%d}",
+                    "license_id": "RFA-SYNTHETIC-1",
+                    "license_terms_sha256": terms_hash,
+                    "redistribution_allowed": True,
+                    "attribution_required": False,
+                    "content_sha256": _observation_content_sha256(
+                        str(instrument), event_time, value
+                    ),
+                    "vendor_first_available_attested": False,
+                    "availability_evidence_sha256": None,
+                    "value": value,
+                    "instrument": str(instrument),
+                }
+            )
+    return records
+
+
+def validate_price_vintage_panel(
+    close,
+    vintage_records: Iterable[dict],
+    *,
+    decision_asof_index,
+    source_id: str | None = None,
+    allow_unattested_synthetic: bool = False,
+) -> list[SourceUseReceipt]:
+    """Require one content-matching source vintage for every price observation."""
+    if not hasattr(close, "iterrows") or not hasattr(close, "columns"):
+        raise TypeError("price vintage validation requires a DataFrame")
+    records_by_observation: dict[str, list[SourceVintage]] = {}
+    values_by_receipt: dict[str, float] = {}
+    instruments_by_receipt: dict[str, str] = {}
+    for record in vintage_records:
+        if "value" not in record or "instrument" not in record:
+            raise ValueError("price vintage record requires instrument and value")
+        vintage = make_source_vintage(
+            source_id=record["source_id"],
+            source_version=record["source_version"],
+            observation_id=record["observation_id"],
+            event_time=record["event_time"],
+            source_published_at=record["source_published_at"],
+            first_available_at=record["first_available_at"],
+            ingested_at=record["ingested_at"],
+            revision_id=record["revision_id"],
+            license_id=record["license_id"],
+            license_terms_sha256=record["license_terms_sha256"],
+            redistribution_allowed=record["redistribution_allowed"],
+            attribution_required=record["attribution_required"],
+            content_sha256=record["content_sha256"],
+            vendor_first_available_attested=record["vendor_first_available_attested"],
+            availability_evidence_sha256=record["availability_evidence_sha256"],
+        )
+        if allow_unattested_synthetic and not vintage.source_id.startswith("synthetic"):
+            raise ValueError("unattested local availability is restricted to synthetic fixtures")
+        records_by_observation.setdefault(vintage.observation_id, []).append(vintage)
+        values_by_receipt[vintage.source_receipt_sha256] = float(record["value"])
+        instruments_by_receipt[vintage.source_receipt_sha256] = str(record["instrument"])
+
+    price_index = list(close.index)
+    decisions = list(decision_asof_index)
+    if len(price_index) != len(decisions):
+        raise ValueError("price decision-as-of index must match observations")
+    uses = []
+    for position, (timestamp, decision) in enumerate(zip(price_index, decisions, strict=True)):
+        event_time = _utc(
+            timestamp if getattr(timestamp, "tzinfo", None) else timestamp.replace(tzinfo=UTC),
+            "event_time",
+        )
+        cutoff = _utc(
+            decision if getattr(decision, "tzinfo", None) else decision.replace(tzinfo=UTC),
+            "decision_asof",
+        )
+        for instrument in close.columns:
+            observation_id = f"{instrument}|{event_time.isoformat()}"
+            candidates = records_by_observation.get(observation_id)
+            if not candidates:
+                raise ValueError(f"price observation lacks source vintage: {observation_id}")
+            use = select_asof_vintage(
+                candidates,
+                observation_id=observation_id,
+                decision_asof=cutoff,
+                source_id=source_id,
+                require_vendor_attestation=not allow_unattested_synthetic,
+                allow_local_first_observed=allow_unattested_synthetic,
+            )
+            value = float(close.iloc[position][instrument])
+            receipt_value = values_by_receipt[use.vintage.source_receipt_sha256]
+            if value != receipt_value:
+                raise ValueError("price panel value differs from its source vintage receipt")
+            expected_content = _observation_content_sha256(
+                str(instrument), event_time, value
+            )
+            if use.vintage.content_sha256 != expected_content:
+                raise ValueError("price observation content hash does not match panel value")
+            uses.append(use)
+    return uses
