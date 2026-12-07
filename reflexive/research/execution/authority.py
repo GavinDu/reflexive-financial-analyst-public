@@ -185,9 +185,13 @@ class ExecutionAuthorityRequest(BaseModel):
     action: Literal["PAPER_ORDER_RELEASE", "BROKER_ORDER_RELEASE"]
     capabilities: tuple[str, ...] = ()
     operator_approved: bool = False
+    operator_approval_receipt_sha256: str
     risk_approved: bool = False
+    risk_authorization_receipt_sha256: str
     portfolio_reconciled: bool = False
+    portfolio_reconciliation_receipt_sha256: str
     market_data_fresh: bool = False
+    market_data_snapshot_sha256: str
     kill_switch_history: tuple[KillSwitchReceipt, ...]
     live_credentials_present: bool = False
     broker_execution_enabled: bool = False
@@ -201,6 +205,10 @@ class ExecutionAuthorityRequest(BaseModel):
         if not timedelta(0) < expires - requested <= timedelta(seconds=60):
             raise ValueError("execution authority request expiry must be within 60 seconds")
         verify_kill_switch_history(list(self.kill_switch_history))
+        _hash(self.operator_approval_receipt_sha256, "operator approval receipt")
+        _hash(self.risk_authorization_receipt_sha256, "risk authorization receipt")
+        _hash(self.portfolio_reconciliation_receipt_sha256, "portfolio reconciliation receipt")
+        _hash(self.market_data_snapshot_sha256, "market-data snapshot")
         if len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("duplicate execution capability")
         if any(not item.strip() for item in self.capabilities):
@@ -220,9 +228,13 @@ class PaperOrderPermit(BaseModel):
     requested_at: str
     expires_at: str
     operator_approved: Literal[True] = True
+    operator_approval_receipt_sha256: str
     risk_approved: Literal[True] = True
+    risk_authorization_receipt_sha256: str
     portfolio_reconciled: Literal[True] = True
+    portfolio_reconciliation_receipt_sha256: str
     market_data_fresh: Literal[True] = True
+    market_data_snapshot_sha256: str
     kill_switch_receipt_sha256: str
     kill_switch_generation: int = Field(ge=1)
     broker_execution_allowed: Literal[False] = False
@@ -237,6 +249,10 @@ class PaperOrderPermit(BaseModel):
         expires = _clock(self.expires_at)
         if not timedelta(0) < expires - requested <= timedelta(seconds=60):
             raise ValueError("paper permit expiry must be within 60 seconds")
+        _hash(self.operator_approval_receipt_sha256, "operator approval receipt")
+        _hash(self.risk_authorization_receipt_sha256, "risk authorization receipt")
+        _hash(self.portfolio_reconciliation_receipt_sha256, "portfolio reconciliation receipt")
+        _hash(self.market_data_snapshot_sha256, "market-data snapshot")
         _hash(self.kill_switch_receipt_sha256, "paper permit kill-switch receipt")
         _hash(self.permit_sha256, "paper permit")
         return self
@@ -278,9 +294,13 @@ def authorize_order_release(
         "requested_at": request.requested_at,
         "expires_at": request.expires_at,
         "operator_approved": request.operator_approved,
+        "operator_approval_receipt_sha256": request.operator_approval_receipt_sha256,
         "risk_approved": request.risk_approved,
+        "risk_authorization_receipt_sha256": request.risk_authorization_receipt_sha256,
         "portfolio_reconciled": request.portfolio_reconciled,
+        "portfolio_reconciliation_receipt_sha256": request.portfolio_reconciliation_receipt_sha256,
         "market_data_fresh": request.market_data_fresh,
+        "market_data_snapshot_sha256": request.market_data_snapshot_sha256,
         "kill_switch_receipt_sha256": latest_kill_switch.receipt_sha256,
         "kill_switch_generation": latest_kill_switch.generation,
         "live_credentials_present": request.live_credentials_present,
@@ -290,6 +310,10 @@ def authorize_order_release(
         mode=request.mode,
         requested_at=request.requested_at,
         expires_at=request.expires_at,
+        operator_approval_receipt_sha256=request.operator_approval_receipt_sha256,
+        risk_authorization_receipt_sha256=request.risk_authorization_receipt_sha256,
+        portfolio_reconciliation_receipt_sha256=request.portfolio_reconciliation_receipt_sha256,
+        market_data_snapshot_sha256=request.market_data_snapshot_sha256,
         kill_switch_receipt_sha256=latest_kill_switch.receipt_sha256,
         kill_switch_generation=latest_kill_switch.generation,
         permit_sha256=_digest(payload),
@@ -329,9 +353,13 @@ def verify_paper_order_permit(
         "requested_at": permit.requested_at,
         "expires_at": permit.expires_at,
         "operator_approved": permit.operator_approved,
+        "operator_approval_receipt_sha256": permit.operator_approval_receipt_sha256,
         "risk_approved": permit.risk_approved,
+        "risk_authorization_receipt_sha256": permit.risk_authorization_receipt_sha256,
         "portfolio_reconciled": permit.portfolio_reconciled,
+        "portfolio_reconciliation_receipt_sha256": permit.portfolio_reconciliation_receipt_sha256,
         "market_data_fresh": permit.market_data_fresh,
+        "market_data_snapshot_sha256": permit.market_data_snapshot_sha256,
         "kill_switch_receipt_sha256": permit.kill_switch_receipt_sha256,
         "kill_switch_generation": permit.kill_switch_generation,
         "live_credentials_present": permit.live_credentials_present,
