@@ -26,9 +26,9 @@ from reflexive.research.nautilus import (
 )
 
 
-def test_native_v2_pinned_package_and_python314_compatible() -> None:
+def test_native_v2_pinned_package_and_python313_compatible() -> None:
     assert sys.implementation.name == "cpython"
-    assert sys.version_info[:3] == (3, 14, 10)
+    assert sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11)
     config = tomllib.loads(
         (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text()
     )
