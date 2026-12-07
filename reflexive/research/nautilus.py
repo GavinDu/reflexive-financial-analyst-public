@@ -29,7 +29,6 @@ import pandas as pd
 
 from reflexive.research.nautilus_financial_receipts import (
     require_final_balances,
-    require_native_fee,
     require_position_reconciliation,
 )
 from reflexive.research.nautilus_report_coverage import require_execution_coverage
