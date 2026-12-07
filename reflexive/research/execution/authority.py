@@ -108,7 +108,12 @@ def make_kill_switch_transition(
         generation = 1
         previous_hash = None
     else:
-        verify_kill_switch_history([previous] if previous.generation == 1 else None)
+        previous_payload = previous.model_dump(mode="json", exclude={"receipt_sha256"})
+        if _digest(previous_payload) != previous.receipt_sha256:
+            raise ValueError("previous kill-switch receipt checksum mismatch")
+        KillSwitchReceipt.model_validate(previous.model_dump())
+        if _clock(recorded_at) < _clock(previous.recorded_at):
+            raise ValueError("kill-switch audit clock moved backward")
         if action == "ACTIVATE" and previous.active:
             raise ValueError("kill switch is already active")
         if action == "CLEAR" and not previous.active:
@@ -144,6 +149,7 @@ def verify_kill_switch_history(receipts: list[KillSwitchReceipt]) -> None:
     for item in receipts:
         if not isinstance(item, KillSwitchReceipt):
             raise TypeError("kill-switch history contains an untyped receipt")
+        KillSwitchReceipt.model_validate(item.model_dump())
         payload = item.model_dump(mode="json", exclude={"receipt_sha256"})
         if _digest(payload) != item.receipt_sha256:
             raise ValueError("kill-switch receipt checksum mismatch")
@@ -269,6 +275,7 @@ def verify_paper_order_permit(permit: PaperOrderPermit) -> None:
     """Recompute a permit and reject altered or non-paper authority fields."""
     if not isinstance(permit, PaperOrderPermit):
         raise TypeError("validated paper order permit required")
+    permit = PaperOrderPermit.model_validate(permit.model_dump())
     payload = {
         "mode": permit.mode.value,
         "capability": permit.capability,
