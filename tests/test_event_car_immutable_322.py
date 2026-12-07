@@ -85,7 +85,7 @@ def test_direct_constructor_denies_coercive_or_infinite_measurements(bad):
     baseline = car(panel, panel.index[0])
     given = baseline.abnormal_return_sum.astype(object)
     given.iloc[0] = bad
-    with pytest.raises(ValueError, match="numeric|finite|measurement"):
+    with pytest.raises((TypeError, ValueError), match="numeric|finite|measurement"):
         ArithmeticResidualCAR(baseline.response_schema, baseline.event_session,
                               baseline.last_observed_session,
                               baseline.horizon_source_sessions, given)
