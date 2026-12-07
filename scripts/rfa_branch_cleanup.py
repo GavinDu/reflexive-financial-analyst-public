@@ -1,4 +1,3 @@
-#!/usr/bin/env python3.13
 """Guarded, exact-head GitHub branch retirement for the RFA reconciliation snapshot.
 
 This is a *branch cleanup tool*, not a merger, rebasing agent, or CI substitute.
@@ -18,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-REPO = "Synthetic-RFA/reflexive-financial-analyst"
+REPO = "GavinDu/reflexive-financial-analyst-public"
 SHA40 = re.compile(r"[a-f0-9]{40}\Z")
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
@@ -152,8 +151,8 @@ def select_obsolete_unassociated(
         sha = b.get("commit", {}).get("sha")
         if not _valid_sha(sha):
             continue
-        # These paths were verified from the Nov 21 source snapshot and must not
-        # broaden automatically to arbitrary future orphaned branches.
+        # This explicit allowlist is intentionally narrow and must not broaden
+        # automatically to arbitrary future orphaned branches.
         if name not in {
             "epic-2/18-deterministic-manifest-archive-replay",
             "epic-2/22-tri-engine-model-divergence",
@@ -322,7 +321,7 @@ def main() -> int:
         )
         print("To apply this exact inventory (on an authenticated local checkout):")
         print(
-            f"python3.13 scripts/rfa_branch_cleanup.py --apply --expect-main {actual_main} --expect-digest {digest} --expect-count {len(selections)}"
+            f"python scripts/rfa_branch_cleanup.py --apply --expect-main {actual_main} --expect-digest {digest} --expect-count {len(selections)}"
         )
         return 0
     if (
