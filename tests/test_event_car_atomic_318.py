@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from reflexive.research.hidden.event_car import (
-    ArithmeticResidualCAR, cumulative_arithmetic_event_residual,
+    ArithmeticResidualCAR,
+    cumulative_arithmetic_event_residual,
 )
 
 
