@@ -3,11 +3,12 @@
 Validates a local byte snapshot, not authenticated original vendor custody or
 historical availability. Does not confer risk/broker authority.
 """
+
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import stat
+from pathlib import Path
 
 
 def read_regular_source(path: str | Path, *, context: str, max_bytes: int) -> bytes:
@@ -22,8 +23,7 @@ def read_regular_source(path: str | Path, *, context: str, max_bytes: int) -> by
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
         raise ValueError(f"{context} safe source descriptor unsupported")
     source_path = os.fspath(path)
-    flags = (os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-             | getattr(os, "O_CLOEXEC", 0))
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
     try:
         fd = os.open(source_path, flags)
     except OSError as exc:
@@ -48,14 +48,26 @@ def read_regular_source(path: str | Path, *, context: str, max_bytes: int) -> by
             named = os.stat(source_path, follow_symlinks=False)
         except OSError as exc:
             raise ValueError(f"{context} unsafe source read") from exc
-        if (before.st_dev, before.st_ino, before.st_size,
-                before.st_mtime_ns, before.st_ctime_ns, before.st_nlink) != (
-                after.st_dev, after.st_ino, after.st_size,
-                after.st_mtime_ns, after.st_ctime_ns, after.st_nlink):
+        if (
+            before.st_dev,
+            before.st_ino,
+            before.st_size,
+            before.st_mtime_ns,
+            before.st_ctime_ns,
+            before.st_nlink,
+        ) != (
+            after.st_dev,
+            after.st_ino,
+            after.st_size,
+            after.st_mtime_ns,
+            after.st_ctime_ns,
+            after.st_nlink,
+        ):
             raise ValueError(f"{context} source changed during read")
-        if (not stat.S_ISREG(named.st_mode)
-                or (named.st_dev, named.st_ino) !=
-                (after.st_dev, after.st_ino)):
+        if not stat.S_ISREG(named.st_mode) or (named.st_dev, named.st_ino) != (
+            after.st_dev,
+            after.st_ino,
+        ):
             raise ValueError(f"{context} source changed during read")
         if len(raw) > max_bytes:
             raise ValueError(f"{context} source exceeds bounded byte limit")
@@ -64,5 +76,3 @@ def read_regular_source(path: str | Path, *, context: str, max_bytes: int) -> by
         return raw
     finally:
         os.close(fd)
-
-

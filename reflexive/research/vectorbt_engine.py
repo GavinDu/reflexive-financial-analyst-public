@@ -7,6 +7,7 @@ commissions. It is explicitly NOT tick, queue, settlement or PIT-source evidence
 The canonical RFA backtester remains the numerical authority. Differences
 between engines are returned as measurements, not arbitrarily waived.
 """
+
 from __future__ import annotations
 
 import math
@@ -18,55 +19,81 @@ import pandas as pd
 from reflexive.research.backtest import backtest
 
 
-def _validate(close: pd.DataFrame, weights: pd.DataFrame,
-              *, cost_bps: float, starting_cash: float) -> None:
-    if (not isinstance(close, pd.DataFrame)
-            or not isinstance(weights, pd.DataFrame)
-            or not isinstance(close.index, pd.DatetimeIndex)
-            or not isinstance(weights.index, pd.DatetimeIndex)
-            or len(close) < 3 or close.columns.empty or weights.empty
-            or close.index.hasnans or weights.index.hasnans
-            or not close.index.is_unique or not weights.index.is_unique
-            or not close.index.is_monotonic_increasing
-            or not weights.index.is_monotonic_increasing
-            or not close.columns.is_unique or not weights.columns.is_unique
-            or "CASH" in close.columns or "CASH" in weights.columns
-            or (set(weights.columns) - set(close.columns))
-            or not weights.index.isin(close.index).all()):
-        raise ValueError("vectorbt requires sorted unique, aligned, risky-only price and EOD target frames")
+def _validate(
+    close: pd.DataFrame, weights: pd.DataFrame, *, cost_bps: float, starting_cash: float
+) -> None:
+    if (
+        not isinstance(close, pd.DataFrame)
+        or not isinstance(weights, pd.DataFrame)
+        or not isinstance(close.index, pd.DatetimeIndex)
+        or not isinstance(weights.index, pd.DatetimeIndex)
+        or len(close) < 3
+        or close.columns.empty
+        or weights.empty
+        or close.index.hasnans
+        or weights.index.hasnans
+        or not close.index.is_unique
+        or not weights.index.is_unique
+        or not close.index.is_monotonic_increasing
+        or not weights.index.is_monotonic_increasing
+        or not close.columns.is_unique
+        or not weights.columns.is_unique
+        or "CASH" in close.columns
+        or "CASH" in weights.columns
+        or (set(weights.columns) - set(close.columns))
+        or not weights.index.isin(close.index).all()
+    ):
+        raise ValueError(
+            "vectorbt requires sorted unique, aligned, risky-only price and EOD target frames"
+        )
+
     def session_days(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
-        return (index.tz_convert("UTC").normalize()
-                if index.tz is not None else index.normalize())
+        return (
+            index.tz_convert("UTC").normalize()
+            if index.tz is not None
+            else index.normalize()
+        )
 
     # These are daily EOD snapshots, not free-form event bars. Distinct
     # intraday timestamps inside one UTC day cannot inflate the sample size.
-    if (not session_days(close.index).is_unique
-            or not session_days(weights.index).is_unique):
+    if (
+        not session_days(close.index).is_unique
+        or not session_days(weights.index).is_unique
+    ):
         raise ValueError("vectorbt EOD requires one observed bar per UTC session")
-    if (type(cost_bps) not in (float, int)
-            or not math.isfinite(cost_bps) or not 0 <= cost_bps <= 1000
-            or type(starting_cash) not in (float, int)
-            or not math.isfinite(starting_cash) or starting_cash <= 0):
+    if (
+        type(cost_bps) not in (float, int)
+        or not math.isfinite(cost_bps)
+        or not 0 <= cost_bps <= 1000
+        or type(starting_cash) not in (float, int)
+        or not math.isfinite(starting_cash)
+        or starting_cash <= 0
+    ):
         raise ValueError("invalid vectorbt research cost or starting cash")
     for frame, label in ((close, "prices"), (weights, "weights")):
         if any(getattr(t, "kind", "") not in "iuf" for t in frame.dtypes):
-            raise ValueError(f"vectorbt {label} must be strictly typed numeric measurements")
+            raise ValueError(
+                f"vectorbt {label} must be strictly typed numeric measurements"
+            )
         values = frame.to_numpy(dtype=float)
         if not np.isfinite(values).all():
             raise ValueError(f"vectorbt {label} must be finite")
         if label == "prices" and (values <= 0).any():
             raise ValueError("vectorbt close prices must be positive")
-        if label == "weights" and ((values < 0).any()
-                                   or (values > 1).any()
-                                   or (values.sum(axis=1) > 1 + 1e-12).any()):
+        if label == "weights" and (
+            (values < 0).any()
+            or (values > 1).any()
+            or (values.sum(axis=1) > 1 + 1e-12).any()
+        ):
             raise ValueError("vectorbt research targets must be unlevered long-only")
 
 
 def _scheduled_orders(close: pd.DataFrame, weights: pd.DataFrame) -> pd.DataFrame:
     """Generate target-percent instructions exactly one bar after issuance."""
     aligned = weights.reindex(columns=close.columns, fill_value=0.0)
-    scheduled = pd.DataFrame(np.nan, index=close.index,
-                             columns=close.columns, dtype=float)
+    scheduled = pd.DataFrame(
+        np.nan, index=close.index, columns=close.columns, dtype=float
+    )
     for i in range(1, len(close)):
         previous_close = close.index[i - 1]
         if previous_close in aligned.index:
@@ -74,9 +101,13 @@ def _scheduled_orders(close: pd.DataFrame, weights: pd.DataFrame) -> pd.DataFram
     return scheduled
 
 
-def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
-                          *, cost_bps: float = 5.0,
-                          starting_cash: float = 1_000_000.0) -> dict:
+def run_vectorbt_backtest(
+    close: pd.DataFrame,
+    weights: pd.DataFrame,
+    *,
+    cost_bps: float = 5.0,
+    starting_cash: float = 1_000_000.0,
+) -> dict:
     """Compare independent modeled order NAV against the canonical RFA NAV."""
     _validate(close, weights, cost_bps=cost_bps, starting_cash=starting_cash)
     try:
@@ -84,16 +115,24 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
     except PackageNotFoundError as exc:
         raise RuntimeError("install the pinned research extra: .[vectorbt]") from exc
     if current != "1.2.1":
-        raise RuntimeError("only vectorbt==1.2.1 is validated for Python 3.12")
+        raise RuntimeError("only vectorbt==1.2.1 is validated for CPython 3.13")
     import vectorbt as vbt
     from vectorbt.portfolio.enums import SizeType
 
     scheduled = _scheduled_orders(close, weights)
     portfolio = vbt.Portfolio.from_orders(
-        close, size=scheduled, size_type=SizeType.TargetPercent,
-        price=close, fees=cost_bps / 10_000.0,
-        slippage=0.0, init_cash=starting_cash, cash_sharing=True,
-        group_by=True, call_seq="auto", seed=0)
+        close,
+        size=scheduled,
+        size_type=SizeType.TargetPercent,
+        price=close,
+        fees=cost_bps / 10_000.0,
+        slippage=0.0,
+        init_cash=starting_cash,
+        cash_sharing=True,
+        group_by=True,
+        call_seq="auto",
+        seed=0,
+    )
     value = portfolio.value()
     if isinstance(value, pd.DataFrame) and value.shape[1] == 1:
         value = value.iloc[:, 0]
@@ -113,10 +152,12 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
     if not returns.index.equals(close.index):
         raise ValueError("vectorbt native return session index differs from source")
     returns = returns.astype(float)
-    if (not np.isfinite(value.to_numpy()).all()
-            or not np.isfinite(returns.to_numpy()).all()
-            or (value <= 0).any()
-            or abs(float(value.iloc[0]) - starting_cash) > 1e-6):
+    if (
+        not np.isfinite(value.to_numpy()).all()
+        or not np.isfinite(returns.to_numpy()).all()
+        or (value <= 0).any()
+        or abs(float(value.iloc[0]) - starting_cash) > 1e-6
+    ):
         raise ValueError("vectorbt produced nonfinite or implausible NAV")
     # Do not silently regard a different engine's fee/cash-sharing model
     # as semantically identical to the internal NAV-accounting model.
@@ -128,7 +169,8 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
         "max_abs_daily_return_difference": float(gap.max()),
         "mean_abs_daily_return_difference": float(gap.mean()),
         "final_nav_difference_fraction": float(
-            value.iloc[-1] / starting_cash - canonical["equity"].iloc[-1]),
+            value.iloc[-1] / starting_cash - canonical["equity"].iloc[-1]
+        ),
         "n_compared_sessions": len(gap),
         "parity_certified": False,
         "reason": "different modeled cash, fee and order-fill semantics require external reconciliation",
@@ -138,13 +180,14 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
     assets = portfolio.assets()
     if isinstance(assets, pd.Series):
         assets = assets.to_frame()
-    if (not isinstance(assets, pd.DataFrame)
-            or not assets.index.equals(close.index)
-            or not assets.columns.equals(close.columns)):
+    if (
+        not isinstance(assets, pd.DataFrame)
+        or not assets.index.equals(close.index)
+        or not assets.columns.equals(close.columns)
+    ):
         raise ValueError("vectorbt modeled position sessions/universe mismatch")
     positions = assets.astype(float)
-    if (not np.isfinite(positions.to_numpy()).all()
-            or (positions < -1e-10).any().any()):
+    if not np.isfinite(positions.to_numpy()).all() or (positions < -1e-10).any().any():
         raise ValueError("vectorbt invalid modeled share holdings")
     held_weights = positions.mul(close).div(value, axis=0)
     orders = portfolio.orders.records
@@ -155,31 +198,38 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
         # Pinned vectorbt 1.2.1 exposes native order records as a pandas
         # DataFrame, not a NumPy structured record array. Keep type/schema
         # checks, never silently fabricate missing price/commission rows.
-        if (not isinstance(orders, pd.DataFrame)
-                or not {"idx", "size", "price", "fees"}.issubset(orders.columns)
-                or not orders.columns.is_unique):
+        if (
+            not isinstance(orders, pd.DataFrame)
+            or not {"idx", "size", "price", "fees"}.issubset(orders.columns)
+            or not orders.columns.is_unique
+        ):
             raise ValueError("vectorbt native order records missing fee/size clock")
         idx = orders["idx"].to_numpy(dtype=int)
         size = orders["size"].to_numpy(dtype=float)
         px = orders["price"].to_numpy(dtype=float)
         fee = orders["fees"].to_numpy(dtype=float)
-        if (np.any(idx < 0) or np.any(idx >= len(close))
-                or not np.isfinite(size).all() or not np.isfinite(px).all()
-                or not np.isfinite(fee).all()
-                or (size <= 0).any() or (px <= 0).any() or (fee < 0).any()):
+        if (
+            np.any(idx < 0)
+            or np.any(idx >= len(close))
+            or not np.isfinite(size).all()
+            or not np.isfinite(px).all()
+            or not np.isfinite(fee).all()
+            or (size <= 0).any()
+            or (px <= 0).any()
+            or (fee < 0).any()
+        ):
             raise ValueError("vectorbt invalid modeled order economics")
         fee_usd = np.bincount(idx, weights=fee, minlength=len(close))
-        notional_usd = np.bincount(idx, weights=size * px,
-                                  minlength=len(close))
+        notional_usd = np.bincount(idx, weights=size * px, minlength=len(close))
     prior_nav = np.r_[starting_cash, value.iloc[:-1].to_numpy(dtype=float)]
-    modeled_fee_fraction = pd.Series(
-        fee_usd / prior_nav, index=close.index)
-    modeled_turnover = pd.Series(
-        notional_usd / prior_nav, index=close.index)
-    if (not np.isfinite(held_weights.to_numpy(dtype=float)).all()
-            or (held_weights < -1e-10).any().any()
-            or not np.isfinite(modeled_fee_fraction).all()
-            or not np.isfinite(modeled_turnover).all()):
+    modeled_fee_fraction = pd.Series(fee_usd / prior_nav, index=close.index)
+    modeled_turnover = pd.Series(notional_usd / prior_nav, index=close.index)
+    if (
+        not np.isfinite(held_weights.to_numpy(dtype=float)).all()
+        or (held_weights < -1e-10).any().any()
+        or not np.isfinite(modeled_fee_fraction).all()
+        or not np.isfinite(modeled_turnover).all()
+    ):
         raise ValueError("vectorbt modeled position/turnover reconciliation failed")
     net_return = returns
     gross_nav = value / starting_cash

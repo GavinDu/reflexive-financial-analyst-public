@@ -1,10 +1,12 @@
 """Core architecture tests run even without optional third-party packages."""
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from reflexive.research.vectorbt_engine import (
-    _scheduled_orders, run_vectorbt_backtest,
+    _scheduled_orders,
+    run_vectorbt_backtest,
 )
 
 
@@ -24,14 +26,19 @@ def test_next_close_orders_are_not_executable_on_signal_bar():
     assert orders.iloc[3, 0] == 0.0
 
 
-@pytest.mark.parametrize("mutate", [
-    lambda p, w: w.assign(SPY=[True, False]),
-    lambda p, w: w.assign(SPY=["1.0", "0.0"]),
-    lambda p, w: w.assign(SPY=[1.1, 0]),
-    lambda p, w: w.assign(SPY=[float("nan"), 0]),
-    lambda p, w: w.set_axis([p.index[0], p.index[0]], axis=0),
-    lambda p, w: w.set_axis([p.index[0] - pd.Timedelta(days=30), p.index[2]], axis=0),
-])
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda p, w: w.assign(SPY=[True, False]),
+        lambda p, w: w.assign(SPY=["1.0", "0.0"]),
+        lambda p, w: w.assign(SPY=[1.1, 0]),
+        lambda p, w: w.assign(SPY=[float("nan"), 0]),
+        lambda p, w: w.set_axis([p.index[0], p.index[0]], axis=0),
+        lambda p, w: w.set_axis(
+            [p.index[0] - pd.Timedelta(days=30), p.index[2]], axis=0
+        ),
+    ],
+)
 def test_malformed_or_unavailable_targets_rejected_before_engine_load(mutate):
     prices, target = frames()
     with pytest.raises(ValueError, match="vectorbt"):
