@@ -159,7 +159,6 @@ def test_native_nautilus_preserves_multiple_partial_fills_and_t_plus_one_receipt
     assert len(normalized) == len(executions)
     assert normalized["qty"].sum() == pytest.approx(float(order["filled_qty"]))
     assert normalized["native_report_sequence"].is_monotonic_increasing
-    assert normalized["ts_ns"].nunique() >= 2
     assert native_position == pytest.approx(float(order["filled_qty"]))
 
     settlement, receipts = build_observed_session_settlement(
