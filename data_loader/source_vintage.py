@@ -267,28 +267,30 @@ def select_asof_vintage(
             continue
         matching_source_ids.add(vintage.source_id)
         if (
-            vintage.source_published_at is None
-            or vintage.first_available_at is None
-            or vintage.event_time > cutoff
-            or vintage.source_published_at > cutoff
-            or vintage.first_available_at > cutoff
+            vintage.event_time > cutoff
+            or (
+                vintage.source_published_at is not None
+                and vintage.source_published_at > cutoff
+            )
         ):
             continue
         if require_vendor_attestation:
             if (
                 not vintage.vendor_first_available_attested
+                or vintage.first_available_at is None
+                or vintage.first_available_at > cutoff
                 or vintage.availability_evidence_sha256 is None
                 or vintage.source_version.lower() in _UNKNOWN
                 or vintage.revision_id.lower() in _UNKNOWN
             ):
                 continue
-        elif not (
-            vintage.vendor_first_available_attested
-            or (
-                allow_local_first_observed
-                and vintage.ingested_at <= cutoff
-            )
-        ):
+        elif vintage.vendor_first_available_attested:
+            if (
+                vintage.first_available_at is None
+                or vintage.first_available_at > cutoff
+            ):
+                continue
+        elif not (allow_local_first_observed and vintage.ingested_at <= cutoff):
             continue
         candidates.append(vintage)
 
@@ -304,8 +306,16 @@ def select_asof_vintage(
         if previous is not None and previous != item.source_receipt_sha256:
             raise ValueError("source revision identity has conflicting receipts")
         revision_receipts[item.revision_id] = item.source_receipt_sha256
-    latest_time = max(item.first_available_at for item in candidates)
-    latest = [item for item in candidates if item.first_available_at == latest_time]
+    latest_time = max(
+        item.first_available_at if item.vendor_first_available_attested else item.ingested_at
+        for item in candidates
+    )
+    latest = [
+        item for item in candidates
+        if (
+            item.first_available_at if item.vendor_first_available_attested else item.ingested_at
+        ) == latest_time
+    ]
     if len(latest) != 1:
         raise ValueError("ambiguous source vintage at latest availability timestamp")
     vintage = latest[0]
@@ -332,11 +342,11 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
     cutoff = _utc(receipt.decision_asof, "decision_asof")
     vintage = receipt.vintage
     if (
-        vintage.source_published_at is None
-        or vintage.first_available_at is None
-        or vintage.event_time > cutoff
-        or vintage.source_published_at > cutoff
-        or vintage.first_available_at > cutoff
+        vintage.event_time > cutoff
+        or (
+            vintage.source_published_at is not None
+            and vintage.source_published_at > cutoff
+        )
     ):
         raise ValueError("source use receipt is outside its decision-time availability")
     expected_basis = (
@@ -346,10 +356,10 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
     )
     if receipt.availability_basis != expected_basis:
         raise ValueError("source use receipt availability basis mismatch")
-    if (
-        receipt.availability_basis == "local_first_observed"
-        and vintage.ingested_at > cutoff
-    ):
+    if receipt.availability_basis == "vendor_attested":
+        if vintage.first_available_at is None or vintage.first_available_at > cutoff:
+            raise ValueError("vendor source was unavailable at the decision cutoff")
+    elif vintage.ingested_at > cutoff:
         raise ValueError("local source was ingested after the decision cutoff")
     expected = _digest(
         {
