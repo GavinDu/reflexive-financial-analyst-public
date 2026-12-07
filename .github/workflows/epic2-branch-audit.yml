@@ -1,0 +1,72 @@
+name: EPIC #2 branch provenance audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/epic2-branch-audit.yml"
+      - "scripts/ci/epic2_branch_inventory.py"
+      - "tests/test_epic2_branch_inventory.py"
+      - "docs/EPIC2_BRANCH_AUDIT.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/epic2-branch-audit.yml"
+      - "scripts/ci/epic2_branch_inventory.py"
+      - "tests/test_epic2_branch_inventory.py"
+      - "docs/EPIC2_BRANCH_AUDIT.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  branch-inventory:
+    name: Complete remote branch inventory and ancestry audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up CPython 3.13.18
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+
+      - name: Install audit test runner
+        run: python -m pip install --upgrade pip pytest
+
+      - name: Test branch inventory against synthetic Git histories
+        run: python -m pytest -q tests/test_epic2_branch_inventory.py -W error
+
+      - name: Fetch every current remote branch
+        run: git fetch --force --prune origin '+refs/heads/*:refs/remotes/origin/*'
+
+      - name: Capture open pull-request associations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts
+          gh pr list --state open --json number,url,headRefName --limit 100 > artifacts/open-pull-requests.json
+
+      - name: Inventory all branches against current main
+        run: |
+          python scripts/ci/epic2_branch_inventory.py \
+            --repo . \
+            --main-ref origin/main \
+            --pull-requests artifacts/open-pull-requests.json \
+            --output-dir artifacts/epic2-branch-audit
+
+      - name: Upload complete branch audit
+        uses: actions/upload-artifact@v6
+        with:
+          name: epic2-branch-inventory-${{ github.run_id }}
+          path: |
+            artifacts/epic2-branch-audit/
+            artifacts/open-pull-requests.json
+          if-no-files-found: error
+          retention-days: 30
