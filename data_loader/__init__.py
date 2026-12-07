@@ -12,6 +12,8 @@ from .market import (
     fetch_prices,
     fetch_prices_sequential,
     make_synthetic_paxg,
+    require_provider_panel_redistributable,
+    verify_local_provider_receipt,
     weekend_drift,
     weekend_fear_gauge,
 )
@@ -40,6 +42,7 @@ from .news import (
     NewsDB,
     NewsEvent,
     ValidationReport,
+    require_news_redistributable,
     daily_sentiment,
     default_db_path,
     top_news_events,
@@ -85,6 +88,8 @@ __all__ = [
     "fetch_offhours",
     "fetch_prices",
     "fetch_prices_sequential",
+    "require_provider_panel_redistributable",
+    "verify_local_provider_receipt",
     "make_synthetic_macro_vintage_records",
     "require_macro_redistributable",
     "make_source_vintage",
@@ -97,6 +102,7 @@ __all__ = [
     "verify_source_vintage",
     "top_news_events",
     "validate_news_events",
+    "require_news_redistributable",
     "weekend_drift",
     "weekend_fear_gauge",
 ]
