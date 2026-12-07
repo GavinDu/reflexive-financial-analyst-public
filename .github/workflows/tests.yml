@@ -265,7 +265,7 @@ jobs:
       - name: Execute native v2 engine, clock, order, fee and accounting tests
         run: |
           set -o pipefail
-          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_nautilus_v2_contract.py tests/test_nautilus.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py 2>&1 | tee nautilus-output.txt
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_nautilus_v2_contract.py tests/test_nautilus.py tests/test_nautilus_signal_causality.py tests/test_nautilus_order_initiation.py tests/test_nautilus_persistent_folds.py tests/test_nautilus_walk_forward_clock.py tests/test_nautilus_native_multifill_13.py 2>&1 | tee nautilus-output.txt
       - name: Upload NautilusTrader test evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -352,7 +352,7 @@ jobs:
       - name: Reconcile cash, positions, fees, fills and paper-only constraints
         run: |
           set -o pipefail
-          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_paper_event_ledger.py tests/test_nautilus_financial_receipts_767.py tests/test_nautilus_report_coverage_767.py tests/test_paper_fill_event_bridge_atomic_159.py tests/test_paper_fill_model_atomic_157.py tests/test_paper_settlement_delay_atomic_111.py tests/test_risk_policy_adversarial.py 2>&1 | tee quant-accounting-output.txt
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_paper_event_ledger.py tests/test_nautilus_financial_receipts_767.py tests/test_nautilus_report_coverage_767.py tests/test_paper_fill_event_bridge_atomic_159.py tests/test_paper_fill_model_atomic_157.py tests/test_paper_settlement_delay_atomic_111.py tests/test_risk_policy_adversarial.py tests/test_nautilus_execution_ledger_13.py tests/test_nautilus_settlement_ledger_13.py 2>&1 | tee quant-accounting-output.txt
       - name: Upload quant-accounting test evidence
         if: always()
         uses: actions/upload-artifact@v6
