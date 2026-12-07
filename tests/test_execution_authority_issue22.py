@@ -13,6 +13,27 @@ from reflexive.research.execution.authority import (
 )
 
 
+def _kill_switch_history(*, active=False):
+    genesis = make_kill_switch_transition(
+        None,
+        action="ACTIVATE",
+        recorded_at="2026-12-01T14:00:00Z",
+        reason="initial fail-closed state",
+    )
+    if active:
+        return (genesis,)
+    cleared = make_kill_switch_transition(
+        genesis,
+        action="CLEAR",
+        recorded_at="2026-12-01T14:01:00Z",
+        reason="explicitly authorized paper test fixture",
+        operator_approved=True,
+        risk_service_healthy=True,
+        portfolio_reconciled=True,
+    )
+    return (genesis, cleared)
+
+
 def _request(**changes):
     values = {
         "mode": ExecutionMode.PAPER_TRADING,
@@ -22,7 +43,7 @@ def _request(**changes):
         "risk_approved": True,
         "portfolio_reconciled": True,
         "market_data_fresh": True,
-        "kill_switch_active": False,
+        "kill_switch_history": _kill_switch_history(),
         "live_credentials_present": False,
         "broker_execution_enabled": False,
         "requested_at": "2026-12-01T14:30:00Z",
@@ -38,7 +59,11 @@ def test_only_explicit_paper_mode_can_issue_a_non_broker_permit():
     assert permit.broker_execution_allowed is False
     assert permit.live_credentials_present is False
     assert permit.capability == "paper_order_release"
-    verify_paper_order_permit(permit, now="2026-12-01T14:30:15Z")
+    verify_paper_order_permit(
+        permit,
+        now="2026-12-01T14:30:15Z",
+        kill_switch_history=_kill_switch_history(),
+    )
 
 
 @pytest.mark.parametrize(
@@ -52,7 +77,7 @@ def test_only_explicit_paper_mode_can_issue_a_non_broker_permit():
         ({"risk_approved": False}, "central risk"),
         ({"portfolio_reconciled": False}, "not reconciled"),
         ({"market_data_fresh": False}, "missing or stale"),
-        ({"kill_switch_active": True}, "kill switch is active"),
+        ({"kill_switch_history": _kill_switch_history(active=True)}, "kill switch is active"),
         ({"live_credentials_present": True}, "credentials must be isolated"),
     ],
 )
@@ -72,10 +97,18 @@ def test_permit_tampering_is_detected_and_cannot_enable_broker_execution():
     permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
     altered = permit.model_copy(update={"requested_at": "2026-12-01T14:30:10Z"})
     with pytest.raises(ValueError, match="checksum mismatch"):
-        verify_paper_order_permit(altered, now="2026-12-01T14:30:15Z")
+        verify_paper_order_permit(
+            altered,
+            now="2026-12-01T14:30:15Z",
+            kill_switch_history=_kill_switch_history(),
+        )
     forged = permit.model_copy(update={"broker_execution_allowed": True})
     with pytest.raises(ValidationError):
-        verify_paper_order_permit(forged, now="2026-12-01T14:30:15Z")
+        verify_paper_order_permit(
+            forged,
+            now="2026-12-01T14:30:15Z",
+            kill_switch_history=_kill_switch_history(),
+        )
 
 
 def test_kill_switch_starts_active_and_clear_requires_explicit_reauthorization():
@@ -183,9 +216,17 @@ def test_kill_switch_history_rejects_broken_chain_and_unauthorized_clear():
 def test_expired_or_future_paper_permits_cannot_be_reused():
     permit = authorize_order_release(_request(), now="2026-12-01T14:30:15Z")
     with pytest.raises(PermissionError, match="not currently valid"):
-        verify_paper_order_permit(permit, now="2026-12-01T14:31:00Z")
+        verify_paper_order_permit(
+            permit,
+            now="2026-12-01T14:31:00Z",
+            kill_switch_history=_kill_switch_history(),
+        )
     with pytest.raises(PermissionError, match="not currently valid"):
-        verify_paper_order_permit(permit, now="2026-12-01T14:29:59Z")
+        verify_paper_order_permit(
+            permit,
+            now="2026-12-01T14:29:59Z",
+            kill_switch_history=_kill_switch_history(),
+        )
 
 
 def test_execution_request_rejects_unbounded_authorization_lifetime():
@@ -198,4 +239,24 @@ def test_expired_execution_request_cannot_mint_a_new_permit():
         authorize_order_release(
             _request(),
             now="2026-12-01T14:31:00Z",
+        )
+
+
+def test_kill_switch_reactivation_invalidates_an_existing_paper_permit():
+    history = _kill_switch_history()
+    permit = authorize_order_release(
+        _request(), now="2026-12-01T14:30:15Z"
+    )
+    reactivated = make_kill_switch_transition(
+        history[-1],
+        action="ACTIVATE",
+        recorded_at="2026-12-01T14:02:00Z",
+        reason="new data-quality incident",
+    )
+    current_history = (*history, reactivated)
+    with pytest.raises(PermissionError, match="kill switch is active"):
+        verify_paper_order_permit(
+            permit,
+            now="2026-12-01T14:30:15Z",
+            kill_switch_history=current_history,
         )
