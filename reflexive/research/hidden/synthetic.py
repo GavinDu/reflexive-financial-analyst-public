@@ -18,6 +18,11 @@ from .events import EventRecord
 from .state_distance import _numeric_state, state_distances
 
 
+def _state_matrix(events: list[EventRecord]) -> pd.DataFrame:
+    """Compatibility matrix for descriptive hidden-factor clustering."""
+    return pd.DataFrame({event.event_id: event.factor_state for event in events}).T
+
+
 def _strict_event_confidence(event: object) -> float:
     """Validate untrusted event provenance weight BEFORE state omission.
 
