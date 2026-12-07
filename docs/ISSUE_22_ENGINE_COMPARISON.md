@@ -1,13 +1,13 @@
-# Atomic #22 — tri-engine research comparisons (Python 3.12)
+# Atomic #22 — tri-engine research comparisons (CPython 3.14.10)
 
 One frozen EOD target series and one price-panel snapshot are replayed by:
 
 - Canonical RFA cash/holdings screen with a conservative *next observed
   close* execution clock. Sparse targets do not become daily rebalances;
   held weights drift between rebalance dates.
-- VectorBT 1.2.1 pinned research engine using modeled target-percent
+- VectorBT 1.2.2 pinned research engine using modeled target-percent
   orders at the next observed bar and an explicit cash pool.
-- NautilusTrader 1.231.0 pinned native event engine using a single funded
+- NautilusTrader 2.0.0rc10 pinned native event engine using a single funded
   CASH account and modeled next-bar native order states.
 
 Paired audit refuses missing engines, inconsistent session labels, invalid
@@ -26,7 +26,7 @@ The report must explicitly describe those gaps rather than invent matching
 position/fill histories. Independently authenticated data and custody
 remain in #25 and #26; causal net-of-cost alpha in #9/#20.
 
-**Engineering acceptance** requires Python3.12 core CI, pinned native
+**Engineering acceptance** requires CPython 3.14.10 core CI, pinned native
 VectorBT/Nautilus integration CI, and focused review. If the position/
 fee/turnover disclosure requirement of #22 is not met, keep #22 open
 with a follow-up design and findings instead of claiming false parity.
@@ -64,9 +64,9 @@ zero-fee** funded mock ledger for each engine. This preserves the
 source-mutation adversarial tests and verifies the full modeled contract;
 no fallbacks or waived checks were added to production code.
 
-## Picky quant v1.2.1 order-format review
+## Historical VectorBT 1.2.1 order-format review (superseded by the 1.2.2 baseline)
 
-Exact pinned-engine integration run 43544893281 exposed that
+The earlier pinned-engine integration run 43544893281 exposed that
 `Portfolio.orders.records` is a **pandas DataFrame** with typed `idx,
 size, price, fees, side` columns, not a NumPy structured array.
 Updated the modeled per-session positions, fees and turnover derivation
