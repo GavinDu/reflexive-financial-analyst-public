@@ -184,7 +184,7 @@ def create_archive(
         allow_nan=False,
     ).encode("utf-8")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    output_flags = _open_flags() | os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    output_flags = _open_flags() | os.O_RDWR | os.O_CREAT | os.O_TRUNC
     try:
         output_fd = os.open(destination, output_flags, 0o600)
     except OSError as exc:
