@@ -12,6 +12,7 @@ from reflexive.research.hidden.state_distance import state_distances
 class Event:
     event_id: str
     factor_state: pd.Series
+    confidence: object = 1.0
 
 
 def events(*vals):
@@ -107,6 +108,25 @@ def test_single_valid_event_rejected_without_estimated_bandwidth():
     with pytest.raises(ValueError, match="lacks two comparable"):
         state_distances(pd.Series({"LF1": 2.0}),
                         events({"LF1": 1.0}, {"LF1": np.nan}))
+
+
+
+def test_zero_confidence_event_is_not_used_to_fit_distance_scale():
+    now = pd.Series({"LF1": 1.0})
+    positive = events({"LF1": 0.0}, {"LF1": 2.0})
+    zero = Event("zero", pd.Series({"LF1": 1e50}), 0.0)
+    before = state_distances(now, [*positive, zero])
+    revised = Event("zero", pd.Series({"LF1": -1e50}), 0.0)
+    after = state_distances(now, [*positive, revised])
+    pd.testing.assert_series_equal(before, after)
+    assert np.isposinf(after["zero"])
+
+
+def test_malformed_confidence_is_rejected_before_missing_state_filter():
+    cohort = [*events({"LF1": 0.0}, {"LF1": 2.0}),
+              Event("forged", pd.Series({"LF1": np.nan}), True)]
+    with pytest.raises(ValueError, match="invalid synthetic event confidence"):
+        state_distances(pd.Series({"LF1": 1.0}), cohort)
 
 
 def test_input_series_not_modified_on_success():
