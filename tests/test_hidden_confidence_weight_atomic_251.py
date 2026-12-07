@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from reflexive.research.hidden.events import EventRecord
-from reflexive.research.hidden.synthetic import synthetic_event
+from reflexive.research.hidden.synthetic import similar_events, synthetic_event
 
 
 def _event(i: int, confidence: object, *, response: float = 0.1,
@@ -90,6 +90,16 @@ def test_invalid_confidence_on_noncomparable_event_is_rejected_before_state_filt
              _event(2, True, missing_state=True)]
     with pytest.raises(ValueError, match="^invalid synthetic event confidence$"):
         _blend(event)
+
+
+def test_zero_confidence_event_cannot_change_similarity_scale_or_rank():
+    event = [_event(0, 1.0), _event(1, 0.8), _event(2, 0.0)]
+    state = pd.Series({"LF1": 0.5})
+    before = similar_events(state, event, n=5)
+    event[2].factor_state.loc["LF1"] = 1e50
+    after = similar_events(state, event, n=5)
+    pd.testing.assert_frame_equal(before, after)
+    assert "EV-2" not in after["event_id"].tolist()
 
 
 def test_valid_measured_source_is_not_mutated():
