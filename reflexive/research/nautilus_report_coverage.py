@@ -1,8 +1,7 @@
 """Fail-closed native order-to-execution report coverage.
 
-A single native order can produce multiple fill reports. Coverage is checked
-by client order identity and the reported cumulative filled quantity, not by
-requiring one execution row per order.
+The legacy public helper accepts one-to-one report frames. Native v2 reports
+with a cumulative filled_qty column use one-to-many order-to-execution coverage.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ def _require_report_frames(orders: object, executions: object) -> None:
 def require_execution_coverage(
     orders: object, executions: object, total_orders: int
 ) -> None:
-    """Require every positive fill to have receipts and every receipt an order."""
+    """Require all native executions to map to their submitted order receipts."""
     try:
         _require_report_frames(orders, executions)
     except TypeError as exc:
@@ -33,13 +32,20 @@ def require_execution_coverage(
         or orders.index.hasnans
         or executions.index.hasnans
     ):
-        raise RuntimeError("native order report count or identity is invalid")
-    if total_orders == 0:
-        if not executions.empty:
-            raise RuntimeError("native executions exist without submitted orders")
+        raise RuntimeError("native order/execution report count does not match or identity is invalid")
+
+    # Retain the original public one-to-one contract for generic legacy frames.
+    # Real Nautilus v2 order reports include filled_qty and take the multi-fill
+    # path below.
+    if "filled_qty" not in orders.columns:
+        if (
+            len(executions) != total_orders
+            or not executions.index.is_unique
+            or set(executions.index) != set(orders.index)
+        ):
+            raise RuntimeError("native report count does not match one-to-one order identities")
         return
-    if not {"filled_qty"}.issubset(orders.columns):
-        raise RuntimeError("native order report lacks cumulative filled quantity")
+
     expected = set()
     for order_id, value in orders["filled_qty"].items():
         try:
