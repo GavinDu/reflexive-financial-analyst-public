@@ -278,3 +278,48 @@ def test_revision_id_cannot_be_reused_for_different_content():
             observation_id="SPY|2026-01-01",
             decision_asof="2026-01-04T16:00:00Z",
         )
+
+
+def test_synthetic_macro_alignment_uses_local_availability_without_vendor_attestation():
+    import pandas as pd
+
+    from data_loader.macro_vintages import (
+        align_macro_vintages_to_daily,
+        make_synthetic_macro_vintage_records,
+    )
+
+    macro = pd.DataFrame(
+        {"NFCI": [0.1, 0.2]},
+        index=pd.to_datetime(["2026-01-01", "2026-01-02"]),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    decision_index = macro.index + pd.Timedelta(days=1)
+    aligned = align_macro_vintages_to_daily(
+        records,
+        macro.index,
+        decision_asof_index=decision_index,
+        allow_unattested_synthetic=True,
+    )
+    assert aligned["NFCI"].tolist() == [0.1, 0.2]
+    assert aligned.attrs["vendor_vintages_attested"] is False
+    assert aligned.attrs["availability_policy"] == "synthetic_local_first_observed"
+
+
+def test_provider_panel_receipt_records_unknown_availability_and_license():
+    from data_loader.market import _local_provider_receipt
+
+    receipt = _local_provider_receipt(
+        "yfinance",
+        "1.2.3",
+        "SPY",
+        {"close": [100.0, 101.0]},
+        "provider_session_date_timezone_unresolved",
+    )
+    assert receipt["source_id"] == "yfinance"
+    assert receipt["source_version"] == "1.2.3"
+    assert receipt["first_available_at"] is None
+    assert receipt["vendor_first_available_attested"] is False
+    assert receipt["license_id"] == "unknown"
+    assert receipt["redistribution_allowed"] is False
+    assert len(receipt["content_sha256"]) == 64
+    assert len(receipt["receipt_sha256"]) == 64
