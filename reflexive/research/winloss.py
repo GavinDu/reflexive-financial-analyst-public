@@ -413,7 +413,7 @@ def decision_gate(
     ):
         raise ValueError("invalid research advisory risk or data controls")
     if not isinstance(current, dict) or not isinstance(proposed, dict):
-        raise ValueError("research advisory requires current and proposed metrics")
+        raise TypeError("research advisory current and proposed metrics must be mappings")
 
     flags: list[str] = []
     ok = True

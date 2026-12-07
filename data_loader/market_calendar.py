@@ -44,6 +44,8 @@ ALLOWED_VENUE_CALENDARS = frozenset({"XNYS", "XNAS", "ARCX", "CRYPTO_UTC"})
 
 
 def _instant(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise TypeError("calendar timestamp must be a string")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("calendar data timestamp must contain UTC offset")
@@ -118,12 +120,14 @@ class VenueCalendar:
             )
         rows = manifest.get("sessions")
         if not isinstance(rows, list):
-            raise ValueError("venue calendar requires explicit sessions array")
+            raise TypeError("venue calendar sessions must be an array")
         schedule = {}
         venue_zones = {}
         for row in rows:
             venue = row["venue"]
-            if venue == "CRYPTO_UTC" or not isinstance(venue, str) or not venue:
+            if not isinstance(venue, str) or not venue:
+                raise TypeError("venue session identifier must be a nonblank string")
+            if venue == "CRYPTO_UTC":
                 raise ValueError("CRYPTO_UTC convention cannot override venue sessions")
             day = date.fromisoformat(row["date"])
             key = (venue, day)

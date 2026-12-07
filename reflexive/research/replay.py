@@ -130,7 +130,7 @@ def _reject_replay_authority(doc: dict) -> None:
         if node is None:
             continue
         if not isinstance(node, dict):
-            raise ValueError("invalid replay authority object shape")
+            raise TypeError("replay authority object must be a mapping")
         for key in keys:
             if key in node and node[key] is not False:
                 raise ValueError(

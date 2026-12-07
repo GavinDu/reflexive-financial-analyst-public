@@ -112,7 +112,7 @@ def _sha(value: Any, field: str) -> str:
 
 def _utc(value: Any, field: str) -> str:
     if not isinstance(value, str):
-        raise ValueError("missing offset-aware " + field)
+        raise TypeError(field + " must be an offset-aware timestamp string")
     try:
         timestamp = datetime.fromisoformat(value)
     except (ValueError, OverflowError) as exc:
@@ -172,10 +172,10 @@ def _public_config(value: Any) -> tuple[Any, list[str]]:
             return node
         if isinstance(node, str):
             return _string(node, "config value")
-        raise ValueError("invalid public config value type")
+        raise TypeError("invalid public config value type")
 
     if not isinstance(value, dict):
-        raise ValueError("public config must be a mapping")
+        raise TypeError("public config must be a mapping")
     view = walk(value, (), 0)
     try:
         rendered = _canonical(view)

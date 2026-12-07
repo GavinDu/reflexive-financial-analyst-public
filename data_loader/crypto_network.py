@@ -62,7 +62,7 @@ class CryptoNetworkSignal:
     @classmethod
     def from_dict(cls, raw: dict[str, Any], index: int = 0) -> CryptoNetworkSignal:
         if not isinstance(raw, dict):
-            raise ValueError("each crypto network signal must be an object")
+            raise TypeError("each crypto network signal must be an object")
         signal_type = str(raw.get("signal_type", ""))
         if signal_type not in SIGNAL_TYPES:
             raise ValueError(f"unsupported signal_type {signal_type!r}")
