@@ -1,0 +1,287 @@
+"""Fail-closed execution authority and kill-switch governance.
+
+This module can issue a narrowly scoped paper-order permit only. It contains
+no broker adapter, credential loader or live execution capability.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+_HASH = set("0123456789abcdef")
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _clock(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise TypeError("execution governance clock must be a string")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("invalid execution governance clock") from exc
+    if parsed.tzinfo is None:
+        raise ValueError("execution governance clock must be timezone-aware")
+    return parsed
+
+
+def _hash(value: object, field: str) -> None:
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(character not in _HASH for character in value)
+    ):
+        raise ValueError(f"{field} must be a lowercase SHA-256 digest")
+
+
+class ExecutionMode(str, Enum):
+    OFFLINE_SIMULATION = "OFFLINE_SIMULATION"
+    HISTORICAL_BACKTEST = "HISTORICAL_BACKTEST"
+    PAPER_TRADING = "PAPER_TRADING"
+
+
+class KillSwitchReceipt(BaseModel):
+    """One immutable transition in the global execution kill-switch ledger."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    generation: int = Field(ge=1)
+    action: Literal["ACTIVATE", "CLEAR"]
+    active: bool
+    recorded_at: str
+    reason: str = Field(min_length=1, max_length=500)
+    operator_approved: bool
+    risk_service_healthy: bool
+    portfolio_reconciled: bool
+    previous_receipt_sha256: str | None = None
+    receipt_sha256: str
+
+    @model_validator(mode="after")
+    def validate_transition(self):
+        _clock(self.recorded_at)
+        if not self.reason.strip():
+            raise ValueError("kill-switch transition requires a reason")
+        if self.active is not (self.action == "ACTIVATE"):
+            raise ValueError("kill-switch active state does not match transition")
+        if self.generation == 1 and (
+            self.action != "ACTIVATE" or self.previous_receipt_sha256 is not None
+        ):
+            raise ValueError("kill-switch history must begin with a genesis activation")
+        if self.generation > 1:
+            _hash(self.previous_receipt_sha256, "previous kill-switch receipt")
+        if self.action == "CLEAR" and not (
+            self.operator_approved
+            and self.risk_service_healthy
+            and self.portfolio_reconciled
+        ):
+            raise ValueError("kill-switch clear requires explicit safe reauthorization")
+        _hash(self.receipt_sha256, "kill-switch receipt")
+        return self
+
+
+def make_kill_switch_transition(
+    previous: KillSwitchReceipt | None,
+    *,
+    action: Literal["ACTIVATE", "CLEAR"],
+    recorded_at: str,
+    reason: str,
+    operator_approved: bool = False,
+    risk_service_healthy: bool = False,
+    portfolio_reconciled: bool = False,
+) -> KillSwitchReceipt:
+    """Append one hash-chained activation or explicitly authorized clear."""
+    if action not in ("ACTIVATE", "CLEAR"):
+        raise ValueError("unsupported kill-switch transition")
+    if previous is None:
+        if action != "ACTIVATE":
+            raise PermissionError("kill switch must start active")
+        generation = 1
+        previous_hash = None
+    else:
+        verify_kill_switch_history([previous] if previous.generation == 1 else None)
+        if action == "ACTIVATE" and previous.active:
+            raise ValueError("kill switch is already active")
+        if action == "CLEAR" and not previous.active:
+            raise ValueError("kill switch is already clear")
+        if action == "CLEAR" and not (
+            operator_approved and risk_service_healthy and portfolio_reconciled
+        ):
+            raise PermissionError("kill-switch clear requires explicit safe reauthorization")
+        generation = previous.generation + 1
+        previous_hash = previous.receipt_sha256
+    payload = {
+        "generation": generation,
+        "action": action,
+        "active": action == "ACTIVATE",
+        "recorded_at": recorded_at,
+        "reason": reason,
+        "operator_approved": operator_approved,
+        "risk_service_healthy": risk_service_healthy,
+        "portfolio_reconciled": portfolio_reconciled,
+        "previous_receipt_sha256": previous_hash,
+    }
+    return KillSwitchReceipt(**payload, receipt_sha256=_digest(payload))
+
+
+def verify_kill_switch_history(receipts: list[KillSwitchReceipt]) -> None:
+    """Verify a complete, monotonic, append-only transition chain."""
+    if not isinstance(receipts, list) or not receipts:
+        raise ValueError("kill-switch history must include genesis activation")
+    if len(receipts) > 10000:
+        raise ValueError("kill-switch history exceeds audit limit")
+    previous = None
+    previous_time = None
+    for item in receipts:
+        if not isinstance(item, KillSwitchReceipt):
+            raise TypeError("kill-switch history contains an untyped receipt")
+        payload = item.model_dump(mode="json", exclude={"receipt_sha256"})
+        if _digest(payload) != item.receipt_sha256:
+            raise ValueError("kill-switch receipt checksum mismatch")
+        _clock(item.recorded_at)
+        if previous is None:
+            if (
+                item.generation != 1
+                or item.action != "ACTIVATE"
+                or item.previous_receipt_sha256 is not None
+            ):
+                raise ValueError("invalid kill-switch genesis receipt")
+        else:
+            if (
+                item.generation != previous.generation + 1
+                or item.previous_receipt_sha256 != previous.receipt_sha256
+                or item.active == previous.active
+            ):
+                raise ValueError("broken kill-switch transition chain")
+            current_time = _clock(item.recorded_at)
+            if current_time < previous_time:
+                raise ValueError("kill-switch audit clock moved backward")
+        previous = item
+        previous_time = _clock(item.recorded_at)
+
+
+class ExecutionAuthorityRequest(BaseModel):
+    """Explicit paper-only order-release request; all safety facts are required."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    mode: ExecutionMode
+    action: Literal["PAPER_ORDER_RELEASE", "BROKER_ORDER_RELEASE"]
+    capabilities: tuple[str, ...] = ()
+    operator_approved: bool = False
+    risk_approved: bool = False
+    portfolio_reconciled: bool = False
+    market_data_fresh: bool = False
+    kill_switch_active: bool = True
+    live_credentials_present: bool = False
+    broker_execution_enabled: bool = False
+    requested_at: str
+
+    @model_validator(mode="after")
+    def validate_request(self):
+        _clock(self.requested_at)
+        if len(set(self.capabilities)) != len(self.capabilities):
+            raise ValueError("duplicate execution capability")
+        if any(not item.strip() for item in self.capabilities):
+            raise ValueError("execution capability cannot be blank")
+        if self.broker_execution_enabled:
+            raise ValueError("broker execution is disabled by architecture")
+        return self
+
+
+class PaperOrderPermit(BaseModel):
+    """Auditable, non-transferable evidence of a paper-only release decision."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    schema_version: Literal["rfa/paper-order-permit/1"] = "rfa/paper-order-permit/1"
+    mode: ExecutionMode
+    capability: Literal["paper_order_release"] = "paper_order_release"
+    requested_at: str
+    operator_approved: Literal[True] = True
+    risk_approved: Literal[True] = True
+    portfolio_reconciled: Literal[True] = True
+    market_data_fresh: Literal[True] = True
+    kill_switch_active: Literal[False] = False
+    broker_execution_allowed: Literal[False] = False
+    live_credentials_present: Literal[False] = False
+    permit_sha256: str
+
+    @model_validator(mode="after")
+    def paper_only(self):
+        if self.mode is not ExecutionMode.PAPER_TRADING:
+            raise ValueError("paper permit requires PAPER_TRADING mode")
+        _clock(self.requested_at)
+        _hash(self.permit_sha256, "paper permit")
+        return self
+
+
+def authorize_order_release(request: ExecutionAuthorityRequest) -> PaperOrderPermit:
+    """Issue a paper-only permit or fail closed; broker release is impossible."""
+    if not isinstance(request, ExecutionAuthorityRequest):
+        raise TypeError("validated execution authority request required")
+    request = ExecutionAuthorityRequest.model_validate(request.model_dump())
+    if request.action != "PAPER_ORDER_RELEASE":
+        raise PermissionError("broker order release is prohibited")
+    if request.mode is not ExecutionMode.PAPER_TRADING:
+        raise PermissionError("order release requires explicit PAPER_TRADING mode")
+    if "paper_order_release" not in request.capabilities:
+        raise PermissionError("paper order-release capability is absent")
+    if not request.operator_approved:
+        raise PermissionError("explicit operator approval is required")
+    if not request.risk_approved:
+        raise PermissionError("central risk authorization is required")
+    if not request.portfolio_reconciled:
+        raise PermissionError("portfolio and outstanding orders are not reconciled")
+    if not request.market_data_fresh:
+        raise PermissionError("market data is missing or stale")
+    if request.kill_switch_active:
+        raise PermissionError("execution kill switch is active")
+    if request.live_credentials_present:
+        raise PermissionError("live credentials must be isolated from paper execution")
+    payload = {
+        "mode": request.mode.value,
+        "capability": "paper_order_release",
+        "requested_at": request.requested_at,
+        "operator_approved": request.operator_approved,
+        "risk_approved": request.risk_approved,
+        "portfolio_reconciled": request.portfolio_reconciled,
+        "market_data_fresh": request.market_data_fresh,
+        "kill_switch_active": request.kill_switch_active,
+        "live_credentials_present": request.live_credentials_present,
+        "broker_execution_enabled": False,
+    }
+    return PaperOrderPermit(
+        mode=request.mode,
+        requested_at=request.requested_at,
+        permit_sha256=_digest(payload),
+    )
+
+
+def verify_paper_order_permit(permit: PaperOrderPermit) -> None:
+    """Recompute a permit and reject altered or non-paper authority fields."""
+    if not isinstance(permit, PaperOrderPermit):
+        raise TypeError("validated paper order permit required")
+    payload = {
+        "mode": permit.mode.value,
+        "capability": permit.capability,
+        "requested_at": permit.requested_at,
+        "operator_approved": permit.operator_approved,
+        "risk_approved": permit.risk_approved,
+        "portfolio_reconciled": permit.portfolio_reconciled,
+        "market_data_fresh": permit.market_data_fresh,
+        "kill_switch_active": permit.kill_switch_active,
+        "live_credentials_present": permit.live_credentials_present,
+        "broker_execution_enabled": permit.broker_execution_allowed,
+    }
+    if _digest(payload) != permit.permit_sha256:
+        raise ValueError("paper order permit checksum mismatch")
+    if permit.broker_execution_allowed:
+        raise PermissionError("paper permit cannot authorize broker execution")
