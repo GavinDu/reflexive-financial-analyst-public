@@ -50,6 +50,7 @@ def test_mature_inclusive_h5_preserves_additive_units_and_source_ends():
     assert result.data.loc[evs[0].event_id, "QQQ"] == pytest.approx(0.15)
     assert result.source_first_known_attested is False
     assert result.broker_execution_allowed is False
+    assert result.promotion_authorized is False
 
 
 def test_exact_five_source_rows_inclusive_is_mature_not_partial():
