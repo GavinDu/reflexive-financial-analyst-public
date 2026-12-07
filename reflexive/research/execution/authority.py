@@ -239,11 +239,16 @@ class PaperOrderPermit(BaseModel):
         return self
 
 
-def authorize_order_release(request: ExecutionAuthorityRequest) -> PaperOrderPermit:
-    """Issue a paper-only permit or fail closed; broker release is impossible."""
+def authorize_order_release(
+    request: ExecutionAuthorityRequest, *, now: str
+) -> PaperOrderPermit:
+    """Issue a currently valid paper-only permit; broker release is impossible."""
     if not isinstance(request, ExecutionAuthorityRequest):
         raise TypeError("validated execution authority request required")
     request = ExecutionAuthorityRequest.model_validate(request.model_dump())
+    current = _clock(now)
+    if current < _clock(request.requested_at) or current > _clock(request.expires_at):
+        raise PermissionError("execution authority request is not currently valid")
     if request.action != "PAPER_ORDER_RELEASE":
         raise PermissionError("broker order release is prohibited")
     if request.mode is not ExecutionMode.PAPER_TRADING:
