@@ -201,3 +201,21 @@ def read_consumed_eod_csv(
     frame.attrs["analysis_observations_sha256"] = normalized_sha
     frame.attrs["source_receipt"] = receipt
     return frame, receipt
+
+
+def require_consumed_panel_redistributable(
+    receipt: dict, *, attribution_provided: bool = False
+) -> None:
+    """Check pinned source rights and attribution before exporting a consumed panel."""
+    if not isinstance(receipt, dict):
+        raise TypeError("consumed-panel redistribution check requires a receipt")
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
+    if (
+        receipt.get("license_id", "").lower() in {"", "unknown", "unverified"}
+        or not receipt.get("license_terms_sha256")
+        or receipt.get("redistribution_allowed") is not True
+    ):
+        raise PermissionError("consumed-panel source license does not authorize redistribution")
+    if receipt.get("attribution_required") is True and not attribution_provided:
+        raise PermissionError("consumed-panel license requires attribution before redistribution")
