@@ -18,6 +18,7 @@ from .market import (
 from .macro_vintages import (
     align_macro_vintages_to_daily,
     make_synthetic_macro_vintage_records,
+    require_macro_redistributable,
 )
 from .source_vintage import (
     SourceUseReceipt,
@@ -77,6 +78,7 @@ __all__ = [
     "fetch_prices",
     "fetch_prices_sequential",
     "make_synthetic_macro_vintage_records",
+    "require_macro_redistributable",
     "make_source_vintage",
     "make_synthetic_paxg",
     "require_redistributable",
