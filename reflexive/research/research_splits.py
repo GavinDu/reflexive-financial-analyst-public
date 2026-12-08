@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -201,7 +202,7 @@ class HoldoutAccessLedger:
         if str(path) == ":memory:":
             raise ValueError("holdout access ledger requires durable filesystem storage")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS holdout_access (
@@ -249,7 +250,9 @@ class HoldoutAccessLedger:
     ) -> HoldoutAccessReceipt:
         verify_research_data_split(split)
         _hash(protocol_sha256, "holdout protocol")
-        _clock(accessed_at, "holdout access time")
+        access_time = _clock(accessed_at, "holdout access time")
+        if access_time < _clock(split.registered_at, "research split registration time"):
+            raise PermissionError("final holdout cannot be accessed before split registration")
         if not isinstance(purpose, str) or not purpose.strip():
             raise ValueError("holdout access purpose is required")
         connection = self._connect()
