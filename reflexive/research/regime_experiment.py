@@ -3,7 +3,7 @@
 Research only: source/vintage claims are self-declared, the label generator
 is not audited, and no regime result is eligible for allocation or trading.
 All train scalers, hidden states and outcome mapping are fitted PRE-FOLD only.
-Python 3.12; no dynamic broker imports or network/LLM access.
+CPython 3.13; no dynamic broker imports or network/LLM access.
 """
 
 from __future__ import annotations
