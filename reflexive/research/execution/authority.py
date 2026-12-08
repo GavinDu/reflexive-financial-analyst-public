@@ -193,6 +193,171 @@ def verify_kill_switch_history(receipts: list[KillSwitchReceipt]) -> None:
         previous_time = _clock(item.recorded_at)
 
 
+class KillSwitchLedger:
+    """Durable transactional source of truth for execution halt state."""
+
+    def __init__(self, path: str | Path, *, initial_recorded_at: str):
+        if str(path) == ":memory:":
+            raise ValueError("kill-switch ledger requires durable filesystem storage")
+        _clock(initial_recorded_at)
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kill_switch_transitions (
+                    generation INTEGER PRIMARY KEY,
+                    action TEXT NOT NULL,
+                    active INTEGER NOT NULL,
+                    recorded_at TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    operator_approved INTEGER NOT NULL,
+                    risk_service_healthy INTEGER NOT NULL,
+                    portfolio_reconciled INTEGER NOT NULL,
+                    operator_approval_receipt_sha256 TEXT,
+                    risk_service_health_receipt_sha256 TEXT,
+                    portfolio_reconciliation_receipt_sha256 TEXT,
+                    previous_receipt_sha256 TEXT,
+                    receipt_sha256 TEXT NOT NULL UNIQUE
+                )
+                """
+            )
+            connection.execute("BEGIN IMMEDIATE")
+            history = self._load_history(connection)
+            if not history:
+                self._insert(
+                    connection,
+                    make_kill_switch_transition(
+                        None,
+                        action="ACTIVATE",
+                        recorded_at=initial_recorded_at,
+                        reason="default fail-closed kill-switch activation",
+                    ),
+                )
+            connection.execute("COMMIT")
+
+    def _connect(self):
+        connection = sqlite3.connect(
+            self.path, timeout=15.0, isolation_level=None
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=FULL")
+        connection.execute("PRAGMA foreign_keys=ON")
+        return connection
+
+    @staticmethod
+    def _load_history(connection) -> list[KillSwitchReceipt]:
+        rows = connection.execute(
+            "SELECT * FROM kill_switch_transitions ORDER BY generation"
+        ).fetchall()
+        receipts = []
+        for row in rows:
+            values = dict(row)
+            for key in (
+                "active",
+                "operator_approved",
+                "risk_service_healthy",
+                "portfolio_reconciled",
+            ):
+                values[key] = bool(values[key])
+            receipts.append(KillSwitchReceipt.model_validate(values))
+        if receipts:
+            verify_kill_switch_history(receipts)
+        return receipts
+
+    @staticmethod
+    def _insert(connection, receipt: KillSwitchReceipt) -> None:
+        connection.execute(
+            """
+            INSERT INTO kill_switch_transitions (
+                generation, action, active, recorded_at, reason,
+                operator_approved, risk_service_healthy, portfolio_reconciled,
+                operator_approval_receipt_sha256,
+                risk_service_health_receipt_sha256,
+                portfolio_reconciliation_receipt_sha256,
+                previous_receipt_sha256, receipt_sha256
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                receipt.generation,
+                receipt.action,
+                int(receipt.active),
+                receipt.recorded_at,
+                receipt.reason,
+                int(receipt.operator_approved),
+                int(receipt.risk_service_healthy),
+                int(receipt.portfolio_reconciled),
+                receipt.operator_approval_receipt_sha256,
+                receipt.risk_service_health_receipt_sha256,
+                receipt.portfolio_reconciliation_receipt_sha256,
+                receipt.previous_receipt_sha256,
+                receipt.receipt_sha256,
+            ),
+        )
+
+    def history(self) -> list[KillSwitchReceipt]:
+        with closing(self._connect()) as connection:
+            return self._load_history(connection)
+
+    def current(self) -> KillSwitchReceipt:
+        history = self.history()
+        if not history:
+            raise RuntimeError("kill-switch ledger has no genesis activation")
+        return history[-1]
+
+    def _append(self, **transition) -> KillSwitchReceipt:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            history = self._load_history(connection)
+            if not history:
+                raise RuntimeError("kill-switch ledger has no genesis activation")
+            receipt = make_kill_switch_transition(history[-1], **transition)
+            self._insert(connection, receipt)
+            connection.execute("COMMIT")
+            return receipt
+        except Exception:
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            connection.close()
+
+    def activate(self, *, recorded_at: str, reason: str) -> KillSwitchReceipt:
+        return self._append(
+            action="ACTIVATE",
+            recorded_at=recorded_at,
+            reason=reason,
+        )
+
+    def clear(
+        self,
+        *,
+        recorded_at: str,
+        reason: str,
+        operator_approved: bool,
+        risk_service_healthy: bool,
+        portfolio_reconciled: bool,
+        operator_approval_receipt_sha256: str,
+        risk_service_health_receipt_sha256: str,
+        portfolio_reconciliation_receipt_sha256: str,
+    ) -> KillSwitchReceipt:
+        return self._append(
+            action="CLEAR",
+            recorded_at=recorded_at,
+            reason=reason,
+            operator_approved=operator_approved,
+            risk_service_healthy=risk_service_healthy,
+            portfolio_reconciled=portfolio_reconciled,
+            operator_approval_receipt_sha256=operator_approval_receipt_sha256,
+            risk_service_health_receipt_sha256=risk_service_health_receipt_sha256,
+            portfolio_reconciliation_receipt_sha256=portfolio_reconciliation_receipt_sha256,
+        )
+
+
 class ExecutionAuthorityRequest(BaseModel):
     """Explicit paper-only order-release request; all safety facts are required."""
 
