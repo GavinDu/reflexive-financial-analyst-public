@@ -471,10 +471,10 @@ def test_final_holdout_rejects_missing_or_wrong_protocol_access_receipt(tmp_path
         "test_end_idx": 10042,
         "first_action_idx": 10023,
         "model_scores": {
-            "candidate": {"gross_return": 0.02, "turnover": 0.1},
-            "B0": {"gross_return": 0.01, "turnover": 0.1},
-            "B1": {"gross_return": 0.01, "turnover": 0.1},
-            "B2": {"gross_return": 0.01, "turnover": 0.1},
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
         },
     }
     with pytest.raises(PermissionError, match="one-shot access receipt"):
