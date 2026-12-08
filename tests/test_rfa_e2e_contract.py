@@ -512,7 +512,7 @@ def test_operations_bundle_captures_failed_stage_and_redacted_incident(
         evidence,
         receipt,
         [{"id": "synthetic-fixture", "status": "failed", "rows": 0}],
-        failure={"error": "ValueError: synthetic fixture validation failed"},
+        failure={"error_type": "ValueError", "error_code": "SYNTHETIC_FIXTURE_INVALID"},
     )
     assert [event["event_type"] for event in bundle["events"]] == [
         "e2e.stage",
@@ -534,7 +534,7 @@ def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path)
     )
     failure = {
         "stages": [{"id": "native-engine", "status": "failed"}],
-        "error": "RuntimeError: required native engine failed",
+        "error_type": "RuntimeError", "error_code": "REQUIRED_NATIVE_ENGINE_FAILED",
     }
     result = _archive_evidence(
         evidence,
@@ -614,14 +614,15 @@ def test_malformed_runner_output_produces_verified_diagnostic_archive(
 
     monkeypatch.setattr(e2e_runner, "_run", fake_run)
     output_dir = tmp_path / "out"
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(RuntimeError, match="JSONDecodeError"):
         e2e_runner.run_e2e(output_dir=output_dir, timeout=5)
     archive_path = output_dir / "rfa-e2e-evidence.zip"
     assert verify_archive(archive_path)["verified"] is True
     with zipfile.ZipFile(archive_path) as archive_file:
         assert "e2e-failure.json" in archive_file.namelist()
         failure = json.loads(archive_file.read("e2e-failure.json"))
-    assert "JSONDecodeError" in failure["error"]
+    assert failure["error_type"] == "JSONDecodeError"
+    assert "error" not in failure
 
 
 
