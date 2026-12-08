@@ -49,6 +49,23 @@ def spec(**edits):
         "min_oos_folds": 12,
     }
     values.update(edits)
+    if (
+        "source_panel_sha256" in edits
+        and "data_split_manifest" not in edits
+    ):
+        split = values["data_split_manifest"]
+        values["data_split_manifest"] = make_research_data_split(
+            split_id=split.split_id,
+            holdout_id=split.holdout_id,
+            source_panel_sha256=values["source_panel_sha256"],
+            exploratory_start_idx=split.exploratory_start_idx,
+            exploratory_end_idx=split.exploratory_end_idx,
+            validation_start_idx=split.validation_start_idx,
+            validation_end_idx=split.validation_end_idx,
+            holdout_start_idx=split.holdout_start_idx,
+            holdout_end_idx=split.holdout_end_idx,
+            registered_at=split.registered_at,
+        )
     return MatchedFoldExperiment(**values)
 
 
