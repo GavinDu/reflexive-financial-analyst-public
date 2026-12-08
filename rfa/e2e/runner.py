@@ -12,6 +12,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,7 @@ from rfa.e2e.fixtures import (
     canonical_fixture_sha256,
 )
 from rfa.e2e.offline import install_offline_network_guard
+from rfa.operations.observability import make_run_receipt, verify_run_receipt
 
 
 def _sha(data: bytes) -> str:
@@ -74,6 +77,7 @@ BASE_REQUIRED_EVIDENCE = {
     "synthetic-app.stderr",
     "execution.json",
     "environment.json",
+    "run-receipt.json",
 }
 WORKFLOW_REQUIRED_EVIDENCE = {
     "workflow-evidence.json",
@@ -275,6 +279,58 @@ def _archive_evidence(
     return result
 
 
+
+def _write_run_receipt(
+    evidence: Path,
+    *,
+    run_id: str,
+    started_at: str,
+    status: str,
+    seed: int,
+    asof: str,
+    fixture_sha256: str | None,
+) -> dict[str, Any]:
+    """Persist the exact source/runtime/config receipt in every E2E archive."""
+    environment = _environment_receipt()
+    dependencies = {
+        name: version
+        for name, version in environment["packages"].items()
+        if isinstance(version, str) and version
+    }
+    source_sha = os.getenv("RFA_TESTED_SHA") or os.getenv("GITHUB_SHA") or ("0" * 64)
+    branch = os.getenv("RFA_TESTED_BRANCH") or os.getenv("GITHUB_REF_NAME") or "local"
+    config_sha = _sha(
+        json.dumps(
+            {
+                "schema": "rfa/offline-e2e-config/1",
+                "seed": seed,
+                "asof": asof,
+                "execution_mode": "OFFLINE_SIMULATION",
+                "network": "disabled",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    receipt = make_run_receipt(
+        run_id=run_id,
+        source_sha=source_sha,
+        branch=branch,
+        python_version=environment["python_version"],
+        dependencies=dependencies,
+        fixture_seed=seed,
+        fixture_sha256=fixture_sha256,
+        source_vintage_receipt_sha256s=(),
+        config_sha256=config_sha,
+        execution_mode="OFFLINE_SIMULATION",
+        status=status,
+        started_at=started_at,
+        finished_at=datetime.now(UTC).isoformat(),
+    )
+    verify_run_receipt(receipt)
+    _write_json(evidence / "run-receipt.json", receipt.as_dict())
+    return receipt.as_dict()
+
 def run_e2e(
     *,
     output_dir: Path,
@@ -292,6 +348,15 @@ def run_e2e(
     stages: list[dict[str, Any]] = []
     archive_created = False
     fixture_sha256: str | None = None
+    run_started_at = datetime.now(UTC).isoformat()
+    workflow_run_id = os.getenv("GITHUB_RUN_ID")
+    workflow_attempt = os.getenv("GITHUB_RUN_ATTEMPT", "1")
+    run_id = (
+        f"gh-{workflow_run_id}-a{workflow_attempt}"
+        if workflow_run_id
+        else f"local-{uuid.uuid4().hex}"
+    )
+    run_receipt_written = False
     qualification_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
@@ -638,6 +703,16 @@ def run_e2e(
                         },
                     )
             _write_json(evidence / "execution.json", execution)
+            _write_run_receipt(
+                evidence,
+                run_id=run_id,
+                started_at=run_started_at,
+                status="SUCCEEDED",
+                seed=seed,
+                asof=asof,
+                fixture_sha256=fixture_sha256,
+            )
+            run_receipt_written = True
             archive_failure = None
             if qualification_passed is False:
                 archive_failure = {
@@ -665,6 +740,17 @@ def run_e2e(
                 "error": f"{type(exc).__name__}: {exc}",
             }
             _write_json(output_dir / "e2e-failure.json", failure)
+            if not run_receipt_written:
+                _write_run_receipt(
+                    evidence,
+                    run_id=run_id,
+                    started_at=run_started_at,
+                    status="FAILED",
+                    seed=seed,
+                    asof=asof,
+                    fixture_sha256=fixture_sha256,
+                )
+                run_receipt_written = True
             if not archive_created:
                 try:
                     _archive_evidence(
