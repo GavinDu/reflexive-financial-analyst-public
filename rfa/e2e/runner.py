@@ -338,6 +338,84 @@ def _write_run_receipt(
     _write_json(evidence / "run-receipt.json", receipt.as_dict())
     return receipt
 
+
+def _write_operations_bundle(
+    workspace: Path,
+    evidence: Path,
+    receipt: RunReceipt,
+    stages: list[dict[str, Any]],
+    *,
+    failure: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Persist and independently verify the redacted run event chain."""
+    ledger = OperationsLedger(workspace / "operations" / "audit.sqlite3")
+    ledger.record_run(receipt)
+    event_time = receipt.finished_at
+    for index, stage in enumerate(stages, start=1):
+        stage_id = str(stage.get("id", "unknown-stage"))
+        status = str(stage.get("status", "unknown"))
+        payload: dict[str, Any] = {"status": status, "reason_code": stage_id}
+        if type(stage.get("rows")) is int:
+            payload["rows"] = stage["rows"]
+        ledger.append_event(
+            run_id=receipt.run_id,
+            event_id=f"stage-{index:03d}",
+            event_time=event_time,
+            component="e2e-runner",
+            event_type="e2e.stage",
+            severity=(
+                "INFO"
+                if status.lower() in {"passed", "success", "completed"}
+                else "ERROR"
+            ),
+            correlation_id=receipt.run_id,
+            engine_id="offline-e2e",
+            trace_id=receipt.run_id,
+            payload=payload,
+        )
+    if failure is not None:
+        error = str(failure.get("error", "E2EFailure"))
+        error_type = error.split(":", maxsplit=1)[0].strip() or "E2EFailure"
+        ledger.append_event(
+            run_id=receipt.run_id,
+            event_id="run-failure",
+            event_time=event_time,
+            component="e2e-runner",
+            event_type="incident",
+            severity="ERROR",
+            correlation_id=receipt.run_id,
+            engine_id="offline-e2e",
+            trace_id=receipt.run_id,
+            payload={"status": "FAILED", "error_type": error_type},
+        )
+    duration_ms = max(
+        0,
+        int(
+            (
+                datetime.fromisoformat(receipt.finished_at)
+                - datetime.fromisoformat(receipt.started_at)
+            ).total_seconds()
+            * 1000,
+        ),
+    )
+    ledger.append_event(
+        run_id=receipt.run_id,
+        event_id="final-metrics",
+        event_time=event_time,
+        component="e2e-runner",
+        event_type="metric.snapshot",
+        severity="INFO",
+        correlation_id=receipt.run_id,
+        engine_id="offline-e2e",
+        trace_id=receipt.run_id,
+        payload={"duration_ms": duration_ms},
+    )
+    bundle = ledger.export_run_bundle(receipt.run_id)
+    verify_run_bundle(bundle)
+    _write_json(evidence / "operations-run-bundle.json", bundle)
+    return bundle
+
+
 def run_e2e(
     *,
     output_dir: Path,
