@@ -150,8 +150,20 @@ def test_event_chain_is_monotonic_idempotent_and_export_verifiable(tmp_path):
     )
     assert second.sequence == 2
     assert second.previous_event_sha256 == first.event_sha256
-    assert len(ledger.events("run-001")) == 2
-    bundle = ledger.export_run_bundle("run-001")
+    reopened = OperationsLedger(ledger.path)
+    assert len(reopened.events("run-001")) == 2
+    assert reopened.append_event(
+        run_id="run-001",
+        event_id="event-001",
+        event_time="2026-12-01T14:00:10Z",
+        component="engine",
+        event_type="engine.lifecycle",
+        severity="INFO",
+        correlation_id="corr-001",
+        engine_id="vectorbt",
+        payload={"status": "READY", "duration_ms": 15.5},
+    ) == first
+    bundle = reopened.export_run_bundle("run-001")
     verify_run_bundle(bundle)
 
     tampered = {**bundle, "events": [bundle["events"][0], {**bundle["events"][1], "severity": "INFO"}]}
@@ -201,6 +213,39 @@ def test_event_ledger_fails_closed_on_clock_regression_and_sensitive_payload(tmp
             severity="ERROR",
             payload={"raw_response": "sensitive provider payload"},
         )
+
+
+
+def test_event_ledger_accepts_order_fill_fee_settlement_and_risk_records(tmp_path):
+    ledger = _ledger(tmp_path)
+    ledger.record_run(_receipt())
+    event_rows = [
+        ("order.lifecycle", {"order_state": "ACCEPTED", "quantity": 1}),
+        ("fill", {"fill_count": 1, "price": 100.0, "quantity": 1}),
+        ("fee", {"fee_amount": 0.5, "fee_currency": "USD", "commission": 0.5}),
+        ("settlement", {"settlement_date": "2026-12-08", "settlement_status": "PENDING", "cash_delta": -100.5}),
+        ("reconciliation", {"status": "MATCHED", "cash_delta": 0.0, "position_delta": 0.0}),
+        ("risk.decision", {"status": "APPROVED", "risk_code": "WITHIN_LIMIT", "gross_exposure": 100.5, "limit": 200.0}),
+        ("portfolio.lifecycle", {"status": "RECONCILED", "net_exposure": 100.5}),
+    ]
+    for index, (event_type, payload) in enumerate(event_rows, start=1):
+        ledger.append_event(
+            run_id="run-001",
+            event_id=f"lifecycle-{index:02d}",
+            event_time=f"2026-12-01T14:01:{index:02d}Z",
+            component="paper-execution",
+            event_type=event_type,
+            severity="INFO",
+            correlation_id="corr-paper-1",
+            engine_id="nautilus",
+            strategy_id="synthetic-strategy",
+            order_id="paper-order-1",
+            payload=payload,
+        )
+    assert [event.event_type for event in ledger.events("run-001")] == [
+        item[0] for item in event_rows
+    ]
+
 
 
 def test_event_chain_detects_privileged_database_tampering(tmp_path):
@@ -265,6 +310,18 @@ def test_operational_alerts_are_deterministic_and_actionable():
     assert by_code["stuck_orders"].severity == "CRITICAL"
     assert "Halt new order release" in by_code["stuck_orders"].operator_action
     assert by_code["provider_unhealthy"].severity == "HIGH"
+    reconciliation_alerts = evaluate_operational_alerts(
+        {
+            "reconciliation_mismatch_count": 1,
+            "queue_depth": 1_200,
+            "engine_healthy": False,
+        }
+    )
+    assert {alert.code for alert in reconciliation_alerts} == {
+        "reconciliation_mismatch",
+        "queue_backlog",
+        "engine_unhealthy",
+    }
 
     with pytest.raises(ValueError, match="unknown operational metrics"):
         evaluate_operational_alerts({"account_id": 123})
