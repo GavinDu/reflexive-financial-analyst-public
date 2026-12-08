@@ -12,6 +12,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,13 @@ from rfa.e2e.fixtures import (
     canonical_fixture_sha256,
 )
 from rfa.e2e.offline import install_offline_network_guard
+from rfa.operations.observability import (
+    OperationsLedger,
+    RunReceipt,
+    make_run_receipt,
+    verify_run_bundle,
+    verify_run_receipt,
+)
 
 
 def _sha(data: bytes) -> str:
@@ -74,6 +83,8 @@ BASE_REQUIRED_EVIDENCE = {
     "synthetic-app.stderr",
     "execution.json",
     "environment.json",
+    "run-receipt.json",
+    "operations-run-bundle.json",
 }
 WORKFLOW_REQUIRED_EVIDENCE = {
     "workflow-evidence.json",
@@ -212,8 +223,40 @@ def _run(
     )
 
 
-def _offline_env(guard: Path, root: Path) -> dict[str, str]:
+def _offline_env(
+    guard: Path, root: Path, *, isolated_home: Path | None = None
+) -> dict[str, str]:
+    """Build an offline subprocess environment without inherited credentials."""
     env = os.environ.copy()
+    sensitive_markers = (
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "CREDENTIAL",
+        "API_KEY",
+        "ACCESS_KEY",
+        "PRIVATE_KEY",
+        "AUTH",
+        "PROXY",
+        "INDEX_URL",
+        "NETRC",
+        "PIP_CONFIG",
+        "POETRY_HTTP_BASIC",
+        "DOCKER_CONFIG",
+        "URL",
+        "CONNECTION",
+        "BROKER",
+        "PROVIDER",
+        "ACCOUNT",
+    )
+    for name in tuple(env):
+        if any(marker in name.upper() for marker in sensitive_markers):
+            env.pop(name, None)
+    if isolated_home is not None:
+        isolated_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        env["HOME"] = str(isolated_home)
+        env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
+        env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(guard), str(root), env.get("PYTHONPATH", "")) if part
     )
@@ -275,6 +318,135 @@ def _archive_evidence(
     return result
 
 
+
+def _write_run_receipt(
+    evidence: Path,
+    *,
+    run_id: str,
+    started_at: str,
+    status: str,
+    seed: int,
+    asof: str,
+    fixture_sha256: str | None,
+) -> RunReceipt:
+    """Persist the exact source/runtime/config receipt in every E2E archive."""
+    environment = _environment_receipt()
+    dependencies = {
+        name: version
+        for name, version in environment["packages"].items()
+        if isinstance(version, str) and version
+    }
+    source_sha = os.getenv("RFA_TESTED_SHA") or os.getenv("GITHUB_SHA") or ("0" * 64)
+    branch = os.getenv("RFA_TESTED_BRANCH") or os.getenv("GITHUB_REF_NAME") or "local"
+    config_sha = _sha(
+        json.dumps(
+            {
+                "schema": "rfa/offline-e2e-config/1",
+                "seed": seed,
+                "asof": asof,
+                "execution_mode": "OFFLINE_SIMULATION",
+                "network": "disabled",
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    receipt = make_run_receipt(
+        run_id=run_id,
+        source_sha=source_sha,
+        branch=branch,
+        python_version=environment["python_version"],
+        dependencies=dependencies,
+        fixture_seed=seed,
+        fixture_sha256=fixture_sha256,
+        source_vintage_receipt_sha256s=(),
+        config_sha256=config_sha,
+        execution_mode="OFFLINE_SIMULATION",
+        status=status,
+        started_at=started_at,
+        finished_at=datetime.now(UTC).isoformat(),
+    )
+    verify_run_receipt(receipt)
+    _write_json(evidence / "run-receipt.json", receipt.as_dict())
+    return receipt
+
+
+def _write_operations_bundle(
+    workspace: Path,
+    evidence: Path,
+    receipt: RunReceipt,
+    stages: list[dict[str, Any]],
+    *,
+    failure: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Persist and independently verify the redacted run event chain."""
+    ledger = OperationsLedger(workspace / "operations" / "audit.sqlite3")
+    ledger.record_run(receipt)
+    event_time = receipt.finished_at
+    for index, stage in enumerate(stages, start=1):
+        stage_id = str(stage.get("id", "unknown-stage"))
+        status = str(stage.get("status", "unknown"))
+        payload: dict[str, Any] = {"status": status, "reason_code": stage_id}
+        if type(stage.get("rows")) is int:
+            payload["rows"] = stage["rows"]
+        ledger.append_event(
+            run_id=receipt.run_id,
+            event_id=f"stage-{index:03d}",
+            event_time=event_time,
+            component="e2e-runner",
+            event_type="e2e.stage",
+            severity=(
+                "INFO"
+                if status.lower() in {"passed", "success", "completed"}
+                else "ERROR"
+            ),
+            correlation_id=receipt.run_id,
+            engine_id="offline-e2e",
+            trace_id=receipt.run_id,
+            payload=payload,
+        )
+    if failure is not None:
+        error_type = str(failure.get("error_type", "E2EFailure"))
+        ledger.append_event(
+            run_id=receipt.run_id,
+            event_id="run-failure",
+            event_time=event_time,
+            component="e2e-runner",
+            event_type="incident",
+            severity="ERROR",
+            correlation_id=receipt.run_id,
+            engine_id="offline-e2e",
+            trace_id=receipt.run_id,
+            payload={"status": "FAILED", "error_type": error_type},
+        )
+    duration_ms = max(
+        0,
+        int(
+            (
+                datetime.fromisoformat(receipt.finished_at)
+                - datetime.fromisoformat(receipt.started_at)
+            ).total_seconds()
+            * 1000,
+        ),
+    )
+    ledger.append_event(
+        run_id=receipt.run_id,
+        event_id="final-metrics",
+        event_time=event_time,
+        component="e2e-runner",
+        event_type="metric.snapshot",
+        severity="INFO",
+        correlation_id=receipt.run_id,
+        engine_id="offline-e2e",
+        trace_id=receipt.run_id,
+        payload={"duration_ms": duration_ms},
+    )
+    bundle = ledger.export_run_bundle(receipt.run_id)
+    verify_run_bundle(bundle)
+    _write_json(evidence / "operations-run-bundle.json", bundle)
+    return bundle
+
+
 def run_e2e(
     *,
     output_dir: Path,
@@ -292,6 +464,15 @@ def run_e2e(
     stages: list[dict[str, Any]] = []
     archive_created = False
     fixture_sha256: str | None = None
+    run_started_at = datetime.now(UTC).isoformat()
+    workflow_run_id = os.getenv("GITHUB_RUN_ID")
+    workflow_attempt = os.getenv("GITHUB_RUN_ATTEMPT", "1")
+    run_id = (
+        f"gh-{workflow_run_id}-a{workflow_attempt}"
+        if workflow_run_id
+        else f"local-{uuid.uuid4().hex}"
+    )
+    run_receipt: RunReceipt | None = None
     qualification_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
@@ -302,7 +483,7 @@ def run_e2e(
             "install_offline_network_guard()\n",
             encoding="utf-8",
         )
-        env = _offline_env(guard, root)
+        env = _offline_env(guard, root, isolated_home=workspace / "home")
         evidence = workspace / "evidence"
         evidence.mkdir()
         _write_json(evidence / "environment.json", _environment_receipt())
@@ -642,9 +823,22 @@ def run_e2e(
             if qualification_passed is False:
                 archive_failure = {
                     "stages": stages,
-                    "error": "exact-HEAD workflow qualification did not pass",
+                    "error_type": "QualificationFailure",
+                    "error_code": "EXACT_HEAD_QUALIFICATION_FAILED",
                     "qualification_failures": qualification.get("failures", []),
                 }
+            run_receipt = _write_run_receipt(
+                evidence,
+                run_id=run_id,
+                started_at=run_started_at,
+                status="FAILED" if qualification_passed is False else "SUCCEEDED",
+                seed=seed,
+                asof=asof,
+                fixture_sha256=fixture_sha256,
+            )
+            _write_operations_bundle(
+                workspace, evidence, run_receipt, stages, failure=archive_failure
+            )
             result = _archive_evidence(
                 evidence,
                 output_dir,
@@ -659,13 +853,31 @@ def run_e2e(
             if qualification_passed is False:
                 raise RuntimeError("exact-HEAD workflow qualification did not pass")
             return result
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - persist sanitized failure evidence
             failure = {
                 "stages": stages,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error_type": type(exc).__name__,
+                "error_code": "E2E_RUN_FAILURE",
             }
             _write_json(output_dir / "e2e-failure.json", failure)
+            if run_receipt is None:
+                run_receipt = _write_run_receipt(
+                    evidence,
+                    run_id=run_id,
+                    started_at=run_started_at,
+                    status="FAILED",
+                    seed=seed,
+                    asof=asof,
+                    fixture_sha256=fixture_sha256,
+                )
             if not archive_created:
+                try:
+                    _write_operations_bundle(
+                        workspace, evidence, run_receipt, stages, failure=failure
+                    )
+                except Exception as diagnostic_exc:  # noqa: BLE001
+                    failure["diagnostic_bundle_error_type"] = type(diagnostic_exc).__name__
+                    _write_json(output_dir / "e2e-failure.json", failure)
                 try:
                     _archive_evidence(
                         evidence,
@@ -681,11 +893,15 @@ def run_e2e(
                     _write_json(
                         output_dir / "e2e-archive-failure.json",
                         {
-                            "original_failure": failure["error"],
-                            "archive_failure": f"{type(archive_exc).__name__}: {archive_exc}",
+                            "original_failure_type": failure["error_type"],
+                            "original_failure_code": failure["error_code"],
+                            "archive_failure_type": type(archive_exc).__name__,
+                            "archive_failure_code": "E2E_ARCHIVE_FAILURE",
                         },
                     )
-            raise
+            raise RuntimeError(
+                f"RFA offline E2E failed ({type(exc).__name__})"
+            ) from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -703,7 +919,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout=args.timeout,
         )
     except Exception as exc:  # noqa: BLE001 - CLI boundary must report every unexpected E2E failure
-        print(f"RFA E2E FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"RFA E2E FAILED: {type(exc).__name__}", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True, indent=2))
     return 0

@@ -21,7 +21,13 @@ from rfa.e2e.qualification import (
     qualify_receipt,
     receipt_from_github,
 )
-from rfa.e2e.runner import _archive_evidence
+from rfa.e2e.runner import (
+    _archive_evidence,
+    _offline_env,
+    _write_operations_bundle,
+    _write_run_receipt,
+)
+from rfa.operations.observability import verify_run_receipt
 
 SHA = "a" * 40
 
@@ -221,6 +227,8 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     source.mkdir()
     (source / "fixture.json").write_text('{"seed":20261206}\n', encoding="utf-8")
     (source / "execution.json").write_text('{"run_id":1}\n', encoding="utf-8")
+    (source / "run-receipt.json").write_text('{"run_id":"one"}\n', encoding="utf-8")
+    (source / "operations-run-bundle.json").write_text('{"run_id":"one"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":1,"attempt":1}\n', encoding="utf-8"
     )
@@ -229,6 +237,8 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     (nested / "pytest.txt").write_text("nested test receipt\n", encoding="utf-8")
     first = create_archive(source, tmp_path / "first.zip", metadata={"seed": 20261206})
     (source / "execution.json").write_text('{"run_id":2}\n', encoding="utf-8")
+    (source / "run-receipt.json").write_text('{"run_id":"two"}\n', encoding="utf-8")
+    (source / "operations-run-bundle.json").write_text('{"run_id":"two"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":2,"attempt":2}\n', encoding="utf-8"
     )
@@ -454,6 +464,95 @@ def test_wrong_workflow_definition_path_blocks_qualification() -> None:
 
 
 
+
+
+def test_offline_e2e_environment_strips_secrets_and_uses_private_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "must-not-be-inherited")
+    monkeypatch.setenv("GITHUB_TOKEN", "must-not-be-inherited")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited")
+    monkeypatch.setenv("HTTPS_PROXY", "https://user:password@example.invalid")
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:password@db.invalid")
+    monkeypatch.setenv("BROKER_API_KEY", "must-not-be-inherited")
+    monkeypatch.setenv("RFA_TESTED_SHA", "a" * 40)
+    isolated_home = tmp_path / "private-home"
+    env = _offline_env(tmp_path / "guard", tmp_path / "repo", isolated_home=isolated_home)
+    assert "OPENAI_API_KEY" not in env
+    assert "GITHUB_TOKEN" not in env
+    assert "AWS_SECRET_ACCESS_KEY" not in env
+    assert "HTTPS_PROXY" not in env
+    assert "DATABASE_URL" not in env
+    assert "BROKER_API_KEY" not in env
+    assert env["HOME"] == str(isolated_home)
+    assert env["RFA_TESTED_SHA"] == "a" * 40
+    assert env["RFA_OFFLINE"] == "1"
+    assert isolated_home.stat().st_mode & 0o077 == 0
+
+
+
+def test_offline_e2e_writes_exact_head_versioned_run_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 40)
+    monkeypatch.setenv("RFA_TESTED_BRANCH", "feat/epic12-ops-observability-issue23")
+    receipt = _write_run_receipt(
+        tmp_path,
+        run_id="workflow-123-a1",
+        started_at="2026-12-01T14:00:00Z",
+        status="SUCCEEDED",
+        seed=20261206,
+        asof="2026-12-04T21:00:00Z",
+        fixture_sha256="d" * 64,
+    )
+    from_file = json.loads((tmp_path / "run-receipt.json").read_text(encoding="utf-8"))
+    assert receipt.as_dict() == from_file
+    assert receipt.source_sha == "c" * 40
+    assert receipt.branch == "feat/epic12-ops-observability-issue23"
+    assert receipt.execution_mode == "OFFLINE_SIMULATION"
+    assert receipt.fixture_seed == 20261206
+    assert receipt.fixture_sha256 == "d" * 64
+    verify_run_receipt(receipt)
+
+
+
+def test_operations_bundle_captures_failed_stage_and_redacted_incident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 64)
+    monkeypatch.setenv("RFA_TESTED_BRANCH", "feat/epic12-ops-observability-issue23")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    receipt = _write_run_receipt(
+        evidence,
+        run_id="workflow-124-a1",
+        started_at="2026-12-01T14:00:00Z",
+        status="FAILED",
+        seed=20261206,
+        asof="2026-12-04T21:00:00Z",
+        fixture_sha256=None,
+    )
+    bundle = _write_operations_bundle(
+        workspace,
+        evidence,
+        receipt,
+        [{"id": "synthetic-fixture", "status": "failed", "rows": 0}],
+        failure={"error_type": "ValueError", "error_code": "SYNTHETIC_FIXTURE_INVALID"},
+    )
+    assert [event["event_type"] for event in bundle["events"]] == [
+        "e2e.stage",
+        "incident",
+        "metric.snapshot",
+    ]
+    assert bundle["events"][0]["severity"] == "ERROR"
+    assert bundle["events"][1]["payload"]["error_type"] == "ValueError"
+    assert "operations-run-bundle.json" in {
+        path.name for path in evidence.iterdir()
+    }
+
+
 def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path) -> None:
     evidence = tmp_path / "evidence"
     evidence.mkdir()
@@ -462,7 +561,7 @@ def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path)
     )
     failure = {
         "stages": [{"id": "native-engine", "status": "failed"}],
-        "error": "RuntimeError: required native engine failed",
+        "error_type": "RuntimeError", "error_code": "REQUIRED_NATIVE_ENGINE_FAILED",
     }
     result = _archive_evidence(
         evidence,
@@ -542,14 +641,15 @@ def test_malformed_runner_output_produces_verified_diagnostic_archive(
 
     monkeypatch.setattr(e2e_runner, "_run", fake_run)
     output_dir = tmp_path / "out"
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(RuntimeError, match="JSONDecodeError"):
         e2e_runner.run_e2e(output_dir=output_dir, timeout=5)
     archive_path = output_dir / "rfa-e2e-evidence.zip"
     assert verify_archive(archive_path)["verified"] is True
     with zipfile.ZipFile(archive_path) as archive_file:
         assert "e2e-failure.json" in archive_file.namelist()
         failure = json.loads(archive_file.read("e2e-failure.json"))
-    assert "JSONDecodeError" in failure["error"]
+    assert failure["error_type"] == "JSONDecodeError"
+    assert "error" not in failure
 
 
 
