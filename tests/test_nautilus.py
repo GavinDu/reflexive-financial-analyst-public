@@ -303,3 +303,16 @@ def test_pinned_native_walk_forward_requires_one_persistent_account():
     assert out["cross_fold_account_continuity_verified"] is False
     assert out["economic_oos_promotion_eligible"] is False
     assert out["broker_execution_allowed"] is False
+
+
+def test_point_in_time_vintage_clocks_align_when_walk_forward_slices_panels(frames):
+    close = frames["close"].iloc[:252].copy()
+    volume = frames["volume"].iloc[:252].copy()
+    macro = frames["macro"].iloc[:252].copy()
+    ohlc = {name: panel.iloc[:252].copy() for name, panel in frames["ohlc"].items()}
+
+    state = build_state_from_frames(close, volume, ohlc, macro)
+
+    assert state.close.index.equals(close.index.intersection(state.close.index))
+    assert state.data_provenance["price_point_in_time_status"] == "synthetic_local_first_observed"
+    assert state.data_provenance["price_source_use_receipts"]
