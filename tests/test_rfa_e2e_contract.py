@@ -227,6 +227,7 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     (source / "fixture.json").write_text('{"seed":20261206}\n', encoding="utf-8")
     (source / "execution.json").write_text('{"run_id":1}\n', encoding="utf-8")
     (source / "run-receipt.json").write_text('{"run_id":"one"}\n', encoding="utf-8")
+    (source / "operations-run-bundle.json").write_text('{"run_id":"one"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":1,"attempt":1}\n', encoding="utf-8"
     )
@@ -236,6 +237,7 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     first = create_archive(source, tmp_path / "first.zip", metadata={"seed": 20261206})
     (source / "execution.json").write_text('{"run_id":2}\n', encoding="utf-8")
     (source / "run-receipt.json").write_text('{"run_id":"two"}\n', encoding="utf-8")
+    (source / "operations-run-bundle.json").write_text('{"run_id":"two"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":2,"attempt":2}\n', encoding="utf-8"
     )
