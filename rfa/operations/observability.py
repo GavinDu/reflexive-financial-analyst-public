@@ -720,6 +720,68 @@ class OperationsLedger:
         return {**payload, "bundle_sha256": _sha(payload)}
 
 
+def verify_run_bundle(bundle: Mapping[str, object]) -> None:
+    """Verify the bundle digest, embedded run receipt and event hash chain."""
+    if not isinstance(bundle, Mapping) or bundle.get("schema") != "rfa/operational-run-bundle/1":
+        raise ValueError("invalid operational run bundle")
+    claimed = bundle.get("bundle_sha256")
+    payload = {key: value for key, value in bundle.items() if key != "bundle_sha256"}
+    _check_sha(claimed, "bundle_sha256")
+    if _sha(payload) != claimed:
+        raise ValueError("operational run bundle checksum mismatch")
+    raw_receipt = bundle.get("run_receipt")
+    if not isinstance(raw_receipt, Mapping):
+        raise ValueError("operational run bundle lacks a run receipt")
+    receipt = RunReceipt(
+        run_id=raw_receipt["run_id"],
+        source_sha=raw_receipt["source_sha"],
+        branch=raw_receipt["branch"],
+        python_version=raw_receipt["python_version"],
+        dependencies=tuple(tuple(item) for item in raw_receipt["dependencies"]),
+        fixture_seed=raw_receipt["fixture_seed"],
+        fixture_sha256=raw_receipt["fixture_sha256"],
+        source_vintage_receipt_sha256s=tuple(raw_receipt["source_vintage_receipt_sha256s"]),
+        config_sha256=raw_receipt["config_sha256"],
+        execution_mode=raw_receipt["execution_mode"],
+        status=raw_receipt["status"],
+        started_at=raw_receipt["started_at"],
+        finished_at=raw_receipt["finished_at"],
+        stable_run_sha256=raw_receipt["stable_run_sha256"],
+        receipt_sha256=raw_receipt["receipt_sha256"],
+    )
+    verify_run_receipt(receipt)
+    raw_events = bundle.get("events")
+    if not isinstance(raw_events, list):
+        raise ValueError("operational run bundle events must be a list")
+    events = []
+    for raw in raw_events:
+        if not isinstance(raw, Mapping):
+            raise ValueError("operational run bundle contains an invalid event")
+        events.append(
+            RunEvent(
+                run_id=raw["run_id"],
+                sequence=raw["sequence"],
+                event_id=raw["event_id"],
+                event_time=raw["event_time"],
+                component=raw["component"],
+                event_type=raw["event_type"],
+                severity=raw["severity"],
+                correlation_id=raw["correlation_id"],
+                engine_id=raw["engine_id"],
+                strategy_id=raw["strategy_id"],
+                data_ingestion_id=raw["data_ingestion_id"],
+                order_id=raw["order_id"],
+                trace_id=raw["trace_id"],
+                payload_json=_canonical(raw["payload"]).decode("utf-8"),
+                previous_event_sha256=raw["previous_event_sha256"],
+                event_sha256=raw["event_sha256"],
+            )
+        )
+    if any(event.run_id != receipt.run_id for event in events):
+        raise ValueError("operational run bundle mixes run identities")
+    _verify_event_chain(events)
+
+
 @dataclass(frozen=True, slots=True)
 class OperationalAlert:
     code: str
