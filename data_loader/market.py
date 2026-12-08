@@ -10,8 +10,8 @@ from hashlib import sha256
 import numpy as np
 import pandas as pd
 
-from data_loader.receipts import receipt_sha256
 from data_loader.macro_vintages import align_macro_vintages_to_daily
+from data_loader.receipts import receipt_sha256
 
 
 def _yf_download(tickers, period, interval, timeout=90):
