@@ -69,3 +69,13 @@ No synthetic positive lift, bootstrap interval, calibration score or manifest ha
 ## Qualification
 
 Issue #21 requires deterministic synthetic tests, warnings-as-errors pytest, full Ruff, Python compilation and the repository's GitHub Actions workflow on the exact tested commit. Independent review must challenge label maturity, split chronology, trial-family multiplicity, bootstrap assumptions, turnover/cost assumptions and all research-only limitations.
+
+
+## Cross-universe stability
+
+`evaluate_universe_stability` accepts only checksum-valid matched-fold
+validation reports from distinct declared asset universes. It compares paired
+lift against all three baselines, cost-grid robustness and capacity-limit
+results across every universe. It rejects duplicate universe identities,
+final-holdout reports and tampered evaluation reports. Even a positive result
+is explicitly descriptive and cannot authorize promotion.
