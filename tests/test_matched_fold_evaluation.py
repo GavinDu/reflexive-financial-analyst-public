@@ -18,6 +18,18 @@ def spec(**edits):
     values = {
         "assets": ["GLD", "VOO", "TLT", "UUP", "BTC"],
         "source_panel_sha256": "a" * 64,
+        "data_split_manifest": make_research_data_split(
+            split_id="rfa-split-2026q1",
+            holdout_id="final-holdout-2026q1",
+            source_panel_sha256="a" * 64,
+            exploratory_start_idx=0,
+            exploratory_end_idx=0,
+            validation_start_idx=22,
+            validation_end_idx=10000,
+            holdout_start_idx=10022,
+            holdout_end_idx=20000,
+            registered_at="2026-01-01T12:00:00Z",
+        ),
         "horizon_sessions": 21,
         "signal_execution_lag_sessions": 1,
         "registered_trials": 3,
