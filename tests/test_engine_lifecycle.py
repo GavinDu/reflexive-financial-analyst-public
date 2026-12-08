@@ -30,11 +30,12 @@ class FakeAdapter:
         self.cleanup: list[str] = []
         self.fail_initialize = False
         self.fail_start = False
+        self.fail_stop = False
 
     def validate(self, config):
         self.calls.append("validate")
 
-    def initialize(self, config, register_cleanup):
+    def initialize(self, config, register_cleanup, *, timeout_seconds):
         self.calls.append("initialize")
         register_cleanup("clock", lambda: self.cleanup.append("clock"))
         register_cleanup("feed", lambda: self.cleanup.append("feed"))
@@ -47,24 +48,26 @@ class FakeAdapter:
     def health(self):
         return True
 
-    def start(self):
+    def start(self, *, timeout_seconds):
         self.calls.append("start")
         if self.fail_start:
             raise RuntimeError("injected start failure")
 
-    def pause(self):
+    def pause(self, *, timeout_seconds):
         self.calls.append("pause")
 
-    def resume(self):
+    def resume(self, *, timeout_seconds):
         self.calls.append("resume")
 
-    def stop(self):
+    def stop(self, *, timeout_seconds):
         self.calls.append("stop")
+        if self.fail_stop:
+            raise TimeoutError("injected graceful-stop timeout")
 
     def close(self):
         self.calls.append("close")
 
-    def recover(self, config, register_cleanup):
+    def recover(self, config, register_cleanup, *, timeout_seconds):
         self.calls.append("recover")
         register_cleanup(
             "recovered-clock", lambda: self.cleanup.append("recovered-clock")
@@ -207,7 +210,7 @@ def test_concurrent_start_calls_allocate_one_active_engine():
 
 def test_cleanup_failure_does_not_prevent_remaining_resources_from_closing():
     class CleanupFailureAdapter(FakeAdapter):
-        def initialize(self, config, register_cleanup):
+        def initialize(self, config, register_cleanup, *, timeout_seconds):
             register_cleanup("first", lambda: self.cleanup.append("first"))
             def fail_cleanup():
                 self.cleanup.append("second")
@@ -317,3 +320,33 @@ def test_lifecycle_events_append_to_issue23_operational_ledger(tmp_path):
     assert all(
         event["event_type"] == "engine.lifecycle" for event in bundle["events"]
     )
+
+
+def test_graceful_stop_timeout_is_observable_and_resources_still_cleanup():
+    adapter = FakeAdapter()
+    adapter.fail_stop = True
+    lifecycle = make_lifecycle(adapter)
+    lifecycle.initialize()
+    lifecycle.start()
+
+    with pytest.raises(LifecycleError, match="shutdown completed"):
+        lifecycle.stop()
+
+    assert lifecycle.state is EngineState.FAILED
+    assert adapter.cleanup == ["feed", "clock"]
+    assert lifecycle.active_resources == ()
+
+
+def test_lifecycle_operation_timeouts_must_be_finite_and_positive():
+    with pytest.raises(ValueError, match="operation_timeout_seconds"):
+        EngineLifecycle(
+            "bad-timeout",
+            FakeAdapter(),
+            operation_timeout_seconds=0,
+        )
+    with pytest.raises(ValueError, match="shutdown_timeout_seconds"):
+        EngineLifecycle(
+            "bad-timeout",
+            FakeAdapter(),
+            shutdown_timeout_seconds=float("nan"),
+        )
