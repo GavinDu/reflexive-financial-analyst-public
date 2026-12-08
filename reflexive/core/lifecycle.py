@@ -241,7 +241,7 @@ class EngineLifecycle:
             self._resource_names.discard(name)
             try:
                 cleanup()
-            except Exception as exc:  # noqa: BLE001 - attempt every cleanup
+            except Exception as exc: - attempt every cleanup
                 errors.append(
                     LifecycleError(
                         f"resource cleanup failed: {name}: {type(exc).__name__}"
@@ -303,7 +303,7 @@ class EngineLifecycle:
                     raise LifecycleError("adapter readiness check did not pass")
                 self._transition(EngineState.INITIALIZED, "initialization-completed")
                 self._transition(EngineState.READY, "readiness-confirmed")
-            except Exception as exc:  # noqa: BLE001 - fail closed and rollback
+            except Exception as exc:
                 cleanup_errors = self._fail("initialization-failed")
                 detail = f"engine initialization failed: {type(exc).__name__}"
                 if cleanup_errors:
@@ -321,7 +321,7 @@ class EngineLifecycle:
             try:
                 self.adapter.start()
                 self._transition(EngineState.RUNNING, "engine-started")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 cleanup_errors = self._fail("start-failed")
                 detail = f"engine start failed: {type(exc).__name__}"
                 if cleanup_errors:
@@ -342,7 +342,7 @@ class EngineLifecycle:
             try:
                 pause()
                 self._transition(EngineState.PAUSED, "engine-paused")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 cleanup_errors = self._fail("pause-failed")
                 detail = f"engine pause failed: {type(exc).__name__}"
                 if cleanup_errors:
@@ -363,7 +363,7 @@ class EngineLifecycle:
             try:
                 resume()
                 self._transition(EngineState.RUNNING, "engine-resumed")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 cleanup_errors = self._fail("resume-failed")
                 detail = f"engine resume failed: {type(exc).__name__}"
                 if cleanup_errors:
@@ -395,7 +395,7 @@ class EngineLifecycle:
                     )
                 self._transition(EngineState.INITIALIZED, "recovery-completed")
                 self._transition(EngineState.READY, "readiness-confirmed")
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 cleanup_errors = self._fail("recovery-failed")
                 detail = f"engine recovery failed: {type(exc).__name__}"
                 if cleanup_errors:
@@ -430,7 +430,7 @@ class EngineLifecycle:
             if callable(stop):
                 try:
                     stop()
-                except Exception as exc:  # noqa: BLE001 - cleanup still runs
+                except Exception as exc: - cleanup still runs
                     errors.append(
                         LifecycleError(f"adapter stop failed: {type(exc).__name__}")
                     )
@@ -439,7 +439,7 @@ class EngineLifecycle:
             if callable(close):
                 try:
                     close()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     errors.append(
                         LifecycleError(f"adapter close failed: {type(exc).__name__}")
                     )
