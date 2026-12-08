@@ -396,7 +396,7 @@ def require_redistributable(
 
 def _observation_content_sha256(instrument: str, event_time: datetime, value: float) -> str:
     return sha256(
-        f"{instrument}|{event_time.isoformat()}|{value:.17g}".encode("utf-8")
+        f"{instrument}|{event_time.isoformat()}|{value:.17g}".encode()
     ).hexdigest()
 
 
