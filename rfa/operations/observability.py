@@ -39,6 +39,7 @@ _EVENT_TYPES = {
     "recovery",
     "metric.snapshot",
     "incident",
+    "e2e.stage",
 }
 _PAYLOAD_FIELDS = {
     "status",
