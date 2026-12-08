@@ -473,35 +473,13 @@ def test_offline_e2e_writes_exact_head_versioned_run_receipt(
         fixture_sha256="d" * 64,
     )
     from_file = json.loads((tmp_path / "run-receipt.json").read_text(encoding="utf-8"))
-    assert receipt == from_file
-    assert receipt["source_sha"] == "c" * 64
-    assert receipt["branch"] == "feat/epic12-ops-observability-issue23"
-    assert receipt["execution_mode"] == "OFFLINE_SIMULATION"
-    assert receipt["fixture_seed"] == 20261206
-    assert receipt["fixture_sha256"] == "d" * 64
-    verify_run_receipt(
-        make_run_receipt_for_test(from_file)
-    )
-
-
-def make_run_receipt_for_test(document: dict):
-    from rfa.operations.observability import make_run_receipt
-
-    return make_run_receipt(
-        run_id=document["run_id"],
-        source_sha=document["source_sha"],
-        branch=document["branch"],
-        python_version=document["python_version"],
-        dependencies=dict(document["dependencies"]),
-        fixture_seed=document["fixture_seed"],
-        fixture_sha256=document["fixture_sha256"],
-        source_vintage_receipt_sha256s=tuple(document["source_vintage_receipt_sha256s"]),
-        config_sha256=document["config_sha256"],
-        execution_mode=document["execution_mode"],
-        status=document["status"],
-        started_at=document["started_at"],
-        finished_at=document["finished_at"],
-    )
+    assert receipt.as_dict() == from_file
+    assert receipt.source_sha == "c" * 64
+    assert receipt.branch == "feat/epic12-ops-observability-issue23"
+    assert receipt.execution_mode == "OFFLINE_SIMULATION"
+    assert receipt.fixture_seed == 20261206
+    assert receipt.fixture_sha256 == "d" * 64
+    verify_run_receipt(receipt)
 
 
 def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path) -> None:
