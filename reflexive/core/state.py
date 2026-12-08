@@ -338,8 +338,15 @@ def build_state_from_frames(
         ),
         "macro_source_use_receipts": macro.attrs.get("source_use_receipts", []),
         "macro_source_use_receipt_records": [
-            source_use_receipt_to_record(use)
-            for use in macro.attrs.get("source_use_receipt_objects", [])
+            {
+                **source_use_receipt_to_record(use),
+                "series_id": summary["series_id"],
+            }
+            for use, summary in zip(
+                macro.attrs.get("source_use_receipt_objects", []),
+                macro.attrs.get("source_use_receipts", []),
+                strict=True,
+            )
         ],
     }
     state_dict = {
