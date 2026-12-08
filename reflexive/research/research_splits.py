@@ -228,11 +228,11 @@ class HoldoutAccessLedger:
                     holdout_start_idx INTEGER NOT NULL,
                     holdout_end_idx INTEGER NOT NULL,
                     protocol_sha256 TEXT NOT NULL,
-                    UNIQUE(source_panel_sha256, holdout_start_idx, holdout_end_idx),
                     accessed_at TEXT NOT NULL,
                     purpose TEXT NOT NULL,
                     previous_receipt_sha256 TEXT,
-                    receipt_sha256 TEXT NOT NULL UNIQUE
+                    receipt_sha256 TEXT NOT NULL UNIQUE,
+                    UNIQUE(source_panel_sha256, holdout_start_idx, holdout_end_idx)
                 )
                 """
             )
