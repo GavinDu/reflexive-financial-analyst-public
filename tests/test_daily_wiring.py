@@ -94,3 +94,31 @@ def test_allocation_proposal_respects_caps_and_budget(syn):
     assert out["w_proposed"][i] <= 0.15 + 1e-9
     assert out["es_proposed"] >= -0.04 - 1e-6
     assert out["arm_rate_missing"] is True
+
+def test_daily_provider_snapshot_without_historical_vintages_is_explicitly_unattested(
+    syn, monkeypatch, tmp_path
+):
+    """Current provider snapshots remain usable but never masquerade as PIT data."""
+    monkeypatch.setenv("LEDGER_DB_PATH", str(tmp_path / "ledger-provider.sqlite3"))
+
+    def provider_prices(tickers, period="2y"):
+        frames = _fake_prices(syn)(tickers, period=period)
+        for name in ("close", "volume"):
+            frames[name] = frames[name].copy()
+            frames[name].attrs.clear()
+        return frames
+
+    monkeypatch.setattr(daily, "fetch_prices", provider_prices)
+    monkeypatch.setattr(daily, "fetch_macro", lambda: pd.DataFrame())
+    monkeypatch.setattr(
+        daily,
+        "fetch_offhours",
+        lambda tickers=None, period="3mo": {"close": pd.DataFrame()},
+    )
+
+    result = daily.run_daily(briefing_dir=tmp_path)
+
+    assert result["data_provenance"]["price"]["point_in_time_status"] == (
+        "unattested_provider_snapshot"
+    )
+    assert not any(error.startswith("market_state:") for error in result["errors"])
