@@ -8,10 +8,10 @@ import pytest
 
 from rfa.operations.observability import (
     OperationsLedger,
-    evaluate_operational_alerts,
-    make_run_receipt,
     _event_digest,
     _sha,
+    evaluate_operational_alerts,
+    make_run_receipt,
     verify_run_bundle,
     verify_run_receipt,
 )
