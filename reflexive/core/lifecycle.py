@@ -10,8 +10,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+import re
 from threading import RLock
 from typing import Any, Protocol
+
+
+_SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 
 class EngineState(StrEnum):
@@ -125,8 +129,8 @@ class EngineLifecycle:
         max_recovery_attempts: int = 1,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        if not isinstance(engine_id, str) or not engine_id.strip():
-            raise ValueError("engine_id must be a non-empty string")
+        if not isinstance(engine_id, str) or not _SAFE_ID.fullmatch(engine_id):
+            raise ValueError("engine_id must be a bounded non-sensitive identifier")
         if type(max_recovery_attempts) is not int or max_recovery_attempts < 0:
             raise ValueError("max_recovery_attempts must be a non-negative integer")
         if not callable(clock):
@@ -176,8 +180,8 @@ class EngineLifecycle:
                 "invalid engine lifecycle transition: "
                 f"{previous.value} -> {target.value}"
             )
-        if not isinstance(reason_code, str) or not reason_code.strip():
-            raise ValueError("lifecycle reason_code must be non-empty")
+        if not isinstance(reason_code, str) or not _SAFE_ID.fullmatch(reason_code):
+            raise ValueError("lifecycle reason_code must be a bounded reason code")
         occurred_at = self._clock()
         if occurred_at.tzinfo is None or occurred_at.utcoffset() is None:
             raise ValueError("lifecycle clock must return a timezone-aware datetime")
