@@ -75,7 +75,7 @@ _PROVENANCE_RECEIPT_FIELDS = {
 
 
 def _summarize_data_provenance(provenance: dict) -> dict:
-    """Expose bounded source identities and aggregate use-receipt digests."""
+    """Expose bounded source identities and canonical digests, never raw payloads."""
     if not isinstance(provenance, dict):
         provenance = {}
 
