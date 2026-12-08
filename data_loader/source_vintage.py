@@ -553,7 +553,7 @@ def source_use_receipt_from_record(record: dict) -> SourceUseReceipt:
         raise ValueError("unsupported source-use receipt record schema")
     vintage_record = record.get("vintage")
     if not isinstance(vintage_record, dict):
-        raise ValueError("source-use receipt record is missing its vintage")
+        raise TypeError("source-use receipt record vintage must be a mapping")
     vintage = make_source_vintage(
         source_id=vintage_record.get("source_id"),
         source_version=vintage_record.get("source_version"),
