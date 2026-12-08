@@ -318,7 +318,9 @@ def test_macro_alignment_is_point_in_time():
     def vintage(observation_date, value, published_at, revision_id):
         event_time = pd.Timestamp(observation_date, tz="UTC")
         published = pd.Timestamp(published_at)
-        content_hash = sha256(f"CPIAUCSL|{value}".encode()).hexdigest()
+        content_hash = sha256(
+            f"CPIAUCSL|{event_time.isoformat()}|{value:.17g}".encode()
+        ).hexdigest()
         return {
             "source_id": "FRED-ALFRED",
             "source_version": "ALFRED-v1",
