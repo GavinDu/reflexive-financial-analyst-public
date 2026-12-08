@@ -27,7 +27,6 @@ env:
   RFA_ALLOW_NETWORK: "0"
   RFA_TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   RFA_TESTED_BRANCH: ${{ github.head_ref || github.ref_name }}
-  RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
 
 jobs:
   environment:
@@ -118,6 +117,8 @@ jobs:
     name: Full original pytest suite (warnings are errors)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
     steps:
       - uses: actions/checkout@v6
         with:
