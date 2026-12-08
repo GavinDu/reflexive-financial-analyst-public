@@ -502,6 +502,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # GitHub's Jobs API can lag behind the completed needs graph; allow step conclusions to settle before attesting exact HEAD.
+          sleep 20
           mkdir -p artifacts/qualification
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" > artifacts/qualification/workflow-run.json
           gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
