@@ -6,6 +6,7 @@ adapter declares its own capabilities and owns its engine-specific behavior.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -98,8 +99,11 @@ class LifecycleEvent:
         """Return append_event kwargs compatible with issue #23's ledger schema."""
         if not isinstance(run_id, str) or not _SAFE_ID.fullmatch(run_id):
             raise ValueError("run_id must be a bounded non-sensitive identifier")
+        event_identity = (
+            f"{run_id}:{self.engine_id}:{self.sequence}".encode("utf-8")
+        )
         selected_event_id = event_id or (
-            f"engine-lifecycle-{self.engine_id}-{self.sequence:06d}"
+            "engine-lifecycle-" + hashlib.sha256(event_identity).hexdigest()[:32]
         )
         if not isinstance(selected_event_id, str) or not _SAFE_ID.fullmatch(
             selected_event_id
