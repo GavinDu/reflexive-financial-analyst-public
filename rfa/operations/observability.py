@@ -15,10 +15,10 @@ import os
 import re
 import sqlite3
 import stat
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from collections.abc import Mapping
 from pathlib import Path
 
 _HASH = re.compile(r"[0-9a-f]{64}")
