@@ -556,10 +556,10 @@ jobs:
               expected_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
           )
           Path("artifacts/qualification/workflow-receipt.json").write_text(
-              json.dumps(receipt, sort_keys=True, indent=2) + "\\n"
+              json.dumps(receipt, sort_keys=True, indent=2) + "\n"
           )
           Path("artifacts/qualification/qualification.json").write_text(
-              json.dumps(qualification, sort_keys=True, indent=2) + "\\n"
+              json.dumps(qualification, sort_keys=True, indent=2) + "\n"
           )
           evidence = {
               "repository": receipt["repository"],
@@ -579,7 +579,7 @@ jobs:
               "optional_jobs": receipt["optional_jobs"],
           }
           Path("artifacts/qualification/workflow-evidence.json").write_text(
-              json.dumps(evidence, sort_keys=True, indent=2) + "\\n"
+              json.dumps(evidence, sort_keys=True, indent=2) + "\n"
           )
           print(json.dumps(qualification, sort_keys=True))
           sys.exit(0 if qualification["qualified"] else 1)
