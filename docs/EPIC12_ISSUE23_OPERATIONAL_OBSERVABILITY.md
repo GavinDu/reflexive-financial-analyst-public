@@ -30,7 +30,7 @@ The current synthetic E2E receipt records the fixture digest. The source-vintage
 - Correlation, engine, strategy, ingestion, order and trace identifiers.
 - Strict event-type and payload-field allowlists; arbitrary log messages, raw provider payloads and credential-like fields are rejected.
 
-The E2E runner exports a verified `operations-run-bundle.json` containing stage outcomes, a final duration metric and a redacted incident event on failure. The SQLite ledger itself is not placed in the artifact; the verified JSON bundle is included in the deterministic evidence archive as volatile execution evidence.
+The E2E runner exports a verified `operations-run-bundle.json` containing stage outcomes, a final duration metric and a redacted incident event on failure. Failure artifacts and workflow summaries retain exception types/codes, not arbitrary exception messages. The SQLite ledger itself is not placed in the artifact; the verified JSON bundle is included in the deterministic evidence archive as volatile execution evidence.
 
 ## Alerts and operator action
 
