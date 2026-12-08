@@ -53,7 +53,6 @@ class FoldEngineScore(BaseModel):
     gross_return: float = Field(ge=-1.0, le=MAX_SIMPLE_FOLD_GROSS_RETURN)
     turnover: float = Field(ge=0.0, le=10.0)
     participation_rate: float = Field(ge=0.0, le=1.0)
-    participation_rate: float = Field(ge=0.0, le=1.0)
 
 
 class MatchedFold(BaseModel):
