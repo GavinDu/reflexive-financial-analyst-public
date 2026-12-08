@@ -242,6 +242,11 @@ def _offline_env(
         "PIP_CONFIG",
         "POETRY_HTTP_BASIC",
         "DOCKER_CONFIG",
+        "URL",
+        "CONNECTION",
+        "BROKER",
+        "PROVIDER",
+        "ACCOUNT",
     )
     for name in tuple(env):
         if any(marker in name.upper() for marker in sensitive_markers):
