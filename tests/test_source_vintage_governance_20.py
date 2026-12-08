@@ -349,6 +349,37 @@ def test_synthetic_macro_alignment_uses_local_availability_without_vendor_attest
     assert aligned.attrs["availability_policy"] == "synthetic_local_first_observed"
 
 
+def test_macro_vintage_is_not_visible_until_rfa_ingests_it():
+    import pandas as pd
+
+    from data_loader.macro_vintages import (
+        align_macro_vintages_to_daily,
+        make_synthetic_macro_vintage_records,
+    )
+
+    macro = pd.DataFrame(
+        {"NFCI": [0.1]},
+        index=pd.to_datetime(["2026-01-01T00:00:00Z"], utc=True),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    record = records[0]
+    record["vendor_first_available_attested"] = True
+    record["availability_evidence_sha256"] = _hash("vendor availability evidence")
+    record["ingested_at"] = (
+        pd.Timestamp(record["first_available_at"]) + pd.Timedelta(hours=1)
+    )
+    decision_index = pd.to_datetime(
+        ["2026-01-01T00:40:00Z", "2026-01-01T02:00:00Z"], utc=True
+    )
+    aligned = align_macro_vintages_to_daily(
+        records,
+        decision_index,
+        decision_asof_index=decision_index,
+    )
+    assert pd.isna(aligned.iloc[0]["NFCI"])
+    assert aligned.iloc[1]["NFCI"] == pytest.approx(0.1)
+
+
 def test_provider_panel_receipt_records_unknown_availability_and_license():
     from data_loader.market import (
         _local_provider_receipt,
