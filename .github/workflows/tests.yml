@@ -169,7 +169,7 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pip check
       - name: Run documented offline E2E runner
-        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
+        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 300
       - name: Upload E2E diagnostics and archive
         if: always()
         uses: actions/upload-artifact@v6

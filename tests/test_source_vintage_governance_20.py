@@ -1,0 +1,464 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from hashlib import sha256
+
+import pytest
+
+from data_loader.source_vintage import (
+    _digest,
+    make_source_vintage,
+    require_redistributable,
+    select_asof_vintage,
+    verify_source_use_receipt,
+    verify_source_vintage,
+)
+
+
+def _hash(value: str) -> str:
+    return sha256(value.encode("utf-8")).hexdigest()
+
+
+def _vintage(
+    revision: str,
+    *,
+    available: str = "2026-01-02T08:00:00Z",
+    ingested: str = "2026-01-02T09:00:00Z",
+    attested: bool = True,
+    observation_id: str = "SPY|2026-01-01",
+    source_id: str = "vendor-a",
+    license_id: str = "CC-BY-4.0",
+    redistribution_allowed: bool = True,
+):
+    return make_source_vintage(
+        source_id=source_id,
+        source_version="vendor-api-v3",
+        observation_id=observation_id,
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at="2026-01-02T07:00:00Z",
+        first_available_at=available,
+        ingested_at=ingested,
+        revision_id=revision,
+        license_id=license_id,
+        license_terms_sha256=_hash("license terms"),
+        redistribution_allowed=redistribution_allowed,
+        attribution_required=True,
+        content_sha256=_hash(f"payload-{revision}"),
+        vendor_first_available_attested=attested,
+        availability_evidence_sha256=_hash(f"attestation-{revision}") if attested else None,
+    )
+
+
+def test_asof_selection_uses_latest_revision_available_at_cutoff():
+    first = _vintage("rev-1")
+    correction = _vintage(
+        "rev-2",
+        available="2026-01-04T08:00:00Z",
+        ingested="2026-01-04T09:00:00Z",
+    )
+
+    before_correction = select_asof_vintage(
+        [first, correction],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-03T16:00:00Z",
+    )
+    after_correction = select_asof_vintage(
+        [first, correction],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-05T16:00:00Z",
+    )
+
+    assert before_correction.vintage.revision_id == "rev-1"
+    assert after_correction.vintage.revision_id == "rev-2"
+    assert before_correction.decision_asof == datetime(2026, 1, 3, 16, tzinfo=UTC)
+    verify_source_use_receipt(before_correction)
+    verify_source_use_receipt(after_correction)
+
+
+def test_vendor_attestation_does_not_bypass_rfa_ingestion_cutoff():
+    vintage = _vintage(
+        "vendor-rev-not-yet-ingested",
+        available="2026-01-02T08:00:00Z",
+        ingested="2026-01-02T09:00:00Z",
+    )
+    with pytest.raises(ValueError, match="verifiably available"):
+        select_asof_vintage(
+            [vintage],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-02T08:30:00Z",
+        )
+
+    selected = select_asof_vintage(
+        [vintage],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T09:30:00Z",
+    )
+    earlier_cutoff = datetime(2026, 1, 2, 8, 30, tzinfo=UTC)
+    forged = replace(
+        selected,
+        decision_asof=earlier_cutoff,
+        use_receipt_sha256=_digest(
+            {
+                "schema": "rfa/source-vintage-use/1",
+                "source_receipt_sha256": vintage.source_receipt_sha256,
+                "decision_asof": earlier_cutoff.isoformat(),
+                "availability_basis": "vendor_attested",
+            }
+        ),
+    )
+    with pytest.raises(ValueError, match="outside its decision-time availability"):
+        verify_source_use_receipt(forged)
+
+
+def test_unattested_local_first_observed_time_requires_explicit_opt_in():
+    local = _vintage("local-revision", attested=False)
+
+    with pytest.raises(ValueError, match="verifiably available"):
+        select_asof_vintage(
+            [local],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-03T16:00:00Z",
+        )
+
+    selected = select_asof_vintage(
+        [local],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-03T16:00:00Z",
+        require_vendor_attestation=False,
+        allow_local_first_observed=True,
+    )
+    assert selected.vintage.vendor_first_available_attested is False
+
+    with pytest.raises(ValueError, match="verifiably available"):
+        select_asof_vintage(
+            [local],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-02T08:30:00Z",
+            require_vendor_attestation=False,
+            allow_local_first_observed=True,
+        )
+
+
+def test_missing_first_available_timestamp_fails_closed():
+    missing = make_source_vintage(
+        source_id="vendor-a",
+        source_version="v3",
+        observation_id="SPY|2026-01-01",
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at=None,
+        first_available_at=None,
+        ingested_at="2026-01-02T09:00:00Z",
+        revision_id="unknown",
+        license_id="unknown",
+        license_terms_sha256=None,
+        redistribution_allowed=False,
+        attribution_required=False,
+        content_sha256=_hash("payload"),
+    )
+    with pytest.raises(ValueError, match="verifiably available"):
+        select_asof_vintage(
+            [missing],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-03T16:00:00Z",
+            require_vendor_attestation=False,
+            allow_local_first_observed=True,
+        )
+
+
+@pytest.mark.parametrize(
+    ("published", "available", "ingested", "message"),
+    [
+        (
+            "2025-12-31T00:00:00Z",
+            "2026-01-02T08:00:00Z",
+            "2026-01-02T09:00:00Z",
+            "source publication precedes observation event time",
+        ),
+        (
+            "2026-01-02T07:00:00Z",
+            "2026-01-02T06:00:00Z",
+            "2026-01-02T09:00:00Z",
+            "first availability precedes source publication",
+        ),
+        (
+            "2026-01-02T07:00:00Z",
+            "2026-01-02T08:00:00Z",
+            "2026-01-02T07:30:00Z",
+            "local ingestion precedes first availability",
+        ),
+    ],
+)
+def test_contradictory_source_clocks_are_rejected(published, available, ingested, message):
+    with pytest.raises(ValueError, match=message):
+        make_source_vintage(
+            source_id="vendor-a",
+            source_version="v3",
+            observation_id="SPY|2026-01-01",
+            event_time="2026-01-01T21:00:00Z",
+            source_published_at=published,
+            first_available_at=available,
+            ingested_at=ingested,
+            revision_id="rev-1",
+            license_id="CC-BY-4.0",
+            license_terms_sha256=_hash("terms"),
+            redistribution_allowed=True,
+            attribution_required=True,
+            content_sha256=_hash("payload"),
+            vendor_first_available_attested=True,
+            availability_evidence_sha256=_hash("attestation"),
+        )
+
+
+def test_receipt_hash_binds_revision_and_availability_evidence():
+    vintage = _vintage("rev-1")
+    verify_source_vintage(vintage)
+    tampered = replace(vintage, revision_id="rev-2")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify_source_vintage(tampered)
+
+
+def test_ambiguous_latest_availability_is_rejected():
+    left = _vintage("rev-left")
+    right = _vintage("rev-right")
+    with pytest.raises(ValueError, match="ambiguous"):
+        select_asof_vintage(
+            [left, right],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-03T16:00:00Z",
+        )
+
+
+def test_source_license_is_enforced_before_redistribution():
+    allowed = select_asof_vintage(
+        [_vintage("rev-1")],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-03T16:00:00Z",
+    )
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_redistributable(allowed)
+    require_redistributable(allowed, attribution_provided=True)
+
+    restricted = select_asof_vintage(
+        [_vintage("rev-2", license_id="unknown", redistribution_allowed=False)],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-03T16:00:00Z",
+    )
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        require_redistributable(restricted)
+
+
+def test_attested_first_available_requires_evidence_digest():
+    with pytest.raises(ValueError, match="requires timestamp and evidence"):
+        make_source_vintage(
+            source_id="vendor-a",
+            source_version="v3",
+            observation_id="SPY|2026-01-01",
+            event_time="2026-01-01T21:00:00Z",
+            source_published_at="2026-01-02T07:00:00Z",
+            first_available_at="2026-01-02T08:00:00Z",
+            ingested_at="2026-01-02T09:00:00Z",
+            revision_id="rev-1",
+            license_id="CC-BY-4.0",
+            license_terms_sha256=_hash("terms"),
+            redistribution_allowed=True,
+            attribution_required=True,
+            content_sha256=_hash("payload"),
+            vendor_first_available_attested=True,
+        )
+
+
+def test_provider_switch_requires_explicit_source_identity():
+    vendor_a = _vintage("rev-1", source_id="vendor-a")
+    vendor_b = _vintage(
+        "rev-2",
+        source_id="vendor-b",
+        available="2026-01-03T08:00:00Z",
+        ingested="2026-01-03T09:00:00Z",
+    )
+    with pytest.raises(ValueError, match="provider is ambiguous"):
+        select_asof_vintage(
+            [vendor_a, vendor_b],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-04T16:00:00Z",
+        )
+    with pytest.raises(ValueError, match="provider is ambiguous"):
+        select_asof_vintage(
+            [vendor_a, vendor_b],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-02T12:00:00Z",
+        )
+    selected = select_asof_vintage(
+        [vendor_a, vendor_b],
+        observation_id="SPY|2026-01-01",
+        source_id="vendor-a",
+        decision_asof="2026-01-04T16:00:00Z",
+    )
+    assert selected.vintage.source_id == "vendor-a"
+
+
+def test_revision_id_cannot_be_reused_for_different_content():
+    first = _vintage("rev-1")
+    conflicting = make_source_vintage(
+        source_id="vendor-a",
+        source_version="vendor-api-v3",
+        observation_id="SPY|2026-01-01",
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at="2026-01-02T07:00:00Z",
+        first_available_at="2026-01-03T08:00:00Z",
+        ingested_at="2026-01-03T09:00:00Z",
+        revision_id="rev-1",
+        license_id="CC-BY-4.0",
+        license_terms_sha256=_hash("license terms"),
+        redistribution_allowed=True,
+        attribution_required=True,
+        content_sha256=_hash("different-payload"),
+        vendor_first_available_attested=True,
+        availability_evidence_sha256=_hash("different-attestation"),
+    )
+    with pytest.raises(ValueError, match="revision identity"):
+        select_asof_vintage(
+            [first, conflicting],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-04T16:00:00Z",
+        )
+
+
+def test_synthetic_macro_alignment_uses_local_availability_without_vendor_attestation():
+    import pandas as pd
+
+    from data_loader.macro_vintages import (
+        align_macro_vintages_to_daily,
+        make_synthetic_macro_vintage_records,
+    )
+
+    macro = pd.DataFrame(
+        {"NFCI": [0.1, 0.2]},
+        index=pd.to_datetime(["2026-01-31", "2026-02-01"]),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    decision_index = macro.index + pd.Timedelta(days=1)
+    aligned = align_macro_vintages_to_daily(
+        records,
+        macro.index,
+        decision_asof_index=decision_index,
+        allow_unattested_synthetic=True,
+    )
+    assert aligned["NFCI"].tolist() == [0.1, 0.2]
+    assert aligned.attrs["vendor_vintages_attested"] is False
+    assert aligned.attrs["availability_policy"] == "synthetic_local_first_observed"
+
+
+def test_macro_vintage_is_not_visible_until_rfa_ingests_it():
+    import pandas as pd
+
+    from data_loader.macro_vintages import (
+        align_macro_vintages_to_daily,
+        make_synthetic_macro_vintage_records,
+    )
+
+    macro = pd.DataFrame(
+        {"NFCI": [0.1]},
+        index=pd.to_datetime(["2026-01-01T00:00:00Z"], utc=True),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    record = records[0]
+    record["vendor_first_available_attested"] = True
+    record["availability_evidence_sha256"] = _hash("vendor availability evidence")
+    record["ingested_at"] = (
+        pd.Timestamp(record["first_available_at"]) + pd.Timedelta(hours=1)
+    )
+    decision_index = pd.to_datetime(
+        ["2026-01-01T00:40:00Z", "2026-01-01T02:00:00Z"], utc=True
+    )
+    aligned = align_macro_vintages_to_daily(
+        records,
+        decision_index,
+        decision_asof_index=decision_index,
+    )
+    assert pd.isna(aligned.iloc[0]["NFCI"])
+    assert aligned.iloc[1]["NFCI"] == pytest.approx(0.1)
+
+
+def test_provider_panel_receipt_records_unknown_availability_and_license():
+    from data_loader.market import (
+        _local_provider_receipt,
+        require_provider_panel_redistributable,
+        verify_local_provider_receipt,
+    )
+
+    receipt = _local_provider_receipt(
+        "yfinance",
+        "1.2.3",
+        "SPY",
+        {"close": [100.0, 101.0]},
+        "provider_session_date_timezone_unresolved",
+    )
+    assert receipt["source_id"] == "yfinance"
+    assert receipt["source_version"] == "1.2.3"
+    assert receipt["first_available_at"] is None
+    assert receipt["vendor_first_available_attested"] is False
+    assert receipt["license_id"] == "unknown"
+    assert receipt["redistribution_allowed"] is False
+    assert len(receipt["content_sha256"]) == 64
+    assert len(receipt["receipt_sha256"]) == 64
+    verify_local_provider_receipt(receipt)
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        require_provider_panel_redistributable(receipt)
+    tampered = {**receipt, "license_id": "CC0"}
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        verify_local_provider_receipt(tampered)
+
+
+def test_local_first_observed_orders_revisions_by_ingestion_not_fetch_timestamp():
+    earlier_ingest = _vintage(
+        "local-rev-1",
+        available="2026-01-02T08:00:00Z",
+        ingested="2026-01-02T10:30:00Z",
+        attested=False,
+    )
+    later_fetch_but_earlier_ingest = _vintage(
+        "local-rev-2",
+        available="2026-01-02T09:00:00Z",
+        ingested="2026-01-02T09:30:00Z",
+        attested=False,
+    )
+    selected = select_asof_vintage(
+        [earlier_ingest, later_fetch_but_earlier_ingest],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T11:00:00Z",
+        require_vendor_attestation=False,
+        allow_local_first_observed=True,
+    )
+    assert selected.vintage.revision_id == "local-rev-1"
+    assert selected.availability_basis == "local_first_observed"
+    verify_source_use_receipt(selected)
+
+
+def test_local_first_observed_does_not_require_vendor_publication_or_availability_clock():
+    vintage = make_source_vintage(
+        source_id="local-import",
+        source_version="unknown",
+        observation_id="SPY|2026-01-01",
+        event_time="2026-01-01T21:00:00Z",
+        source_published_at=None,
+        first_available_at=None,
+        ingested_at="2026-01-02T09:00:00Z",
+        revision_id="unversioned",
+        license_id="unknown",
+        license_terms_sha256=None,
+        redistribution_allowed=False,
+        attribution_required=True,
+        content_sha256=_hash("local payload"),
+    )
+    selected = select_asof_vintage(
+        [vintage],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T09:30:00Z",
+        require_vendor_attestation=False,
+        allow_local_first_observed=True,
+    )
+    assert selected.vintage.first_available_at is None
+    assert selected.vintage.source_published_at is None
+    assert selected.availability_basis == "local_first_observed"
+    verify_source_use_receipt(selected)
