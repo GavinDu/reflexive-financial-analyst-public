@@ -789,16 +789,6 @@ def run_e2e(
                         },
                     )
             _write_json(evidence / "execution.json", execution)
-            _write_run_receipt(
-                evidence,
-                run_id=run_id,
-                started_at=run_started_at,
-                status="SUCCEEDED",
-                seed=seed,
-                asof=asof,
-                fixture_sha256=fixture_sha256,
-            )
-            run_receipt_written = True
             archive_failure = None
             if qualification_passed is False:
                 archive_failure = {
@@ -806,6 +796,19 @@ def run_e2e(
                     "error": "exact-HEAD workflow qualification did not pass",
                     "qualification_failures": qualification.get("failures", []),
                 }
+            run_receipt = _write_run_receipt(
+                evidence,
+                run_id=run_id,
+                started_at=run_started_at,
+                status="FAILED" if qualification_passed is False else "SUCCEEDED",
+                seed=seed,
+                asof=asof,
+                fixture_sha256=fixture_sha256,
+            )
+            _write_operations_bundle(
+                workspace, evidence, run_receipt, stages, failure=archive_failure
+            )
+            operations_bundle_written = True
             result = _archive_evidence(
                 evidence,
                 output_dir,
@@ -826,8 +829,8 @@ def run_e2e(
                 "error": f"{type(exc).__name__}: {exc}",
             }
             _write_json(output_dir / "e2e-failure.json", failure)
-            if not run_receipt_written:
-                _write_run_receipt(
+            if run_receipt is None:
+                run_receipt = _write_run_receipt(
                     evidence,
                     run_id=run_id,
                     started_at=run_started_at,
@@ -836,8 +839,15 @@ def run_e2e(
                     asof=asof,
                     fixture_sha256=fixture_sha256,
                 )
-                run_receipt_written = True
             if not archive_created:
+                try:
+                    _write_operations_bundle(
+                        workspace, evidence, run_receipt, stages, failure=failure
+                    )
+                    operations_bundle_written = True
+                except Exception as diagnostic_exc:
+                    failure["diagnostic_bundle_error_type"] = type(diagnostic_exc).__name__
+                    _write_json(output_dir / "e2e-failure.json", failure)
                 try:
                     _archive_evidence(
                         evidence,
