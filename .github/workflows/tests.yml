@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: rfa-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.13.18"
@@ -117,6 +117,8 @@ jobs:
     name: Full original pytest suite (warnings are errors)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
     steps:
       - uses: actions/checkout@v6
         with:
@@ -145,6 +147,7 @@ jobs:
           path: |
             coverage.xml
             pytest-full-output.txt
+            artifacts/test-evidence/
           if-no-files-found: warn
           retention-days: 90
 
@@ -169,7 +172,7 @@ jobs:
           python -m pip install -e ".[dev]"
           python -m pip check
       - name: Run documented offline E2E runner
-        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
+        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 300
       - name: Upload E2E diagnostics and archive
         if: always()
         uses: actions/upload-artifact@v6

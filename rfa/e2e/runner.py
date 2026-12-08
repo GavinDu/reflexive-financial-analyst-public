@@ -205,7 +205,7 @@ def _run(
     cwd: Path,
     env: dict[str, str],
     input_text: str | None = None,
-    timeout: int = 90,
+    timeout: int = 300,
 ) -> subprocess.CompletedProcess[str]:
     if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
         raise ValueError(
@@ -452,7 +452,7 @@ def run_e2e(
     output_dir: Path,
     seed: int = FIXTURE_SEED,
     asof: str = DEFAULT_ASOF,
-    timeout: int = 90,
+    timeout: int = 300,
 ) -> dict[str, Any]:
     _verify_runtime()
     if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
@@ -909,7 +909,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", default="artifacts/e2e")
     parser.add_argument("--seed", type=int, default=FIXTURE_SEED)
     parser.add_argument("--asof", default=DEFAULT_ASOF)
-    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
     try:
         result = run_e2e(

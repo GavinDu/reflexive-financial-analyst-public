@@ -44,6 +44,13 @@ def read_consumed_eod_csv(
     *,
     role: Literal["prices", "targets"],
     expected_sha256: str,
+    source_id: str = "local_file",
+    source_version: str = "unversioned",
+    revision_id: str = "unversioned",
+    license_id: str = "unknown",
+    license_terms_sha256: str | None = None,
+    redistribution_allowed: bool = False,
+    attribution_required: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """Parse exactly one pinned source into a fully checked EOD DataFrame.
 
@@ -147,21 +154,74 @@ def read_consumed_eod_csv(
             "values": records,
         }
     )
+    if any(
+        not isinstance(value, str) or not value.strip()
+        for value in (source_id, source_version, revision_id, license_id)
+    ):
+        raise ValueError("consumed panel source and license identities are required")
+    if not isinstance(redistribution_allowed, bool) or not isinstance(
+        attribution_required, bool
+    ):
+        raise TypeError("consumed panel license permissions must be explicit booleans")
+    if license_terms_sha256 is not None and not _HASH.fullmatch(license_terms_sha256):
+        raise ValueError("consumed panel license terms require a SHA-256 digest")
+    if redistribution_allowed and not license_terms_sha256:
+        raise ValueError("redistribution requires a pinned license terms digest")
+    ingested_at = datetime.now(UTC).isoformat()
     receipt = {
-        "schema": "rfa/local-consumed-eod-receipt/1",
+        "schema": "rfa/local-consumed-eod-receipt/2",
         "role": role,
+        "source_id": source_id,
+        "source_version": source_version,
+        "revision_id": revision_id,
         "source_sha256": raw_sha,
         "normalized_observations_sha256": normalized_sha,
+        "content_sha256": normalized_sha,
+        "source_published_at": None,
+        "first_available_at": None,
+        "vendor_first_available_attested": False,
+        "event_time_semantics": "UTC session timestamp parsed locally; upstream publication unverified",
+        "ingested_at": ingested_at,
+        "decision_asof": None,
+        "license_id": license_id,
+        "license_terms_sha256": license_terms_sha256,
+        "redistribution_allowed": redistribution_allowed,
+        "attribution_required": attribution_required,
         "source_byte_count": len(raw),
         "n_sessions": len(records),
         "n_assets": len(header) - 1,
         "local_source_bytes_parsed_into_frame": True,
-        "vendor_first_available_attested": False,
         "original_market_venue_executability_attested": False,
         "broker_execution_allowed": False,
     }
+    receipt["receipt_sha256"] = _digest(receipt)
     # For the existing tri-engine snapshot checker. These *local* attrs are
     # not independently signed source custody receipts.
     frame.attrs["analysis_input_sha256"] = raw_sha
     frame.attrs["analysis_observations_sha256"] = normalized_sha
+    frame.attrs["source_receipt"] = receipt
     return frame, receipt
+
+
+def require_consumed_panel_redistributable(
+    receipt: dict, *, attribution_provided: bool = False
+) -> None:
+    """Check pinned source rights and attribution before exporting a consumed panel."""
+    if not isinstance(receipt, dict):
+        raise TypeError("consumed-panel redistribution check requires a receipt")
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
+    receipt_hash = receipt.get("receipt_sha256")
+    payload = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+    if not isinstance(receipt_hash, str) or _digest(payload) != receipt_hash:
+        raise ValueError("consumed-panel source receipt checksum mismatch")
+    license_id = receipt.get("license_id")
+    if (
+        not isinstance(license_id, str)
+        or license_id.lower() in {"", "unknown", "unverified"}
+        or not receipt.get("license_terms_sha256")
+        or receipt.get("redistribution_allowed") is not True
+    ):
+        raise PermissionError("consumed-panel source license does not authorize redistribution")
+    if receipt.get("attribution_required") is True and not attribution_provided:
+        raise PermissionError("consumed-panel license requires attribution before redistribution")
