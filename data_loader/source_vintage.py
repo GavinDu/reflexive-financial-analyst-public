@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from functools import lru_cache
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _UNKNOWN = {"", "unknown", "unverified", "unversioned"}
@@ -212,8 +213,19 @@ def make_source_vintage(
 
 
 def verify_source_vintage(vintage: SourceVintage) -> None:
+    """Verify a frozen receipt, reusing successful checks for identical values.
+
+    SourceVintage is immutable and all of its fields are hashable. Caching the
+    successful digest verification avoids re-hashing the same vintage for
+    every daily decision cutoff while preserving fail-closed validation.
+    """
     if not isinstance(vintage, SourceVintage):
         raise TypeError("source vintage must be a SourceVintage receipt")
+    _verify_source_vintage_cached(vintage)
+
+
+@lru_cache(maxsize=65536)
+def _verify_source_vintage_cached(vintage: SourceVintage) -> None:
     rebuilt = make_source_vintage(
         source_id=vintage.source_id,
         source_version=vintage.source_version,
