@@ -2,6 +2,8 @@
 macro feed is missing (quant-lead review N2/N4, 2026-10-23)."""
 
 import json
+import os
+import shutil
 from hashlib import sha256
 from pathlib import Path
 
@@ -131,6 +133,14 @@ def test_daily_persists_complete_verifiable_provenance_artifact(
 ):
     result = _run(syn, monkeypatch, tmp_path, syn["macro"])
     artifact_path = Path(result["provenance_artifact_path"])
+    evidence_dir = os.environ.get("RFA_TEST_EVIDENCE_DIR")
+    if evidence_dir:
+        destination = Path(evidence_dir)
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(
+            artifact_path,
+            destination / f"daily-provenance-{result['date']}.json",
+        )
     artifact = json.loads(artifact_path.read_text())
     assert artifact["schema"] == "rfa/daily-source-provenance/1"
     assert artifact["report_date"] == result["date"]
