@@ -13,8 +13,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from functools import lru_cache
+from hashlib import sha256
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _UNKNOWN = {"", "unknown", "unverified", "unversioned"}
