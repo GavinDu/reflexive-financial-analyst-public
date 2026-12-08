@@ -10,6 +10,7 @@ import pytest
 from reflexive.core.lifecycle import (
     CapabilityError,
     EngineLifecycle,
+    EngineOrchestrator,
     EngineState,
     InvalidTransitionError,
     LifecycleError,
@@ -34,6 +35,12 @@ class FakeAdapter:
         register_cleanup("feed", lambda: self.cleanup.append("feed"))
         if self.fail_initialize:
             raise RuntimeError("injected partial initialization failure")
+
+    def is_ready(self):
+        return True
+
+    def health(self):
+        return True
 
     def start(self):
         self.calls.append("start")
@@ -211,3 +218,64 @@ def test_cleanup_failure_does_not_prevent_remaining_resources_from_closing():
 
     assert adapter.cleanup == ["second", "first"]
     assert lifecycle.state is EngineState.FAILED
+
+
+def test_orchestrator_selects_only_a_unique_capability_match():
+    orchestrator = EngineOrchestrator()
+    orchestrator.register_adapter(
+        "paper-native",
+        FakeAdapter,
+        capabilities=FakeAdapter.capabilities,
+    )
+    lifecycle = orchestrator.create(
+        "paper-1",
+        {"mode": "PAPER"},
+        required_capabilities={"execution:paper"},
+    )
+
+    assert lifecycle.state is EngineState.CONFIGURED
+    lifecycle.initialize()
+    assert lifecycle.health() is True
+
+
+def test_orchestrator_rejects_ambiguous_or_unavailable_adapter_selection():
+    orchestrator = EngineOrchestrator()
+    orchestrator.register_adapter(
+        "vectorbt",
+        FakeAdapter,
+        capabilities=FakeAdapter.capabilities,
+    )
+    orchestrator.register_adapter(
+        "nautilus",
+        FakeAdapter,
+        capabilities=FakeAdapter.capabilities,
+    )
+
+    with pytest.raises(CapabilityError, match="ambiguous"):
+        orchestrator.create(
+            "research",
+            {"mode": "OFFLINE_SIMULATION"},
+            required_capabilities={"clock:deterministic"},
+        )
+    with pytest.raises(CapabilityError, match="not registered"):
+        orchestrator.create(
+            "research",
+            {"mode": "OFFLINE_SIMULATION"},
+            adapter_name="unknown",
+        )
+
+
+def test_readiness_failure_rolls_back_resources_and_health_is_fail_closed():
+    class NotReadyAdapter(FakeAdapter):
+        def is_ready(self):
+            return False
+
+    adapter = NotReadyAdapter()
+    lifecycle = make_lifecycle(adapter)
+
+    with pytest.raises(LifecycleError, match="initialization failed"):
+        lifecycle.initialize()
+
+    assert lifecycle.state is EngineState.FAILED
+    assert adapter.cleanup == ["feed", "clock"]
+    assert lifecycle.health() is False
