@@ -27,7 +27,13 @@ from rfa.e2e.fixtures import (
     canonical_fixture_sha256,
 )
 from rfa.e2e.offline import install_offline_network_guard
-from rfa.operations.observability import make_run_receipt, verify_run_receipt
+from rfa.operations.observability import (
+    OperationsLedger,
+    RunReceipt,
+    make_run_receipt,
+    verify_run_bundle,
+    verify_run_receipt,
+)
 
 
 def _sha(data: bytes) -> str:
@@ -78,6 +84,7 @@ BASE_REQUIRED_EVIDENCE = {
     "execution.json",
     "environment.json",
     "run-receipt.json",
+    "operations-run-bundle.json",
 }
 WORKFLOW_REQUIRED_EVIDENCE = {
     "workflow-evidence.json",
@@ -289,7 +296,7 @@ def _write_run_receipt(
     seed: int,
     asof: str,
     fixture_sha256: str | None,
-) -> dict[str, Any]:
+) -> RunReceipt:
     """Persist the exact source/runtime/config receipt in every E2E archive."""
     environment = _environment_receipt()
     dependencies = {
@@ -329,7 +336,7 @@ def _write_run_receipt(
     )
     verify_run_receipt(receipt)
     _write_json(evidence / "run-receipt.json", receipt.as_dict())
-    return receipt.as_dict()
+    return receipt
 
 def run_e2e(
     *,
@@ -356,7 +363,8 @@ def run_e2e(
         if workflow_run_id
         else f"local-{uuid.uuid4().hex}"
     )
-    run_receipt_written = False
+    run_receipt: RunReceipt | None = None
+    operations_bundle_written = False
     qualification_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
