@@ -27,6 +27,7 @@ env:
   RFA_ALLOW_NETWORK: "0"
   RFA_TESTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
   RFA_TESTED_BRANCH: ${{ github.head_ref || github.ref_name }}
+  RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
 
 jobs:
   environment:
@@ -145,6 +146,7 @@ jobs:
           path: |
             coverage.xml
             pytest-full-output.txt
+            artifacts/test-evidence/
           if-no-files-found: warn
           retention-days: 90
 
