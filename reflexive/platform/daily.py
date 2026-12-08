@@ -509,6 +509,8 @@ def render_briefing(r: dict) -> str:
         item = provenance.get(key) or {}
         receipt = item.get("source_receipt") or {}
         source = receipt.get("source_id") or receipt.get("provider") or "unknown"
+        if receipt.get("source_version"):
+            source = f"{source} v{receipt['source_version']}"
         status = (
             item.get("point_in_time_status")
             or item.get("availability_policy")
