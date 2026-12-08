@@ -374,8 +374,7 @@ def _write_operations_bundle(
             payload=payload,
         )
     if failure is not None:
-        error = str(failure.get("error", "E2EFailure"))
-        error_type = error.split(":", maxsplit=1)[0].strip() or "E2EFailure"
+        error_type = str(failure.get("error_type", "E2EFailure"))
         ledger.append_event(
             run_id=receipt.run_id,
             event_id="run-failure",
@@ -792,7 +791,8 @@ def run_e2e(
             if qualification_passed is False:
                 archive_failure = {
                     "stages": stages,
-                    "error": "exact-HEAD workflow qualification did not pass",
+                    "error_type": "QualificationFailure",
+                    "error_code": "EXACT_HEAD_QUALIFICATION_FAILED",
                     "qualification_failures": qualification.get("failures", []),
                 }
             run_receipt = _write_run_receipt(
@@ -824,7 +824,8 @@ def run_e2e(
         except Exception as exc:
             failure = {
                 "stages": stages,
-                "error": f"{type(exc).__name__}: {exc}",
+                "error_type": type(exc).__name__,
+                "error_code": "E2E_RUN_FAILURE",
             }
             _write_json(output_dir / "e2e-failure.json", failure)
             if run_receipt is None:
@@ -860,11 +861,15 @@ def run_e2e(
                     _write_json(
                         output_dir / "e2e-archive-failure.json",
                         {
-                            "original_failure": failure["error"],
-                            "archive_failure": f"{type(archive_exc).__name__}: {archive_exc}",
+                            "original_failure_type": failure["error_type"],
+                            "original_failure_code": failure["error_code"],
+                            "archive_failure_type": type(archive_exc).__name__,
+                            "archive_failure_code": "E2E_ARCHIVE_FAILURE",
                         },
                     )
-            raise
+            raise RuntimeError(
+                f"RFA offline E2E failed ({type(exc).__name__})"
+            ) from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -882,7 +887,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout=args.timeout,
         )
     except Exception as exc:  # noqa: BLE001 - CLI boundary must report every unexpected E2E failure
-        print(f"RFA E2E FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"RFA E2E FAILED: {type(exc).__name__}", file=sys.stderr)
         return 1
     print(json.dumps(result, sort_keys=True, indent=2))
     return 0
