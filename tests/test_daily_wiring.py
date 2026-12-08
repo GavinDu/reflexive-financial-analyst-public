@@ -54,8 +54,6 @@ def _run(syn, monkeypatch, tmp_path, macro):
 def test_regime_none_and_degraded_when_macro_missing(syn, monkeypatch, tmp_path):
     res = _run(syn, monkeypatch, tmp_path, pd.DataFrame())
     assert res["regime"] is None
-    from pathlib import Path
-
     text = Path(res["briefing_path"]).read_text()
     assert "degraded" in text
 
