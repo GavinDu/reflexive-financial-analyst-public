@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import StrEnum
 import re
+from enum import StrEnum
 from threading import RLock
 from typing import Any, Protocol
 
@@ -80,6 +80,39 @@ class LifecycleEvent:
     current_state: EngineState
     occurred_at: datetime
     reason_code: str
+
+    def to_operations_event(
+        self, *, run_id: str, event_id: str | None = None
+    ) -> dict[str, Any]:
+        """Return append_event kwargs compatible with issue #23's ledger schema."""
+        if not isinstance(run_id, str) or not _SAFE_ID.fullmatch(run_id):
+            raise ValueError("run_id must be a bounded non-sensitive identifier")
+        selected_event_id = event_id or (
+            f"engine-lifecycle-{self.engine_id}-{self.sequence:06d}"
+        )
+        if not isinstance(selected_event_id, str) or not _SAFE_ID.fullmatch(
+            selected_event_id
+        ):
+            raise ValueError("event_id must be a bounded non-sensitive identifier")
+        return {
+            "run_id": run_id,
+            "event_id": selected_event_id,
+            "event_time": self.occurred_at.isoformat(),
+            "component": "engine-lifecycle",
+            "event_type": "engine.lifecycle",
+            "severity": (
+                "ERROR"
+                if self.current_state is EngineState.FAILED
+                else "INFO"
+            ),
+            "correlation_id": run_id,
+            "engine_id": self.engine_id,
+            "payload": {
+                "status": self.current_state.value,
+                "reason_code": self.reason_code,
+                "engine_state": self.current_state.value,
+            },
+        }
 
 
 _TRANSITIONS: dict[EngineState, frozenset[EngineState]] = {
