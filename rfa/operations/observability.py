@@ -328,11 +328,8 @@ def _safe_payload(payload: Mapping[str, object]) -> str:
         if any(fragment in lowered for fragment in _SENSITIVE_FRAGMENTS):
             raise ValueError("sensitive operational payload field is prohibited")
         if isinstance(value, str):
-            if len(value) > 256 or any(
-                marker in value.lower()
-                for marker in ("bearer ", "api_key=", "password=", "token=")
-            ):
-                raise ValueError("operational event string is unsafe or oversized")
+            if not _SAFE_ID.fullmatch(value):
+                raise ValueError("operational event strings must be bounded reason codes")
         elif type(value) in (int, bool) or value is None:
             pass
         elif type(value) is float:
@@ -728,7 +725,11 @@ class OperationsLedger:
 
 def verify_run_bundle(bundle: Mapping[str, object]) -> None:
     """Verify the bundle digest, embedded run receipt and event hash chain."""
-    if not isinstance(bundle, Mapping) or bundle.get("schema") != "rfa/operational-run-bundle/1":
+    if (
+        not isinstance(bundle, Mapping)
+        or set(bundle) != {"schema", "run_receipt", "events", "bundle_sha256"}
+        or bundle.get("schema") != "rfa/operational-run-bundle/1"
+    ):
         raise ValueError("invalid operational run bundle")
     claimed = bundle.get("bundle_sha256")
     payload = {key: value for key, value in bundle.items() if key != "bundle_sha256"}
@@ -736,8 +737,14 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
     if _sha(payload) != claimed:
         raise ValueError("operational run bundle checksum mismatch")
     raw_receipt = bundle.get("run_receipt")
-    if not isinstance(raw_receipt, Mapping):
-        raise ValueError("operational run bundle lacks a run receipt")
+    receipt_fields = {
+        "schema", "run_id", "source_sha", "branch", "python_version", "dependencies",
+        "fixture_seed", "fixture_sha256", "source_vintage_receipt_sha256s",
+        "config_sha256", "execution_mode", "status", "started_at", "finished_at",
+        "stable_run_sha256", "receipt_sha256",
+    }
+    if not isinstance(raw_receipt, Mapping) or set(raw_receipt) != receipt_fields:
+        raise ValueError("operational run bundle lacks a valid run receipt")
     receipt = RunReceipt(
         run_id=raw_receipt["run_id"],
         source_sha=raw_receipt["source_sha"],
@@ -761,8 +768,19 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
         raise ValueError("operational run bundle events must be a list")
     events = []
     for raw in raw_events:
-        if not isinstance(raw, Mapping):
+        event_fields = {
+            "schema", "run_id", "sequence", "event_id", "event_time", "component",
+            "event_type", "severity", "correlation_id", "engine_id", "strategy_id",
+            "data_ingestion_id", "order_id", "trace_id", "payload",
+            "previous_event_sha256", "event_sha256",
+        }
+        if (
+            not isinstance(raw, Mapping)
+            or set(raw) != event_fields
+            or raw.get("schema") != "rfa/operational-event/1"
+        ):
             raise ValueError("operational run bundle contains an invalid event")
+        safe_payload = _safe_payload(raw["payload"])
         events.append(
             RunEvent(
                 run_id=raw["run_id"],
@@ -778,7 +796,7 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
                 data_ingestion_id=raw["data_ingestion_id"],
                 order_id=raw["order_id"],
                 trace_id=raw["trace_id"],
-                payload_json=_canonical(raw["payload"]).decode("utf-8"),
+                payload_json=safe_payload,
                 previous_event_sha256=raw["previous_event_sha256"],
                 event_sha256=raw["event_sha256"],
             )
@@ -814,6 +832,8 @@ def evaluate_operational_alerts(
     """Evaluate deterministic safety/operations thresholds; no remote alerts sent."""
     if not isinstance(metrics, Mapping):
         raise TypeError("operational metrics must be a mapping")
+    if any(not isinstance(name, str) for name in metrics):
+        raise TypeError("operational metric names must be strings")
     unknown = set(metrics) - _METRIC_FIELDS
     if unknown:
         raise ValueError(f"unknown operational metrics: {sorted(unknown)}")
