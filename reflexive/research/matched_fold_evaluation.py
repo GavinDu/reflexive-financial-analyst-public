@@ -245,6 +245,45 @@ def evaluate_matched_folds(
         if trial_family_manifest is not None
         else spec.registered_trials
     )
+    if spec.evaluation_role == "validation":
+        if holdout_access_receipt is not None or holdout_access_ledger is not None:
+            raise ValueError("validation evaluation cannot consume final holdout access")
+        split_start = spec.data_split_manifest.validation_start_idx
+        split_end = spec.data_split_manifest.validation_end_idx
+    else:
+        if (
+            trial_family_manifest is None
+            or holdout_access_receipt is None
+            or holdout_access_ledger is None
+        ):
+            raise PermissionError(
+                "final holdout evaluation requires a preregistered trial family, durable ledger and one-shot access receipt"
+            )
+        verify_holdout_access_receipt(holdout_access_receipt)
+        ledger_history = holdout_access_ledger.history()
+        if not any(
+            item.receipt_sha256 == holdout_access_receipt.receipt_sha256
+            for item in ledger_history
+        ):
+            raise PermissionError("holdout access receipt is absent from durable ledger")
+        expected_protocol_sha256 = matched_fold_protocol_sha256(
+            spec, trial_family_manifest
+        )
+        if (
+            _aware_clock(spec.data_split_manifest.registered_at)
+            > _aware_clock(trial_family_manifest.registered_at)
+            or holdout_access_receipt.holdout_id != spec.data_split_manifest.holdout_id
+            or holdout_access_receipt.split_manifest_sha256
+            != spec.data_split_manifest.split_sha256
+            or holdout_access_receipt.protocol_sha256 != expected_protocol_sha256
+            or _aware_clock(holdout_access_receipt.accessed_at)
+            < _aware_clock(spec.data_split_manifest.registered_at)
+            or _aware_clock(holdout_access_receipt.accessed_at)
+            != _aware_clock(trial_family_manifest.first_holdout_access_at)
+        ):
+            raise PermissionError("final holdout access receipt does not match frozen protocol")
+        split_start = spec.data_split_manifest.holdout_start_idx
+        split_end = spec.data_split_manifest.holdout_end_idx
     if not isinstance(folds, list) or not folds:
         raise ValueError("at least one matched fold required")
     if len(folds) > MAX_MODELED_FOLDS:
@@ -259,6 +298,11 @@ def evaluate_matched_folds(
         else MatchedFold.model_validate(x)
         for x in folds
     ]
+    if any(
+        fold.test_start_idx < split_start or fold.test_end_idx > split_end
+        for fold in frozen
+    ):
+        raise ValueError("fold test window falls outside its declared research split")
     required = {"candidate", "B0", "B1", "B2"}
     prior_test_end = -1
     prior_ids: set[str] = set()
@@ -267,6 +311,7 @@ def evaluate_matched_folds(
     fee_bps = (
         spec.commission_bps + spec.spread_bps + spec.slippage_bps + spec.impact_bps
     )
+    capacity_breaches = []
     for fold in frozen:
         if fold.fold_id in prior_ids:
             raise ValueError("duplicate fold identifier")
@@ -294,6 +339,14 @@ def evaluate_matched_folds(
             sample = fold.model_scores[key]
             gross[key].append(sample.gross_return)
             net[key].append(_net_return(sample.gross_return, sample.turnover, fee_bps))
+            if sample.participation_rate > spec.max_participation_rate:
+                capacity_breaches.append(
+                    {
+                        "fold_id": fold.fold_id,
+                        "model": key,
+                        "participation_rate": sample.participation_rate,
+                    }
+                )
     n = len(frozen)
     # Model identity, chosen baseline and score source are all explicit and
     # stable, but the source's claimed SHA is NOT an upstream attestation.
