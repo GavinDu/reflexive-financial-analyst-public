@@ -137,3 +137,23 @@ No safe simulation hot-path code change is justified by this baseline:
 
 Optimizing financial accounting or native-engine behavior without a profiled bottleneck would introduce correctness risk for negligible measured benefit. Retain the benchmark as a regression guard and revisit only if a representative production-scale workload or future CI trend identifies a hot path beyond the current noise band. Do not replace native engine execution with mocks or reduce test coverage to improve timings.
 
+
+## Controlled true cold-cache probe
+
+A separate branch-gated diagnostic disabled setup-python's pip cache entirely (not merely a different cache key). This avoids setup-python's restore-key fallback and provides a genuine no-cache installation sample.
+
+| Field | Value |
+|---|---|
+| Workflow run | [48090529912](https://github.com/GavinDu/reflexive-financial-analyst-public/actions/runs/48090529912) |
+| Platform | ubuntu-24.04, Linux x64 |
+| Python | CPython 3.13.18 |
+| pyproject SHA-256 | `88d09e6a6ad3ce308802b0bd55e2b95f5c06fed2f0de3593c04c5da4baaba0f8` |
+| pip cache | Disabled; no cache restore |
+| Editable dev install | **40.325s** |
+| `pip check` | **0.264s** |
+
+The exact pinned pgmpy Git revision was cloned and built successfully. In this no-cache run, clone/resolve took approximately 12 seconds and wheel build approximately 0.59 seconds. This does not justify a separate pgmpy wheel pipeline or a GHCR baseline image.
+
+The controlled no-cache result is only about 9.2 seconds slower than the final warm-cache editable install (31.097s). Thus, a normal cold install is also comfortably below the five-minute target. The original approximately 40-minute stall remains unexplained and could not be reproduced; the raw original log is unavailable. It should be treated as an anomalous transient failure rather than evidence that a baseline container is required.
+
+Two earlier probes used a unique cache-dependency path but still restored the normal cache via setup-python's restore-key fallback. The final probe explicitly disabled pip caching, so its cold result is valid.
