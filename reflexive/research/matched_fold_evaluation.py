@@ -512,3 +512,98 @@ def evaluate_matched_folds(
     report["reason_codes"] = reasons
     report["report_sha256"] = _hash(report)
     return report
+
+
+def evaluate_universe_stability(reports: list[dict]) -> dict:
+    """Compare frozen matched-fold reports across distinct declared universes.
+
+    This is a robustness diagnostic only. It cannot independently attest the
+    universe membership, source panels, or the provenance of fold scores.
+    """
+    if not isinstance(reports, list) or len(reports) < 2:
+        raise ValueError("cross-universe stability requires at least two reports")
+    per_universe = []
+    seen_universes = set()
+    for report in reports:
+        if not isinstance(report, dict):
+            raise TypeError("universe stability inputs must be evaluation reports")
+        claimed_hash = report.get("report_sha256")
+        payload = {key: value for key, value in report.items() if key != "report_sha256"}
+        if not isinstance(claimed_hash, str) or _hash(payload) != claimed_hash:
+            raise ValueError("matched-fold report checksum mismatch")
+        if report.get("evaluation_role") != "validation":
+            raise ValueError("universe stability may only aggregate validation reports")
+        universe = report.get("universe")
+        if not isinstance(universe, dict):
+            raise ValueError("matched-fold report lacks universe identity")
+        universe_id = universe.get("universe_id")
+        assets = universe.get("assets")
+        if (
+            not isinstance(universe_id, str)
+            or not universe_id
+            or not isinstance(assets, list)
+            or not assets
+            or len(assets) != len(set(assets))
+        ):
+            raise ValueError("invalid declared universe identity")
+        if universe_id in seen_universes:
+            raise ValueError("duplicate universe in stability aggregation")
+        seen_universes.add(universe_id)
+        paired = report.get("paired_vs_baselines")
+        if not isinstance(paired, dict) or set(paired) != {"B0", "B1", "B2"}:
+            raise ValueError("universe report lacks complete paired baseline evidence")
+        base_lifts = {
+            baseline: float(paired[baseline]["mean_paired_net_lift"])
+            for baseline in ("B0", "B1", "B2")
+        }
+        scenarios = report.get("cost_sensitivity")
+        if not isinstance(scenarios, list) or not scenarios:
+            raise ValueError("universe report lacks cost sensitivity evidence")
+        cost_robust = all(
+            all(
+                float(value) > 0.0
+                for value in scenario["paired_mean_lift_vs_baseline"].values()
+            )
+            for scenario in scenarios
+        )
+        capacity = report.get("capacity_assessment", {})
+        capacity_ok = capacity.get("verdict") == "WITHIN_DECLARED_LIMIT"
+        positive_all_baselines = all(value > 0.0 for value in base_lifts.values())
+        per_universe.append(
+            {
+                "universe_id": universe_id,
+                "assets": assets,
+                "source_panel_sha256": report["manifest_sha256"],
+                "paired_mean_lift_vs_baselines": base_lifts,
+                "positive_vs_all_baselines": positive_all_baselines,
+                "positive_across_cost_scenarios": cost_robust,
+                "capacity_within_declared_limit": capacity_ok,
+            }
+        )
+    robust = all(
+        item["positive_vs_all_baselines"]
+        and item["positive_across_cost_scenarios"]
+        and item["capacity_within_declared_limit"]
+        for item in per_universe
+    )
+    result = {
+        "schema": "rfa/universe-stability/1",
+        "universe_count": len(per_universe),
+        "per_universe": per_universe,
+        "stability_verdict": (
+            "POSITIVE_ACROSS_DECLARED_UNIVERSES"
+            if robust
+            else "NOT_ROBUST_ACROSS_DECLARED_UNIVERSES"
+        ),
+        "performance_verdict": "INCONCLUSIVE",
+        "source_panels_independently_attested": False,
+        "universe_membership_independently_attested": False,
+        "promotion_authorized": False,
+        "broker_execution_allowed": False,
+        "reason_codes": [
+            "cross_universe_stability_is_descriptive",
+            "source_and_universe_provenance_not_independently_attested",
+        ],
+    }
+    result["report_sha256"] = _hash(result)
+    return result
