@@ -59,10 +59,13 @@ class FakeAdapter:
 
 
 def make_lifecycle(adapter=None, **kwargs):
+    required_capabilities = kwargs.pop(
+        "required_capabilities", {"clock:deterministic"}
+    )
     lifecycle = EngineLifecycle(
         "research-engine",
         adapter or FakeAdapter(),
-        required_capabilities={"clock:deterministic"},
+        required_capabilities=required_capabilities,
         clock=lambda: datetime(2026, 12, 8, tzinfo=UTC),
         **kwargs,
     )
