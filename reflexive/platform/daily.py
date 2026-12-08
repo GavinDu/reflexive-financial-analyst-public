@@ -125,7 +125,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             {
                 (
                     receipt.get("source_id") or receipt.get("provider"),
-                    receipt.get("source_version"),
+                    receipt.get("source_version") or "",
                 )
                 for receipt in safe_receipts
                 if receipt.get("source_id") or receipt.get("provider")
@@ -135,7 +135,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             "count": len(safe_receipts),
             "sha256": hashlib.sha256(encoded).hexdigest(),
             "sources": [
-                {"source_id": source_id, "source_version": version}
+                {"source_id": source_id, "source_version": version or None}
                 for source_id, version in source_pairs
             ],
         }
