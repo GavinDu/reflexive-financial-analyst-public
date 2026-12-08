@@ -134,7 +134,10 @@ class EngineLifecycle:
         self.engine_id = engine_id.strip()
         self.adapter = adapter
         self.required_capabilities = frozenset(required_capabilities)
-        if any(not isinstance(item, str) or not item.strip() for item in self.required_capabilities):
+        if any(
+            not isinstance(item, str) or not item.strip()
+            for item in self.required_capabilities
+        ):
             raise ValueError("required capabilities must be non-empty strings")
         self.max_recovery_attempts = max_recovery_attempts
         self._clock = clock
@@ -170,7 +173,8 @@ class EngineLifecycle:
         previous = self._state
         if target not in _TRANSITIONS[previous]:
             raise InvalidTransitionError(
-                f"invalid engine lifecycle transition: {previous.value} -> {target.value}"
+                "invalid engine lifecycle transition: "
+                f"{previous.value} -> {target.value}"
             )
         if not isinstance(reason_code, str) or not reason_code.strip():
             raise ValueError("lifecycle reason_code must be non-empty")
@@ -238,7 +242,11 @@ class EngineLifecycle:
             try:
                 cleanup()
             except Exception as exc:  # noqa: BLE001 - attempt every cleanup
-                errors.append(LifecycleError(f"resource cleanup failed: {name}: {type(exc).__name__}"))
+                errors.append(
+                    LifecycleError(
+                        f"resource cleanup failed: {name}: {type(exc).__name__}"
+                    )
+                )
         return errors
 
     def _fail(self, reason_code: str) -> list[Exception]:
@@ -254,7 +262,9 @@ class EngineLifecycle:
         try:
             capabilities = frozenset(raw)
         except TypeError as exc:
-            raise CapabilityError("adapter capabilities must be an iterable of strings") from exc
+            raise CapabilityError(
+                "adapter capabilities must be an iterable of strings"
+            ) from exc
         if any(not isinstance(item, str) or not item.strip() for item in capabilities):
             raise CapabilityError("adapter capabilities must contain non-empty strings")
         return capabilities
@@ -264,7 +274,8 @@ class EngineLifecycle:
         missing = self.required_capabilities - available
         if missing:
             raise CapabilityError(
-                "engine adapter lacks required capabilities: " + ", ".join(sorted(missing))
+                "engine adapter lacks required capabilities: "
+                + ", ".join(sorted(missing))
             )
 
     def initialize(self) -> None:
@@ -301,7 +312,9 @@ class EngineLifecycle:
             if self._state is EngineState.RUNNING:
                 return
             if self._state is not EngineState.READY:
-                raise InvalidTransitionError(f"cannot start an engine from {self._state.value}")
+                raise InvalidTransitionError(
+                    f"cannot start an engine from {self._state.value}"
+                )
             try:
                 self.adapter.start()
                 self._transition(EngineState.RUNNING, "engine-started")
@@ -317,7 +330,9 @@ class EngineLifecycle:
             if self._state is EngineState.PAUSED:
                 return
             if self._state is not EngineState.RUNNING:
-                raise InvalidTransitionError(f"cannot pause an engine from {self._state.value}")
+                raise InvalidTransitionError(
+                    f"cannot pause an engine from {self._state.value}"
+                )
             pause = getattr(self.adapter, "pause", None)
             if not callable(pause):
                 raise CapabilityError("engine adapter does not implement pause")
@@ -336,7 +351,9 @@ class EngineLifecycle:
             if self._state is EngineState.RUNNING:
                 return
             if self._state is not EngineState.PAUSED:
-                raise InvalidTransitionError(f"cannot resume an engine from {self._state.value}")
+                raise InvalidTransitionError(
+                    f"cannot resume an engine from {self._state.value}"
+                )
             resume = getattr(self.adapter, "resume", None)
             if not callable(resume):
                 raise CapabilityError("engine adapter does not implement resume")
@@ -353,7 +370,9 @@ class EngineLifecycle:
     def recover(self) -> None:
         with self._lock:
             if self._state is not EngineState.FAILED:
-                raise InvalidTransitionError(f"cannot recover an engine from {self._state.value}")
+                raise InvalidTransitionError(
+                    f"cannot recover an engine from {self._state.value}"
+                )
             if self._recovery_attempts >= self.max_recovery_attempts:
                 raise LifecycleError("engine recovery attempt limit reached")
             recover = getattr(self.adapter, "recover", None)
@@ -390,14 +409,18 @@ class EngineLifecycle:
                 try:
                     stop()
                 except Exception as exc:  # noqa: BLE001 - cleanup still runs
-                    errors.append(LifecycleError(f"adapter stop failed: {type(exc).__name__}"))
+                    errors.append(
+                        LifecycleError(f"adapter stop failed: {type(exc).__name__}")
+                    )
             errors.extend(self._cleanup_resources())
             close = getattr(self.adapter, "close", None)
             if callable(close):
                 try:
                     close()
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(LifecycleError(f"adapter close failed: {type(exc).__name__}"))
+                    errors.append(
+                        LifecycleError(f"adapter close failed: {type(exc).__name__}")
+                    )
             if errors:
                 self._transition(EngineState.FAILED, "shutdown-failed")
                 raise LifecycleError(
