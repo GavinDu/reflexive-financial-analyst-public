@@ -16,13 +16,14 @@ import re
 import sqlite3
 import stat
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Mapping
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+_SAFE_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}")
 _EXECUTION_MODES = {"OFFLINE_SIMULATION", "HISTORICAL_BACKTEST", "PAPER_TRADING"}
 _RUN_STATUSES = {"SUCCEEDED", "FAILED", "INTERRUPTED"}
 _SEVERITIES = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
@@ -112,6 +113,16 @@ def _check_sha(value: str, field: str) -> None:
 def _check_id(value: str, field: str) -> None:
     if not isinstance(value, str) or not _SAFE_ID.fullmatch(value):
         raise ValueError(f"{field} must be a bounded non-sensitive identifier")
+
+
+def _check_branch(value: str) -> None:
+    if (
+        not isinstance(value, str)
+        or not _SAFE_BRANCH.fullmatch(value)
+        or ".." in value
+        or value.endswith("/")
+    ):
+        raise ValueError("branch must be a bounded repository branch name")
 
 
 def _utc(value: str, field: str) -> str:
@@ -214,7 +225,7 @@ def make_run_receipt(
     finished_at: str,
 ) -> RunReceipt:
     _check_id(run_id, "run_id")
-    _check_id(branch, "branch")
+    _check_branch(branch)
     _check_sha(source_sha, "source_sha")
     _check_sha(config_sha256, "config_sha256")
     if fixture_sha256 is not None:
@@ -273,7 +284,7 @@ def make_run_receipt(
         stable_run_sha256=stable_sha,
         receipt_sha256="0" * 64,
     )
-    return RunReceipt(**{**provisional.__dict__, "receipt_sha256": _sha(provisional.payload())})
+    return replace(provisional, receipt_sha256=_sha(provisional.payload()))
 
 
 def verify_run_receipt(receipt: RunReceipt) -> None:
@@ -418,8 +429,13 @@ class OperationsLedger:
     """Private local SQLite ledger with idempotent writes and append-only chains."""
 
     def __init__(self, path: str | Path):
-        self.path = Path(path).expanduser().absolute()
-        if self.path.name in {"", ".", ".."} or str(self.path) == ":memory:":
+        if str(path) == ":memory:":
+            raise ValueError("operations ledger requires a filesystem path")
+        raw_path = Path(path).expanduser()
+        if raw_path.is_symlink():
+            raise ValueError("operations ledger path cannot be a symlink")
+        self.path = raw_path.absolute()
+        if self.path.name in {"", ".", ".."}:
             raise ValueError("operations ledger requires a filesystem path")
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         parent_mode = stat.S_IMODE(self.path.parent.stat().st_mode)
@@ -432,7 +448,10 @@ class OperationsLedger:
                 0o600,
             )
             os.close(descriptor)
-        file_mode = stat.S_IMODE(self.path.stat().st_mode)
+        file_info = self.path.lstat()
+        if not stat.S_ISREG(file_info.st_mode) or file_info.st_nlink != 1:
+            raise PermissionError("operations ledger must be a single-link regular file")
+        file_mode = stat.S_IMODE(file_info.st_mode)
         if file_mode & 0o077:
             raise PermissionError("operations ledger file must be private (0600)")
         with closing(self._connect()) as connection:
@@ -496,12 +515,15 @@ class OperationsLedger:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 row = connection.execute(
-                    "SELECT receipt_sha256 FROM run_receipts WHERE run_id = ?",
+                    "SELECT payload_json, receipt_sha256 FROM run_receipts WHERE run_id = ?",
                     (receipt.run_id,),
                 ).fetchone()
                 if row is not None:
-                    if row["receipt_sha256"] != receipt.receipt_sha256:
-                        raise ValueError("run_id already exists with different receipt")
+                    if (
+                        row["receipt_sha256"] != receipt.receipt_sha256
+                        or row["payload_json"] != payload_json
+                    ):
+                        raise ValueError("run_id already exists with different or altered receipt")
                     connection.execute("COMMIT")
                     return receipt
                 connection.execute(
@@ -564,12 +586,18 @@ class OperationsLedger:
                     "SELECT 1 FROM run_receipts WHERE run_id = ?", (run_id,)
                 ).fetchone() is None:
                     raise ValueError("operational event requires a recorded run receipt")
-                existing = connection.execute(
-                    "SELECT * FROM run_events WHERE run_id = ? AND event_id = ?",
-                    (run_id, event_id),
-                ).fetchone()
+                history_rows = connection.execute(
+                    "SELECT * FROM run_events WHERE run_id = ? ORDER BY sequence",
+                    (run_id,),
+                ).fetchall()
+                history = [_row_event(row) for row in history_rows]
+                _verify_event_chain(history)
+                existing = next(
+                    (item for item in history if item.event_id == event_id),
+                    None,
+                )
                 if existing is not None:
-                    prior = _row_event(existing)
+                    prior = existing
                     if (
                         prior.event_time != normalized_time
                         or prior.component != component
@@ -586,14 +614,10 @@ class OperationsLedger:
                         raise ValueError("event_id already exists with different content")
                     connection.execute("COMMIT")
                     return prior
-                last = connection.execute(
-                    "SELECT sequence, event_time, event_sha256 FROM run_events "
-                    "WHERE run_id = ? ORDER BY sequence DESC LIMIT 1",
-                    (run_id,),
-                ).fetchone()
-                sequence = 1 if last is None else last["sequence"] + 1
-                previous_hash = None if last is None else last["event_sha256"]
-                if last is not None and datetime.fromisoformat(normalized_time) < datetime.fromisoformat(last["event_time"]):
+                last = history[-1] if history else None
+                sequence = 1 if last is None else last.sequence + 1
+                previous_hash = None if last is None else last.event_sha256
+                if last is not None and datetime.fromisoformat(normalized_time) < datetime.fromisoformat(last.event_time):
                     raise ValueError("operational event clock moved backward")
                 provisional = RunEvent(
                     run_id=run_id,
@@ -613,8 +637,9 @@ class OperationsLedger:
                     previous_event_sha256=previous_hash,
                     event_sha256="0" * 64,
                 )
-                event = RunEvent(
-                    **{**provisional.__dict__, "event_sha256": _event_digest(provisional.payload())}
+                event = replace(
+                    provisional,
+                    event_sha256=_event_digest(provisional.payload()),
                 )
                 connection.execute(
                     "INSERT INTO run_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
