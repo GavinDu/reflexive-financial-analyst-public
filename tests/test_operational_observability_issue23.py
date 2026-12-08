@@ -14,7 +14,6 @@ from rfa.operations.observability import (
     verify_run_receipt,
 )
 
-
 _HASH_A = "a" * 64
 _GIT_SHA = "a" * 40
 _HASH_B = "b" * 64
