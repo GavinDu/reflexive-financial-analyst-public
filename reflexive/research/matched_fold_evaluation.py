@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from reflexive.research.research_splits import (
+    HoldoutAccessLedger,
     HoldoutAccessReceipt,
     ResearchDataSplit,
     verify_holdout_access_receipt,
@@ -207,6 +208,7 @@ def evaluate_matched_folds(
     *,
     trial_family_manifest: TrialFamilyManifest | None = None,
     holdout_access_receipt: HoldoutAccessReceipt | None = None,
+    holdout_access_ledger: HoldoutAccessLedger | None = None,
 ) -> dict:
     """Compare same fold/clock/cost basis; do not treat this as market alpha."""
     if not isinstance(spec, MatchedFoldExperiment):
@@ -317,6 +319,7 @@ def evaluate_matched_folds(
         "evaluation_role": spec.evaluation_role,
         "research_data_split_sha256": spec.data_split_manifest.split_sha256,
         "final_holdout_access_registered": holdout_access_receipt is not None,
+        "holdout_access_ledger_verified": holdout_access_ledger is not None,
         "holdout_access_receipt_sha256": (
             holdout_access_receipt.receipt_sha256
             if holdout_access_receipt is not None
