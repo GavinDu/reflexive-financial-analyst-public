@@ -10,6 +10,8 @@ from rfa.operations.observability import (
     OperationsLedger,
     evaluate_operational_alerts,
     make_run_receipt,
+    _event_digest,
+    _sha,
     verify_run_bundle,
     verify_run_receipt,
 )
@@ -168,6 +170,24 @@ def test_event_chain_is_monotonic_idempotent_and_export_verifiable(tmp_path):
     tampered = {**bundle, "events": [bundle["events"][0], {**bundle["events"][1], "severity": "INFO"}]}
     with pytest.raises(ValueError, match="bundle checksum mismatch"):
         verify_run_bundle(tampered)
+
+    duplicate_id = {
+        **bundle,
+        "events": [dict(bundle["events"][0]), dict(bundle["events"][1])],
+    }
+    duplicate_id["events"][1]["event_id"] = duplicate_id["events"][0]["event_id"]
+    event_payload = {
+        key: value
+        for key, value in duplicate_id["events"][1].items()
+        if key != "event_sha256"
+    }
+    duplicate_id["events"][1]["event_sha256"] = _event_digest(event_payload)
+    bundle_payload = {
+        key: value for key, value in duplicate_id.items() if key != "bundle_sha256"
+    }
+    duplicate_id["bundle_sha256"] = _sha(bundle_payload)
+    with pytest.raises(ValueError, match="identifiers must be unique"):
+        verify_run_bundle(duplicate_id)
 
 
 def test_event_ledger_fails_closed_on_clock_regression_and_sensitive_payload(tmp_path):
