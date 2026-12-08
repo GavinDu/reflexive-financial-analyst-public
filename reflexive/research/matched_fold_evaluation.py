@@ -12,8 +12,8 @@ import json
 import math
 import random
 import re
-from statistics import mean
 from datetime import datetime
+from statistics import mean
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -52,6 +52,7 @@ class FoldEngineScore(BaseModel):
     )
     gross_return: float = Field(ge=-1.0, le=MAX_SIMPLE_FOLD_GROSS_RETURN)
     turnover: float = Field(ge=0.0, le=10.0)
+    participation_rate: float = Field(ge=0.0, le=1.0)
     participation_rate: float = Field(ge=0.0, le=1.0)
 
 
@@ -351,6 +352,38 @@ def evaluate_matched_folds(
     # Model identity, chosen baseline and score source are all explicit and
     # stable, but the source's claimed SHA is NOT an upstream attestation.
     baseline = max(("B0", "B1", "B2"), key=lambda key: (mean(net[key]), key))
+    cost_sensitivity = []
+    for multiplier in spec.cost_sensitivity_multipliers:
+        scenario_net = {
+            key: [
+                _net_return(
+                    fold.model_scores[key].gross_return,
+                    fold.model_scores[key].turnover,
+                    fee_bps * multiplier,
+                )
+                for fold in frozen
+            ]
+            for key in sorted(required)
+        }
+        scenario_lifts = {
+            key: mean(
+                [candidate - control for candidate, control in zip(
+                    scenario_net["candidate"], scenario_net[key]
+                )]
+            )
+            for key in ("B0", "B1", "B2")
+        }
+        cost_sensitivity.append(
+            {
+                "cost_multiplier": multiplier,
+                "effective_total_cost_bps": fee_bps * multiplier,
+                "per_model": {
+                    key: _risk_metrics(values)
+                    for key, values in scenario_net.items()
+                },
+                "paired_mean_lift_vs_baseline": scenario_lifts,
+            }
+        )
     audit = {
         "spec": spec.model_dump(mode="json"),
         "trial_family_manifest": (
@@ -373,6 +406,26 @@ def evaluate_matched_folds(
         "net_cost_bps_per_unit_turnover": fee_bps,
         "method": "paired_circular_block_bootstrap_bonferroni",
         "per_model": {key: _risk_metrics(net[key]) for key in sorted(required)},
+        "universe": {
+            "universe_id": _hash(sorted(spec.assets))[:16],
+            "assets": sorted(spec.assets),
+            "asset_count": len(spec.assets),
+        },
+        "capacity_assessment": {
+            "model_id": "bar-volume-participation-v1",
+            "volume_source_sha256": spec.capacity_volume_source_sha256,
+            "max_participation_rate": spec.max_participation_rate,
+            "observed_max_participation_rate": max(
+                fold.model_scores[key].participation_rate
+                for fold in frozen
+                for key in sorted(required)
+            ),
+            "breach_count": len(capacity_breaches),
+            "breaches": capacity_breaches,
+            "verdict": "FAIL" if capacity_breaches else "WITHIN_DECLARED_LIMIT",
+            "volume_source_independently_attested": False,
+        },
+        "cost_sensitivity": cost_sensitivity,
         # This API can measure self-reported fold differences, but cannot
         # verify original market vintages, independent test registration,
         # or broker-executable net returns. Never claim verified OOS edge.
