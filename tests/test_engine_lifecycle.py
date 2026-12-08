@@ -7,6 +7,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from rfa.operations.observability import (
+    OperationsLedger,
+    make_run_receipt,
+    verify_run_bundle,
+)
 from reflexive.core.lifecycle import (
     CapabilityError,
     EngineLifecycle,
@@ -279,3 +284,36 @@ def test_readiness_failure_rolls_back_resources_and_health_is_fail_closed():
     assert lifecycle.state is EngineState.FAILED
     assert adapter.cleanup == ["feed", "clock"]
     assert lifecycle.health() is False
+
+
+def test_lifecycle_events_append_to_issue23_operational_ledger(tmp_path):
+    operations_dir = tmp_path / "operations"
+    operations_dir.mkdir(mode=0o700)
+    ledger = OperationsLedger(operations_dir / "audit.sqlite3")
+    receipt = make_run_receipt(
+        run_id="run-lifecycle",
+        source_sha="a" * 40,
+        branch="main",
+        python_version="3.13.18",
+        dependencies={"numpy": "2.5.5"},
+        fixture_seed=20261208,
+        fixture_sha256="b" * 64,
+        config_sha256="c" * 64,
+        execution_mode="OFFLINE_SIMULATION",
+        status="SUCCEEDED",
+        started_at="2026-12-08T00:00:00Z",
+        finished_at="2026-12-08T00:01:00Z",
+    )
+    ledger.record_run(receipt)
+
+    lifecycle = make_lifecycle()
+    lifecycle.initialize()
+    for event in lifecycle.events:
+        ledger.append_event(**event.to_operations_event(run_id=receipt.run_id))
+
+    bundle = ledger.export_run_bundle(receipt.run_id)
+    verify_run_bundle(bundle)
+    assert len(bundle["events"]) == len(lifecycle.events)
+    assert all(
+        event["event_type"] == "engine.lifecycle" for event in bundle["events"]
+    )
