@@ -550,6 +550,10 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
             raise ValueError("matched-fold report checksum mismatch")
         if report.get("evaluation_role") != "validation":
             raise ValueError("universe stability may only aggregate validation reports")
+        if not isinstance(report.get("source_panel_sha256"), str) or not _HASH.fullmatch(
+            report["source_panel_sha256"]
+        ):
+            raise ValueError("invalid source panel identity in universe report")
         universe = report.get("universe")
         if not isinstance(universe, dict):
             raise ValueError("matched-fold report lacks universe identity")
@@ -586,6 +590,8 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
             raise ValueError("universe report lacks cost sensitivity evidence")
         cost_robust = True
         for scenario in scenarios:
+            if not isinstance(scenario, dict):
+                raise ValueError("invalid cost sensitivity scenario")
             scenario_lifts = scenario.get("paired_mean_lift_vs_baseline")
             if not isinstance(scenario_lifts, dict) or set(scenario_lifts) != {"B0", "B1", "B2"}:
                 raise ValueError("invalid cost sensitivity baseline evidence")
