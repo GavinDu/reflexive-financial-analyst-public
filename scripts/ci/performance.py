@@ -65,6 +65,7 @@ def _metadata(root: Path) -> dict[str, Any]:
         "pip_cache_command_exit_code": cache.returncode,
         "pip_cache_dir": os.getenv("PIP_CACHE_DIR"),
         "pip_cache_enabled_by_setup_python": bool(os.getenv("ACTIONS_CACHE_URL")),
+        "setup_python_cache_hit": os.getenv("RFA_SETUP_PYTHON_CACHE_HIT"),
         "pyproject_sha256": _sha256(root / "pyproject.toml"),
         "lockfile_hashes": {
             name: _sha256(root / name)
