@@ -142,6 +142,8 @@ def create_archive(
     metadata: dict[str, Any] | None = None,
     execution_files: tuple[str, ...] = (
         "execution.json",
+        "run-receipt.json",
+        "operations-run-bundle.json",
         "workflow-evidence.json",
         "workflow-receipt.json",
         "jobs.json",
