@@ -153,5 +153,5 @@ ingestion ordering.
 Macro vintage values are verified against a canonical content digest over the
 series identifier, UTC observation timestamp and normalized numeric value.
 As-of alignment uses an availability-time sweep so revisions become visible
-only at their own verified first-available (or explicit synthetic ingestion)
+only at their own verified effective first-available-and-ingestion (or explicit synthetic ingestion)
 clock, without rescanning the entire history for every decision timestamp.
