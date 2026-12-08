@@ -134,7 +134,7 @@ jobs:
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase editable-install-dev -- python -m pip install -e ".[dev]"
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-check -- python -m pip check
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- python -m pip freeze --all
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- bash -c 'python -m pip freeze --all > artifacts/performance/installed-packages.txt'
       - name: Run complete test suite without warning suppression
         run: |
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
