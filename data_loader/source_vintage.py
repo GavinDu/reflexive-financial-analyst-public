@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -588,7 +590,7 @@ def validate_price_vintage_panel(
             if value != receipt_value:
                 raise ValueError("price panel value differs from its source vintage receipt")
             expected_content = _observation_content_sha256(
-                str(instrument), event_time, value
+                instrument_id, event_time, value
             )
             if use.vintage.content_sha256 != expected_content:
                 raise ValueError("price observation content hash does not match panel value")
