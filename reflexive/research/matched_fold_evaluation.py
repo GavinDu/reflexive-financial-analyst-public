@@ -276,6 +276,12 @@ def evaluate_matched_folds(
             or holdout_access_receipt.holdout_id != spec.data_split_manifest.holdout_id
             or holdout_access_receipt.split_manifest_sha256
             != spec.data_split_manifest.split_sha256
+            or holdout_access_receipt.source_panel_sha256
+            != spec.data_split_manifest.source_panel_sha256
+            or holdout_access_receipt.holdout_start_idx
+            != spec.data_split_manifest.holdout_start_idx
+            or holdout_access_receipt.holdout_end_idx
+            != spec.data_split_manifest.holdout_end_idx
             or holdout_access_receipt.protocol_sha256 != expected_protocol_sha256
             or _aware_clock(holdout_access_receipt.accessed_at)
             < _aware_clock(spec.data_split_manifest.registered_at)
