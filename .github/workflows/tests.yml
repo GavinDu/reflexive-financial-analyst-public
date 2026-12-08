@@ -38,7 +38,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -75,7 +74,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -106,7 +104,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -208,7 +205,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -258,7 +254,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -308,7 +303,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -361,7 +355,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -395,7 +388,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -429,7 +421,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -476,7 +467,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
-        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
