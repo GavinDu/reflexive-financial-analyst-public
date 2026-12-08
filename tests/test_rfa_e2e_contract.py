@@ -467,7 +467,7 @@ def test_wrong_workflow_definition_path_blocks_qualification() -> None:
 def test_offline_e2e_writes_exact_head_versioned_run_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 64)
+    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 40)
     monkeypatch.setenv("RFA_TESTED_BRANCH", "feat/epic12-ops-observability-issue23")
     receipt = _write_run_receipt(
         tmp_path,
@@ -480,7 +480,7 @@ def test_offline_e2e_writes_exact_head_versioned_run_receipt(
     )
     from_file = json.loads((tmp_path / "run-receipt.json").read_text(encoding="utf-8"))
     assert receipt.as_dict() == from_file
-    assert receipt.source_sha == "c" * 64
+    assert receipt.source_sha == "c" * 40
     assert receipt.branch == "feat/epic12-ops-observability-issue23"
     assert receipt.execution_mode == "OFFLINE_SIMULATION"
     assert receipt.fixture_seed == 20261206
