@@ -13,6 +13,7 @@ import math
 import random
 import re
 from statistics import mean
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -51,6 +52,7 @@ class FoldEngineScore(BaseModel):
     )
     gross_return: float = Field(ge=-1.0, le=MAX_SIMPLE_FOLD_GROSS_RETURN)
     turnover: float = Field(ge=0.0, le=10.0)
+    participation_rate: float = Field(ge=0.0, le=1.0)
 
 
 class MatchedFold(BaseModel):
@@ -86,6 +88,11 @@ class MatchedFoldExperiment(BaseModel):
     )
     assets: list[str] = Field(min_length=1)
     source_panel_sha256: str
+    capacity_volume_source_sha256: str
+    max_participation_rate: float = Field(default=0.05, gt=0.0, le=1.0)
+    cost_sensitivity_multipliers: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
+    data_split_manifest: ResearchDataSplit
+    evaluation_role: Literal["validation", "final_holdout"] = "validation"
     horizon_sessions: Literal[21] = 21
     signal_execution_lag_sessions: int = Field(ge=1, le=21)
     registered_trials: int = Field(ge=1, le=1000)
@@ -106,6 +113,19 @@ class MatchedFoldExperiment(BaseModel):
             raise ValueError("assets must be nonempty unique names")
         if not re.fullmatch(r"[a-f0-9]{64}", self.source_panel_sha256):
             raise ValueError("invalid source panel SHA-256")
+        if not re.fullmatch(r"[a-f0-9]{64}", self.capacity_volume_source_sha256):
+            raise ValueError("invalid capacity volume source SHA-256")
+        if (
+            len(self.cost_sensitivity_multipliers) < 3
+            or any(value <= 0.0 for value in self.cost_sensitivity_multipliers)
+            or tuple(sorted(set(self.cost_sensitivity_multipliers)))
+            != self.cost_sensitivity_multipliers
+            or 1.0 not in self.cost_sensitivity_multipliers
+        ):
+            raise ValueError("cost sensitivity multipliers must be unique, positive, sorted and include 1.0")
+        verify_research_data_split(self.data_split_manifest)
+        if self.data_split_manifest.source_panel_sha256 != self.source_panel_sha256:
+            raise ValueError("research split source panel differs from experiment")
         if (
             self.commission_bps + self.spread_bps + self.slippage_bps + self.impact_bps
         ) > 1000.0:
