@@ -54,7 +54,9 @@ class FakeAdapter:
 
     def recover(self, config, register_cleanup):
         self.calls.append("recover")
-        register_cleanup("recovered-clock", lambda: self.cleanup.append("recovered-clock"))
+        register_cleanup(
+            "recovered-clock", lambda: self.cleanup.append("recovered-clock")
+        )
         return True
 
 
