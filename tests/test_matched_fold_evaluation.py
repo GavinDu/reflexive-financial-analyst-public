@@ -7,10 +7,14 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from reflexive.research.research_splits import make_research_data_split
+from reflexive.research.research_splits import (
+    HoldoutAccessLedger,
+    make_research_data_split,
+)
 from reflexive.research.matched_fold_evaluation import (
     MatchedFoldExperiment,
     evaluate_matched_folds,
+    matched_fold_protocol_sha256,
 )
 
 
@@ -387,3 +391,95 @@ def test_oos_report_discloses_self_declared_trial_count_without_manifest():
     assert "trial_family_manifest_missing" in report["reason_codes"]
     assert report["trial_count_used_for_correction"] == spec().registered_trials
     assert report["performance_verdict"] == "INCONCLUSIVE"
+
+
+def test_validation_evaluation_cannot_read_final_holdout_indices():
+    fold = data(n=1)[0]
+    fold["test_start_idx"] = 10022
+    fold["test_end_idx"] = 10042
+    fold["first_action_idx"] = 10023
+    with pytest.raises(ValueError, match="outside its declared research split"):
+        evaluate_matched_folds(spec(), [fold])
+
+
+def test_final_holdout_requires_one_shot_registered_access_receipt(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    protocol_sha256 = matched_fold_protocol_sha256(experiment, trial_manifest)
+    ledger = HoldoutAccessLedger(tmp_path / "holdout-access.sqlite3")
+    receipt = ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256=protocol_sha256,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="single final holdout evaluation",
+    )
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1},
+            "B0": {"gross_return": 0.01, "turnover": 0.1},
+            "B1": {"gross_return": 0.01, "turnover": 0.1},
+            "B2": {"gross_return": 0.01, "turnover": 0.1},
+        },
+    }
+    report = evaluate_matched_folds(
+        experiment,
+        [fold],
+        trial_family_manifest=trial_manifest,
+        holdout_access_receipt=receipt,
+    )
+    assert report["evaluation_role"] == "final_holdout"
+    assert report["final_holdout_access_registered"] is True
+    assert report["final_holdout_untouched"] is False
+    assert report["holdout_access_receipt_sha256"] == receipt.receipt_sha256
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+    assert report["promotion_authorized"] is False
+
+    with pytest.raises(PermissionError, match="already been accessed"):
+        ledger.record_access(
+            split=experiment.data_split_manifest,
+            protocol_sha256=protocol_sha256,
+            accessed_at="2026-01-06T12:00:00Z",
+            purpose="repeat final holdout evaluation",
+        )
+
+
+def test_final_holdout_rejects_missing_or_wrong_protocol_access_receipt(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1},
+            "B0": {"gross_return": 0.01, "turnover": 0.1},
+            "B1": {"gross_return": 0.01, "turnover": 0.1},
+            "B2": {"gross_return": 0.01, "turnover": 0.1},
+        },
+    }
+    with pytest.raises(PermissionError, match="one-shot access receipt"):
+        evaluate_matched_folds(
+            experiment, [fold], trial_family_manifest=trial_manifest
+        )
+
+    ledger = HoldoutAccessLedger(tmp_path / "wrong-protocol.sqlite3")
+    receipt = ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256="f" * 64,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="mismatched protocol",
+    )
+    with pytest.raises(PermissionError, match="does not match frozen protocol"):
+        evaluate_matched_folds(
+            experiment,
+            [fold],
+            trial_family_manifest=trial_manifest,
+            holdout_access_receipt=receipt,
+        )
