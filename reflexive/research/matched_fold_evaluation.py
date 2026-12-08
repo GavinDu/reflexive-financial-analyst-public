@@ -306,10 +306,12 @@ def evaluate_matched_folds(
         for x in folds
     ]
     if any(
-        fold.test_start_idx < split_start or fold.test_end_idx > split_end
+        fold.train_end_idx < spec.data_split_manifest.exploratory_start_idx
+        or fold.test_start_idx < split_start
+        or fold.test_end_idx > split_end
         for fold in frozen
     ):
-        raise ValueError("fold test window falls outside its declared research split")
+        raise ValueError("fold train/test window falls outside its declared research split")
     required = {"candidate", "B0", "B1", "B2"}
     prior_test_end = -1
     prior_ids: set[str] = set()
