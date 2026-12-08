@@ -531,3 +531,53 @@ def validate_price_vintage_panel(
                 raise ValueError("price observation content hash does not match panel value")
             uses.append(use)
     return uses
+
+def source_use_receipt_to_record(receipt: SourceUseReceipt) -> dict:
+    """Return a complete JSON-safe immutable source-use receipt record."""
+    verify_source_use_receipt(receipt)
+    vintage = receipt.vintage
+    vintage_record = _vintage_payload(vintage)
+    vintage_record["source_receipt_sha256"] = vintage.source_receipt_sha256
+    return {
+        "schema": "rfa/source-use-receipt-record/1",
+        "vintage": vintage_record,
+        "decision_asof": receipt.decision_asof.isoformat(),
+        "availability_basis": receipt.availability_basis,
+        "use_receipt_sha256": receipt.use_receipt_sha256,
+    }
+
+
+def source_use_receipt_from_record(record: dict) -> SourceUseReceipt:
+    """Rehydrate and verify a persisted source-use receipt record."""
+    if not isinstance(record, dict) or record.get("schema") != "rfa/source-use-receipt-record/1":
+        raise ValueError("unsupported source-use receipt record schema")
+    vintage_record = record.get("vintage")
+    if not isinstance(vintage_record, dict):
+        raise ValueError("source-use receipt record is missing its vintage")
+    vintage = make_source_vintage(
+        source_id=vintage_record.get("source_id"),
+        source_version=vintage_record.get("source_version"),
+        observation_id=vintage_record.get("observation_id"),
+        event_time=vintage_record.get("event_time"),
+        source_published_at=vintage_record.get("source_published_at"),
+        first_available_at=vintage_record.get("first_available_at"),
+        ingested_at=vintage_record.get("ingested_at"),
+        revision_id=vintage_record.get("revision_id"),
+        license_id=vintage_record.get("license_id"),
+        license_terms_sha256=vintage_record.get("license_terms_sha256"),
+        redistribution_allowed=vintage_record.get("redistribution_allowed"),
+        attribution_required=vintage_record.get("attribution_required"),
+        content_sha256=vintage_record.get("content_sha256"),
+        vendor_first_available_attested=vintage_record.get("vendor_first_available_attested"),
+        availability_evidence_sha256=vintage_record.get("availability_evidence_sha256"),
+    )
+    if vintage_record.get("source_receipt_sha256") != vintage.source_receipt_sha256:
+        raise ValueError("persisted source vintage receipt checksum mismatch")
+    receipt = SourceUseReceipt(
+        vintage=vintage,
+        decision_asof=_utc(record.get("decision_asof"), "decision_asof"),
+        availability_basis=record.get("availability_basis"),
+        use_receipt_sha256=record.get("use_receipt_sha256"),
+    )
+    verify_source_use_receipt(receipt)
+    return receipt
