@@ -1,6 +1,8 @@
 """Daily-loop wiring: offhours gauge attached; regime honesty when the
 macro feed is missing (quant-lead review N2/N4, 2026-10-23)."""
 
+import json
+from hashlib import sha256
 from pathlib import Path
 
 import pandas as pd
@@ -122,3 +124,38 @@ def test_daily_provider_snapshot_without_historical_vintages_is_explicitly_unatt
         "unattested_provider_snapshot"
     )
     assert not any(error.startswith("market_state:") for error in result["errors"])
+
+
+def test_daily_persists_complete_verifiable_provenance_artifact(
+    syn, monkeypatch, tmp_path
+):
+    result = _run(syn, monkeypatch, tmp_path, syn["macro"])
+    artifact_path = Path(result["provenance_artifact_path"])
+    artifact = json.loads(artifact_path.read_text())
+    assert artifact["schema"] == "rfa/daily-source-provenance/1"
+    assert artifact["report_date"] == result["date"]
+    assert artifact["commit_sha"] is None or isinstance(artifact["commit_sha"], str)
+    assert artifact["price_source_use_receipts"]
+    assert artifact["macro_source_use_receipts"]
+
+    payload = {key: value for key, value in artifact.items() if key != "artifact_sha256"}
+    expected = sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    assert artifact["artifact_sha256"] == expected
+    assert result["provenance_artifact_sha256"] == expected
+
+    from data_loader.source_vintage import source_use_receipt_from_record
+
+    price_receipts = [
+        source_use_receipt_from_record(record)
+        for record in artifact["price_source_use_receipts"]
+    ]
+    macro_receipts = [
+        source_use_receipt_from_record(record)
+        for record in artifact["macro_source_use_receipts"]
+    ]
+    assert len(price_receipts) == result["data_provenance"]["price"]["use_receipt_count"]
+    assert len(macro_receipts) == result["data_provenance"]["macro"]["use_receipt_count"]
