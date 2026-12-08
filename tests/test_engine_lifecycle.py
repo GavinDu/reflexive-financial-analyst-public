@@ -373,3 +373,14 @@ def test_reinitialization_requires_explicit_adapter_reset_and_releases_old_resou
     assert adapter.calls.count("reset") == 1
     assert adapter.cleanup == ["feed", "clock", "feed", "clock"]
     assert lifecycle.state is EngineState.STOPPED
+
+
+def test_lifecycle_event_ids_are_scoped_to_run_identity():
+    lifecycle = make_lifecycle()
+    lifecycle.initialize()
+    event = lifecycle.events[0]
+
+    first = event.to_operations_event(run_id="run-one")
+    second = event.to_operations_event(run_id="run-two")
+
+    assert first["event_id"] != second["event_id"]
