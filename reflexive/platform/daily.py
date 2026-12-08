@@ -103,8 +103,11 @@ def _summarize_data_provenance(provenance: dict) -> dict:
                         "revision_id",
                         "availability_basis",
                         "release_time",
+                        "source_published_at",
                         "first_available_at",
                         "ingested_at",
+                        "decision_asof",
+                        "asof",
                         "content_sha256",
                     }
                 )
