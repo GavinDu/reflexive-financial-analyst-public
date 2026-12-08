@@ -416,13 +416,37 @@ def _verify_event_chain(events: list[RunEvent]) -> None:
     previous = None
     previous_time = None
     for sequence, event in enumerate(events, start=1):
-        if event.sequence != sequence:
+        if type(event.sequence) is not int or event.sequence != sequence:
             raise ValueError("operational event sequence is not contiguous")
+        _check_id(event.run_id, "event run_id")
+        _check_id(event.event_id, "event_id")
+        _check_id(event.component, "component")
+        if event.event_type not in _EVENT_TYPES or event.severity not in _SEVERITIES:
+            raise ValueError("operational event type or severity is invalid")
+        for value, field in (
+            (event.correlation_id, "correlation_id"),
+            (event.engine_id, "engine_id"),
+            (event.strategy_id, "strategy_id"),
+            (event.data_ingestion_id, "data_ingestion_id"),
+            (event.order_id, "order_id"),
+            (event.trace_id, "trace_id"),
+        ):
+            if value is not None:
+                _check_id(value, field)
+        normalized_time = _utc(event.event_time, "event_time")
+        if normalized_time != event.event_time:
+            raise ValueError("operational event timestamp is not normalized to UTC")
+        safe_payload = _safe_payload(json.loads(event.payload_json))
+        if safe_payload != event.payload_json:
+            raise ValueError("operational event payload is not canonical")
         if event.previous_event_sha256 != previous:
             raise ValueError("operational event hash chain is broken")
+        _check_sha(event.event_sha256, "event_sha256")
+        if event.previous_event_sha256 is not None:
+            _check_sha(event.previous_event_sha256, "previous_event_sha256")
         if _event_digest(event.payload()) != event.event_sha256:
             raise ValueError("operational event checksum mismatch")
-        current_time = datetime.fromisoformat(_utc(event.event_time, "event_time"))
+        current_time = datetime.fromisoformat(normalized_time)
         if previous_time is not None and current_time < previous_time:
             raise ValueError("operational event clock moved backward")
         previous = event.event_sha256
@@ -703,6 +727,8 @@ class OperationsLedger:
         if row is None:
             raise KeyError(run_id)
         raw = json.loads(row["payload_json"])
+        if raw.get("schema") != "rfa/operational-run-receipt/1":
+            raise ValueError("stored run receipt schema is invalid")
         receipt = RunReceipt(
             run_id=raw["run_id"],
             source_sha=raw["source_sha"],
@@ -767,7 +793,10 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
     }
     if not isinstance(raw_receipt, Mapping):
         raise TypeError("operational run bundle receipt must be a mapping")
-    if set(raw_receipt) != receipt_fields:
+    if (
+        set(raw_receipt) != receipt_fields
+        or raw_receipt.get("schema") != "rfa/operational-run-receipt/1"
+    ):
         raise ValueError("operational run bundle receipt schema is invalid")
     receipt = RunReceipt(
         run_id=raw_receipt["run_id"],
