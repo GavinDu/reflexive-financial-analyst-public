@@ -28,6 +28,14 @@ are normalized to UTC. Contradictory clock ordering, malformed hashes, missing
 identity, duplicate revision identity and ambiguous latest revisions fail
 closed.
 
+For panel observations, `source_id` identifies the provider/vendor and
+`source_version` identifies the source dataset/API vintage. Price
+`instrument_id` and macro `series_id` are validated against the canonical
+`observation_id = "<instrument-or-series>|<UTC event_time ISO string>"
+namespace. The identifier component must be non-empty and cannot contain the
+`|` delimiter; mismatches fail closed rather than relying on an opaque,
+undocumented string convention.
+
 `SourceUseReceipt` binds a selected source revision to an explicit
 `decision_asof`. The selection policy distinguishes:
 
@@ -97,6 +105,9 @@ the current SQLite view and append-only revision payloads.
   append-only database ingestion receipt determines local first-observed time.
 - `NewsDB.query_for_distribution(..., attribution_provided=True)` refuses
   redistribution unless license rights and attribution obligations are met.
+- `top_news_events()` uses the distribution query and carries source version,
+  revision, availability and license metadata into the briefing; unknown or
+  restricted news is not exported.
 - Legacy rows migrate with unknown license and unattested availability; they
   cannot silently acquire redistribution rights.
 

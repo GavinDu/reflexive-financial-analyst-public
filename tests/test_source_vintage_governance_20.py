@@ -15,12 +15,14 @@ from data_loader.source_vintage import (
     _vintage_payload,
     _digest,
     make_source_vintage,
+    make_synthetic_price_vintage_records,
     require_redistributable,
     select_asof_vintage,
     source_use_receipt_from_record,
     source_use_receipt_to_record,
     verify_source_use_receipt,
     verify_source_vintage,
+    validate_price_vintage_panel,
 )
 
 
@@ -561,5 +563,37 @@ def test_macro_alignment_rejects_missing_index_timestamps(missing_index):
             records,
             price_index,
             decision_asof_index=decision_index,
+            allow_unattested_synthetic=True,
+        )
+
+
+def test_price_vintage_observation_identity_binds_instrument_and_event_time():
+    close = pd.DataFrame(
+        {"SPY": [100.0]},
+        index=pd.DatetimeIndex(["2026-01-01T21:00:00Z"]),
+    )
+    records = make_synthetic_price_vintage_records(close)
+    records[0]["instrument"] = "QQQ"
+    with pytest.raises(ValueError, match="observation identity"):
+        validate_price_vintage_panel(
+            close,
+            records,
+            decision_asof_index=pd.DatetimeIndex(["2026-01-02T00:00:00Z"]),
+            allow_unattested_synthetic=True,
+        )
+
+
+def test_macro_vintage_observation_identity_binds_series_and_event_time():
+    macro = pd.DataFrame(
+        {"NFCI": [0.1]},
+        index=pd.DatetimeIndex(["2026-01-31T00:00:00Z"]),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    records[0]["observation_id"] = "OTHER|2026-01-31T00:00:00+00:00"
+    with pytest.raises(ValueError, match="observation identity"):
+        align_macro_vintages_to_daily(
+            records,
+            macro.index,
+            decision_asof_index=macro.index + pd.Timedelta(days=1),
             allow_unattested_synthetic=True,
         )

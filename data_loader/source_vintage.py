@@ -441,6 +441,9 @@ def make_synthetic_price_vintage_records(close) -> list[dict]:
         available = published + timedelta(minutes=5)
         ingested = available + timedelta(minutes=5)
         for instrument, raw_value in row.items():
+            instrument_id = str(instrument)
+            if not instrument_id or "|" in instrument_id:
+                raise ValueError("price instrument identity must be non-empty and cannot contain the observation delimiter")
             value = float(raw_value)
             if not math.isfinite(value):
                 continue
@@ -448,7 +451,7 @@ def make_synthetic_price_vintage_records(close) -> list[dict]:
                 {
                     "source_id": "synthetic_fixture",
                     "source_version": "synthetic-v1",
-                    "observation_id": f"{instrument}|{event_time.isoformat()}",
+                    "observation_id": f"{instrument_id}|{event_time.isoformat()}",
                     "event_time": event_time,
                     "source_published_at": published,
                     "first_available_at": available,
@@ -486,11 +489,21 @@ def validate_price_vintage_panel(
     for record in vintage_records:
         if "value" not in record or "instrument" not in record:
             raise ValueError("price vintage record requires instrument and value")
+        instrument_id = record["instrument"]
+        if (
+            not isinstance(instrument_id, str)
+            or not instrument_id.strip()
+            or "|" in instrument_id
+        ):
+            raise ValueError("price vintage instrument identity is invalid")
+        event_time = _utc(record["event_time"], "event_time")
+        if record["observation_id"] != f"{instrument_id}|{event_time.isoformat()}":
+            raise ValueError("price vintage observation identity does not match instrument and event time")
         vintage = make_source_vintage(
             source_id=record["source_id"],
             source_version=record["source_version"],
             observation_id=record["observation_id"],
-            event_time=record["event_time"],
+            event_time=event_time,
             source_published_at=record["source_published_at"],
             first_available_at=record["first_available_at"],
             ingested_at=record["ingested_at"],

@@ -123,6 +123,10 @@ def align_macro_vintages_to_daily(
         if event_time.tzinfo is None:
             raise ValueError("macro vintage event time must be timezone-aware")
         event_time = event_time.tz_convert("UTC")
+        if not series_id or "|" in series_id:
+            raise ValueError("macro series identity is invalid")
+        if record["observation_id"] != f"{series_id}|{event_time.isoformat()}":
+            raise ValueError("macro observation identity does not match series and event time")
         expected_content_sha256 = sha256(
             f"{series_id}|{event_time.isoformat()}|{value:.17g}".encode()
         ).hexdigest()
