@@ -17,6 +17,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from reflexive.research.research_splits import (
+    HoldoutAccessReceipt,
+    ResearchDataSplit,
+    verify_holdout_access_receipt,
+    verify_research_data_split,
+)
 from reflexive.research.trial_registry import (
     TrialFamilyManifest,
     verify_trial_family_manifest,
@@ -174,11 +180,33 @@ def _risk_metrics(fold_returns: list[float]) -> dict:
     }
 
 
+def matched_fold_protocol_sha256(
+    spec: MatchedFoldExperiment,
+    trial_family_manifest: TrialFamilyManifest,
+) -> str:
+    """Fingerprint the frozen split, experiment assumptions and trial family."""
+    verify_trial_family_manifest(trial_family_manifest)
+    return _hash(
+        {
+            "spec": spec.model_dump(mode="json"),
+            "trial_family_manifest_sha256": trial_family_manifest.manifest_sha256,
+        }
+    )
+
+
+def _aware_clock(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("holdout access timestamp must be timezone-aware")
+    return parsed
+
+
 def evaluate_matched_folds(
     spec: MatchedFoldExperiment,
     folds: list[MatchedFold],
     *,
     trial_family_manifest: TrialFamilyManifest | None = None,
+    holdout_access_receipt: HoldoutAccessReceipt | None = None,
 ) -> dict:
     """Compare same fold/clock/cost basis; do not treat this as market alpha."""
     if not isinstance(spec, MatchedFoldExperiment):
@@ -255,6 +283,11 @@ def evaluate_matched_folds(
             if trial_family_manifest is not None
             else None
         ),
+        "holdout_access_receipt": (
+            holdout_access_receipt.model_dump(mode="json")
+            if holdout_access_receipt is not None
+            else None
+        ),
         "folds": [f.model_dump(mode="json") for f in frozen],
     }
     report = {
@@ -281,6 +314,19 @@ def evaluate_matched_folds(
         ),
         "trial_family_manifest_verified": trial_family_manifest is not None,
         "trial_family_completeness_independently_attested": False,
+        "evaluation_role": spec.evaluation_role,
+        "research_data_split_sha256": spec.data_split_manifest.split_sha256,
+        "final_holdout_access_registered": holdout_access_receipt is not None,
+        "holdout_access_receipt_sha256": (
+            holdout_access_receipt.receipt_sha256
+            if holdout_access_receipt is not None
+            else None
+        ),
+        "final_holdout_untouched": (
+            spec.evaluation_role == "validation"
+            and holdout_access_receipt is None
+        ),
+        "holdout_ledger_independently_attested": False,
         "multiple_testing_family": {
             "baseline_comparisons": 3,
             "declared_candidate_trials": trial_count_used,
