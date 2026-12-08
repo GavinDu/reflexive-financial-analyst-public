@@ -514,6 +514,11 @@ def render_briefing(r: dict) -> str:
             or item.get("availability_policy")
             or "unattested"
         )
+        if key == "macro":
+            status = (
+                f"{status}; PIT attested="
+                f"{item.get('point_in_time_attested', False)}"
+            )
         source_digest = (
             receipt.get("receipt_sha256")
             or receipt.get("source_receipt_sha256")
