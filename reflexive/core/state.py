@@ -272,12 +272,15 @@ def build_state_from_frames(
             raise ValueError("point-in-time price vintages require decision-as-of timestamps")
         price_vintage_status = "vintages_attached_without_decision_clock"
     else:
+        profile_mark("price_decision_clock_alignment_start")
         price_decision_index = _align_decision_asof_index(
             price_decision_asof_index,
             original_close_index,
             close.index,
             "price decision-as-of index",
         )
+        profile_mark("price_decision_clock_alignment_complete")
+        profile_mark("price_vintage_validation_start")
         price_source_use_receipts = validate_price_vintage_panel(
             close,
             price_vintage_records,

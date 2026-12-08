@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from hashlib import sha256
+from time import perf_counter
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _UNKNOWN = {"", "unknown", "unverified", "unversioned"}
@@ -465,7 +466,7 @@ def make_synthetic_price_vintage_records(close) -> list[dict]:
                     "redistribution_allowed": True,
                     "attribution_required": False,
                     "content_sha256": _observation_content_sha256(
-                        str(instrument), event_time, value
+                        instrument_id, event_time, value
                     ),
                     "vendor_first_available_attested": False,
                     "availability_evidence_sha256": None,
@@ -487,6 +488,21 @@ def validate_price_vintage_panel(
     """Require one content-matching source vintage for every price observation."""
     if not hasattr(close, "iterrows") or not hasattr(close, "columns"):
         raise TypeError("price vintage validation requires a DataFrame")
+    profile_enabled = os.getenv("RFA_E2E_PROFILE") == "1"
+    profile_clock = perf_counter()
+
+    def profile_mark(phase: str, *, progress: str | None = None) -> None:
+        nonlocal profile_clock
+        if profile_enabled:
+            now = perf_counter()
+            suffix = f" {progress}" if progress else ""
+            print(
+                f"RFA_PROFILE phase={phase} elapsed_seconds={now - profile_clock:.3f}{suffix}",
+                file=sys.stderr,
+                flush=True,
+            )
+            profile_clock = now
+
     records_by_observation: dict[str, list[SourceVintage]] = {}
     values_by_receipt: dict[str, float] = {}
     for record in vintage_records:
@@ -528,11 +544,18 @@ def validate_price_vintage_panel(
         records_by_observation.setdefault(vintage.observation_id, []).append(vintage)
         values_by_receipt[vintage.source_receipt_sha256] = float(record["value"])
 
+    profile_mark(
+        "price_vintage_record_indexing",
+        progress=f"records={sum(len(items) for items in records_by_observation.values())}",
+    )
     price_index = list(close.index)
     decisions = list(decision_asof_index)
     if len(price_index) != len(decisions):
         raise ValueError("price decision-as-of index must match observations")
+    close_values = close.to_numpy(dtype=float, copy=False)
+    instrument_ids = [str(instrument) for instrument in close.columns]
     uses = []
+    profile_mark("price_vintage_selection_start")
     for position, (timestamp, decision) in enumerate(zip(price_index, decisions, strict=True)):
         if not allow_unattested_synthetic and (
             getattr(timestamp, "tzinfo", None) is None
@@ -547,8 +570,8 @@ def validate_price_vintage_panel(
             decision if getattr(decision, "tzinfo", None) else decision.replace(tzinfo=UTC),
             "decision_asof",
         )
-        for instrument in close.columns:
-            observation_id = f"{instrument}|{event_time.isoformat()}"
+        for instrument_position, instrument_id in enumerate(instrument_ids):
+            observation_id = f"{instrument_id}|{event_time.isoformat()}"
             candidates = records_by_observation.get(observation_id)
             if not candidates:
                 raise ValueError(f"price observation lacks source vintage: {observation_id}")
@@ -560,7 +583,7 @@ def validate_price_vintage_panel(
                 require_vendor_attestation=not allow_unattested_synthetic,
                 allow_local_first_observed=allow_unattested_synthetic,
             )
-            value = float(close.iloc[position][instrument])
+            value = float(close_values[position, instrument_position])
             receipt_value = values_by_receipt[use.vintage.source_receipt_sha256]
             if value != receipt_value:
                 raise ValueError("price panel value differs from its source vintage receipt")
@@ -570,6 +593,12 @@ def validate_price_vintage_panel(
             if use.vintage.content_sha256 != expected_content:
                 raise ValueError("price observation content hash does not match panel value")
             uses.append(use)
+        if profile_enabled and (position + 1) % 250 == 0:
+            profile_mark(
+                "price_vintage_selection_progress",
+                progress=f"rows={position + 1}/{len(price_index)} uses={len(uses)}",
+            )
+    profile_mark("price_vintage_validation_complete", progress=f"uses={len(uses)}")
     return uses
 
 def source_use_receipt_to_record(receipt: SourceUseReceipt) -> dict:
