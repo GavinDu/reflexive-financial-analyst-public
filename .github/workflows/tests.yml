@@ -130,14 +130,18 @@ jobs:
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
       - name: Install application and test dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-          python -m pip check
+          mkdir -p artifacts/performance
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase editable-install-dev -- python -m pip install -e ".[dev]"
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-check -- python -m pip check
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- python -m pip freeze --all
       - name: Run complete test suite without warning suppression
         run: |
-          set -o pipefail
-          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt
-      - name: Upload full-suite test evidence
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
+      - name: Summarize CI performance measurements
+        if: always()
+        run: python scripts/ci/performance.py summary --receipt artifacts/performance/pytest-phases.jsonl --output artifacts/performance/pytest-summary.json
+      - name: Upload full-suite test and performance evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -145,6 +149,7 @@ jobs:
           path: |
             coverage.xml
             pytest-full-output.txt
+            artifacts/performance/
           if-no-files-found: warn
           retention-days: 90
 
@@ -165,17 +170,23 @@ jobs:
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
       - name: Install application
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-          python -m pip check
+          mkdir -p artifacts/performance
+          python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
+          python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase editable-install-dev -- python -m pip install -e ".[dev]"
+          python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase pip-check -- python -m pip check
       - name: Run documented offline E2E runner
-        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
-      - name: Upload E2E diagnostics and archive
+        run: python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase offline-synthetic-e2e -- bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
+      - name: Summarize CI performance measurements
+        if: always()
+        run: python scripts/ci/performance.py summary --receipt artifacts/performance/core-e2e-phases.jsonl --output artifacts/performance/core-e2e-summary.json
+      - name: Upload E2E diagnostics and performance evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: rfa-core-e2e-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/e2e/
+          path: |
+            artifacts/e2e/
+            artifacts/performance/
           if-no-files-found: warn
           retention-days: 30
 
