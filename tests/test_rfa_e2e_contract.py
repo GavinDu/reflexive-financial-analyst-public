@@ -21,7 +21,8 @@ from rfa.e2e.qualification import (
     qualify_receipt,
     receipt_from_github,
 )
-from rfa.e2e.runner import _archive_evidence
+from rfa.e2e.runner import _archive_evidence, _write_run_receipt
+from rfa.operations.observability import verify_run_receipt
 
 SHA = "a" * 40
 
@@ -221,6 +222,7 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     source.mkdir()
     (source / "fixture.json").write_text('{"seed":20261206}\n', encoding="utf-8")
     (source / "execution.json").write_text('{"run_id":1}\n', encoding="utf-8")
+    (source / "run-receipt.json").write_text('{"run_id":"one"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":1,"attempt":1}\n', encoding="utf-8"
     )
@@ -229,6 +231,7 @@ def test_archive_is_deterministic_and_stable_digest_excludes_execution_receipts(
     (nested / "pytest.txt").write_text("nested test receipt\n", encoding="utf-8")
     first = create_archive(source, tmp_path / "first.zip", metadata={"seed": 20261206})
     (source / "execution.json").write_text('{"run_id":2}\n', encoding="utf-8")
+    (source / "run-receipt.json").write_text('{"run_id":"two"}\n', encoding="utf-8")
     (source / "workflow-evidence.json").write_text(
         '{"run_id":2,"attempt":2}\n', encoding="utf-8"
     )
@@ -452,6 +455,53 @@ def test_wrong_workflow_definition_path_blocks_qualification() -> None:
     assert result["qualified"] is False
     assert any("workflow definition path" in failure for failure in result["failures"])
 
+
+
+
+def test_offline_e2e_writes_exact_head_versioned_run_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 64)
+    monkeypatch.setenv("RFA_TESTED_BRANCH", "feat/epic12-ops-observability-issue23")
+    receipt = _write_run_receipt(
+        tmp_path,
+        run_id="workflow-123-a1",
+        started_at="2026-12-01T14:00:00Z",
+        status="SUCCEEDED",
+        seed=20261206,
+        asof="2026-12-04T21:00:00Z",
+        fixture_sha256="d" * 64,
+    )
+    from_file = json.loads((tmp_path / "run-receipt.json").read_text(encoding="utf-8"))
+    assert receipt == from_file
+    assert receipt["source_sha"] == "c" * 64
+    assert receipt["branch"] == "feat/epic12-ops-observability-issue23"
+    assert receipt["execution_mode"] == "OFFLINE_SIMULATION"
+    assert receipt["fixture_seed"] == 20261206
+    assert receipt["fixture_sha256"] == "d" * 64
+    verify_run_receipt(
+        make_run_receipt_for_test(from_file)
+    )
+
+
+def make_run_receipt_for_test(document: dict):
+    from rfa.operations.observability import make_run_receipt
+
+    return make_run_receipt(
+        run_id=document["run_id"],
+        source_sha=document["source_sha"],
+        branch=document["branch"],
+        python_version=document["python_version"],
+        dependencies=dict(document["dependencies"]),
+        fixture_seed=document["fixture_seed"],
+        fixture_sha256=document["fixture_sha256"],
+        source_vintage_receipt_sha256s=tuple(document["source_vintage_receipt_sha256s"]),
+        config_sha256=document["config_sha256"],
+        execution_mode=document["execution_mode"],
+        status=document["status"],
+        started_at=document["started_at"],
+        finished_at=document["finished_at"],
+    )
 
 
 def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path) -> None:
