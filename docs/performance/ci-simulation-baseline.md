@@ -103,10 +103,11 @@ These are baseline timings, not evidence of a before/after hot-path optimization
 4. **pgmpy remains a VCS dependency.** In the first instrumented warm run, pip still cloned the exact pinned SHA and built a wheel. The observed clone/resolve and wheel-build operations were each only a few seconds; that alone does not explain the original 40-minute stall.
 5. **Keep pytest and simulation measurements separate.** The final full pytest run was about 130 seconds; the canonical simulation benchmark was about 61ms median for the backtest phase.
 
-## Follow-up work
+## Follow-up work and closure status
 
-- [Issue #39 — Optimize dependency provisioning and pgmpy wheel reuse](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/39): perform a controlled cold/cache-miss comparison, capture detailed pip build logs and evaluate a pinned pgmpy wheel only if it reduces measured risk or latency.
-- [Issue #40 — Establish deterministic simulation throughput benchmarks and optimize hot paths](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/40): use this benchmark as the stable baseline and optimize only profiled bottlenecks.
+- [Issue #39 — Dependency provisioning and pgmpy wheel reuse](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/39): **closed as not planned** after a true no-cache install completed in 40.325s and `pip check` in 0.264s. The exact pinned pgmpy revision cloned and built successfully; no separate wheel pipeline, dependency substitution or container baseline is justified by the measurements.
+- [Issue #40 — Simulation throughput and hot-path optimization](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/40): **closed as not planned** because the deterministic canonical backtest measured 60.588ms median / 62.070ms p95 and native-engine tests remained within measured ranges; no safe optimization beyond the noise band was identified.
+- [Issue #45 — Independent quant and CI/platform review](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/45): **open; sole remaining Epic #36 closure gate**. Qualified independent reviewers must explicitly record PASS verdicts before the epic can close.
 - Parent epic: [#36 — Accelerate offline E2E dependency provisioning and simulation throughput](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/36).
 
 No dependency versions, native-engine versions, test selection, warning policy, offline isolation or live-data boundaries were changed to produce this baseline.
@@ -137,6 +138,10 @@ No safe simulation hot-path code change is justified by this baseline:
 
 Optimizing financial accounting or native-engine behavior without a profiled bottleneck would introduce correctness risk for negligible measured benefit. Retain the benchmark as a regression guard and revisit only if a representative production-scale workload or future CI trend identifies a hot path beyond the current noise band. Do not replace native engine execution with mocks or reduce test coverage to improve timings.
 
+
+## Latest exact-HEAD qualification after probe workflow cleanup
+
+The main-branch run [48092830089](https://github.com/GavinDu/reflexive-financial-analyst-public/actions/runs/48092830089) completed successfully on commit `ad880a5f54f1e7cb3f23f785314c3628b9b2f323`. All 12 jobs passed, including full pytest, Ruff, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, accounting, dependency audit, package build, compilation and exact-HEAD evidence archive. Ten qualification artifacts were retained for this exact SHA.
 
 ## Controlled true cold-cache probe
 
