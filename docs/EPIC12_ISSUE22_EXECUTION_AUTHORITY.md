@@ -27,12 +27,12 @@ Existing `rfa.orders` and `rfa.execution_gate` continue to generate/recompute ca
 
 ## Kill-switch lifecycle
 
-The kill switch starts active. Every order-release request carries the complete typed kill-switch history; the release gate verifies its hash chain and denies an active latest state. Activating it is fail-safe and does not require prior approval. Clearing it requires all three explicit conditions:
+The kill switch starts active in a durable SQLite ledger. Order-release requests cannot supply or override its state: the release gate reads the latest receipt directly from the persistent ledger and verifies the complete hash chain. Ledger transitions use SQLite `BEGIN IMMEDIATE`, WAL and FULL synchronous durability. Activating it is fail-safe and does not require prior approval. Clearing it requires all three explicit conditions:
 - Operator approval.
 - Healthy risk service.
 - Reconciled portfolio and outstanding orders.
 
-Every transition is immutable, generation-numbered and SHA-256 chained to the previous receipt. Duplicate state transitions, broken history, tampering and clock regression are rejected. Clearing does not mint an execution permit; a separate fresh paper-order request and permit are still required.
+Every transition is immutable, generation-numbered and SHA-256 chained to the previous receipt. Clearing also requires content-addressed operator approval, risk-health and portfolio-reconciliation evidence receipts. Duplicate state transitions, broken history, tampering and clock regression are rejected. Clearing does not mint an execution permit; a separate fresh paper-order request and permit are still required.
 
 ## Security boundary
 
@@ -40,7 +40,7 @@ This module contains no broker SDK, network client, credential loader or live se
 
 ## Limitations
 
-A local hash chain detects accidental or unsophisticated alteration but is not a digital signature, trusted timestamp authority or external operator identity proof. The operator approval boolean is a software contract input, not an identity-provider authentication result. Production deployment would require separately governed identity, custody, audit storage and operational controls. No live execution is authorized.
+A local SQLite ledger and hash chain detect accidental or unsophisticated alteration but are not a digital signature, trusted timestamp authority or external operator identity proof. A privileged operator able to replace the ledger file can still tamper with or roll back local state. The operator approval boolean and evidence digests are software contract inputs, not identity-provider authentication results. Production deployment would require separately governed identity, custody, audit storage and operational controls. No live execution is authorized.
 
 ## Qualification
 
