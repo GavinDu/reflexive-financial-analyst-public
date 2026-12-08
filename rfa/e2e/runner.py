@@ -680,16 +680,54 @@ def run_e2e(
             )
             stages.append({"id": "paper-only-safety", "status": "passed"})
 
-            app = _run(
-                [
-                    sys.executable,
-                    str(root / "reflexive_macro_strategy.py"),
-                    "--synthetic",
-                ],
-                cwd=root,
-                env=env,
-                timeout=timeout,
-            )
+            try:
+                app = _run(
+                    [
+                        sys.executable,
+                        str(root / "reflexive_macro_strategy.py"),
+                        "--synthetic",
+                    ],
+                    cwd=root,
+                    env=env,
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired as exc:
+                def decode_partial(value: str | bytes | None) -> str:
+                    if value is None:
+                        return ""
+                    if isinstance(value, bytes):
+                        return value.decode("utf-8", errors="replace")
+                    return value
+
+                partial_stdout = decode_partial(exc.stdout)
+                partial_stderr = decode_partial(exc.stderr)
+                output_limit = 64 * 1024
+                stdout_bytes = partial_stdout.encode("utf-8")
+                stderr_bytes = partial_stderr.encode("utf-8")
+                (evidence / "synthetic-app.stdout").write_text(
+                    partial_stdout[-output_limit:], encoding="utf-8"
+                )
+                (evidence / "synthetic-app.stderr").write_text(
+                    partial_stderr[-output_limit:], encoding="utf-8"
+                )
+                _write_json(
+                    evidence / "synthetic-app-timeout.json",
+                    {
+                        "schema": "rfa-e2e-subprocess-timeout/1",
+                        "stage": "synthetic-application",
+                        "timeout_seconds": timeout,
+                        "stdout_bytes": len(stdout_bytes),
+                        "stderr_bytes": len(stderr_bytes),
+                        "stdout_sha256": _sha(stdout_bytes),
+                        "stderr_sha256": _sha(stderr_bytes),
+                        "stdout_tail_truncated": len(stdout_bytes) > output_limit,
+                        "stderr_tail_truncated": len(stderr_bytes) > output_limit,
+                    },
+                )
+                raise RuntimeError(
+                    "synthetic application timed out; bounded partial stdout/stderr "
+                    "and full-stream digests were persisted to the E2E evidence"
+                ) from exc
             (evidence / "synthetic-app.stdout").write_text(app.stdout, encoding="utf-8")
             (evidence / "synthetic-app.stderr").write_text(app.stderr, encoding="utf-8")
             if app.returncode != 0:
