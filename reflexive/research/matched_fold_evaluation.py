@@ -556,7 +556,7 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
             raise ValueError("invalid source panel identity in universe report")
         universe = report.get("universe")
         if not isinstance(universe, dict):
-            raise ValueError("matched-fold report lacks universe identity")
+            raise TypeError("matched-fold report universe must be an object")
         universe_id = universe.get("universe_id")
         assets = universe.get("assets")
         if (
