@@ -95,16 +95,18 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             {
                 key: value
                 for key, value in receipt.items()
-                if key in _PROVENANCE_RECEIPT_FIELDS
-                or key in {
-                    "observation_id",
-                    "revision_id",
-                    "availability_basis",
-                    "release_time",
-                    "first_available_at",
-                    "ingested_at",
-                    "content_sha256",
-                }
+                if (
+                    key in _PROVENANCE_RECEIPT_FIELDS
+                    or key in {
+                        "observation_id",
+                        "revision_id",
+                        "availability_basis",
+                        "release_time",
+                        "first_available_at",
+                        "ingested_at",
+                        "content_sha256",
+                    }
+                )
                 and type(value) in (str, bool, int, float)
             }
             for receipt in receipts
@@ -508,9 +510,15 @@ def render_briefing(r: dict) -> str:
             or item.get("availability_policy")
             or "unattested"
         )
+        source_digest = (
+            receipt.get("receipt_sha256")
+            or receipt.get("source_receipt_sha256")
+            or "none"
+        )
         digest = item.get("use_receipts_sha256") or "none"
         L.append(
             f"- {label}: source **{source}**; PIT **{status}**; "
+            f"source receipt SHA-256 **{source_digest}**; "
             f"use receipts {item.get('use_receipt_count', 0)}; "
             f"use-receipt SHA-256 **{digest}**"
         )
