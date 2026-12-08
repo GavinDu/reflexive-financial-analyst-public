@@ -298,6 +298,9 @@ class EngineLifecycle:
                 if callable(validate):
                     validate(dict(self._config))
                 self.adapter.initialize(dict(self._config), self.register_cleanup)
+                readiness = getattr(self.adapter, "is_ready", None)
+                if callable(readiness) and readiness() is not True:
+                    raise LifecycleError("adapter readiness check did not pass")
                 self._transition(EngineState.INITIALIZED, "initialization-completed")
                 self._transition(EngineState.READY, "readiness-confirmed")
             except Exception as exc:  # noqa: BLE001 - fail closed and rollback
@@ -385,6 +388,9 @@ class EngineLifecycle:
                 recovered = recover(dict(self._config), self.register_cleanup)
                 if recovered is not True:
                     raise LifecycleError("adapter did not confirm successful recovery")
+                readiness = getattr(self.adapter, "is_ready", None)
+                if callable(readiness) and readiness() is not True:
+                    raise LifecycleError("adapter readiness check did not pass after recovery")
                 self._transition(EngineState.INITIALIZED, "recovery-completed")
                 self._transition(EngineState.READY, "readiness-confirmed")
             except Exception as exc:  # noqa: BLE001
@@ -393,6 +399,20 @@ class EngineLifecycle:
                 if cleanup_errors:
                     detail += f"; {len(cleanup_errors)} resource cleanup error(s)"
                 raise LifecycleError(detail) from exc
+
+    def health(self) -> bool:
+        """Return adapter health only while the lifecycle is in an operational state."""
+        with self._lock:
+            if self._state not in {
+                EngineState.READY,
+                EngineState.RUNNING,
+                EngineState.PAUSED,
+            }:
+                return False
+            health_check = getattr(self.adapter, "health", None)
+            if not callable(health_check):
+                return True
+            return health_check() is True
 
     def stop(self) -> None:
         with self._lock:
@@ -427,3 +447,90 @@ class EngineLifecycle:
                     f"engine shutdown completed with {len(errors)} cleanup error(s)"
                 ) from errors[0]
             self._transition(EngineState.STOPPED, "shutdown-completed")
+
+
+AdapterFactory = Callable[[], EngineAdapter]
+
+
+class EngineOrchestrator:
+    """Explicit adapter registry with no silent engine fallback."""
+
+    def __init__(self) -> None:
+        self._adapters: dict[str, tuple[frozenset[str], AdapterFactory]] = {}
+        self._lock = RLock()
+
+    def register_adapter(
+        self,
+        name: str,
+        factory: AdapterFactory,
+        *,
+        capabilities: Iterable[str],
+    ) -> None:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("adapter name must be a non-empty string")
+        if not callable(factory):
+            raise TypeError("adapter factory must be callable")
+        declared = frozenset(capabilities)
+        if any(not isinstance(item, str) or not item.strip() for item in declared):
+            raise ValueError("adapter capabilities must be non-empty strings")
+        with self._lock:
+            key = name.strip()
+            if key in self._adapters:
+                raise LifecycleError(f"engine adapter is already registered: {key}")
+            self._adapters[key] = (declared, factory)
+
+    def create(
+        self,
+        engine_id: str,
+        config: Mapping[str, Any],
+        *,
+        required_capabilities: Iterable[str] = (),
+        adapter_name: str | None = None,
+        max_recovery_attempts: int = 1,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> EngineLifecycle:
+        required = frozenset(required_capabilities)
+        with self._lock:
+            if adapter_name is not None:
+                registered = self._adapters.get(adapter_name)
+                if registered is None:
+                    raise CapabilityError(f"requested engine adapter is not registered: {adapter_name}")
+                candidates = [(adapter_name, *registered)]
+            else:
+                candidates = [
+                    (name, declared, factory)
+                    for name, (declared, factory) in self._adapters.items()
+                    if required <= declared
+                ]
+            if not candidates:
+                raise CapabilityError("no registered engine adapter satisfies required capabilities")
+            if len(candidates) != 1:
+                raise CapabilityError(
+                    "engine adapter selection is ambiguous; specify adapter_name explicitly"
+                )
+            selected_name, declared, factory = candidates[0]
+            missing = required - declared
+            if missing:
+                raise CapabilityError(
+                    f"adapter {selected_name} lacks required capabilities: "
+                    + ", ".join(sorted(missing))
+                )
+            adapter = factory()
+            actual = getattr(adapter, "capabilities", ())
+            if callable(actual):
+                actual = actual()
+            actual_capabilities = frozenset(actual)
+            if actual_capabilities != declared:
+                raise CapabilityError(
+                    f"adapter {selected_name} runtime capabilities differ from registration"
+                )
+            lifecycle = EngineLifecycle(
+                engine_id,
+                adapter,
+                required_capabilities=required,
+                max_recovery_attempts=max_recovery_attempts,
+                clock=clock,
+            )
+            lifecycle.configure(config)
+            return lifecycle
+
