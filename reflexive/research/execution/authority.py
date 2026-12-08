@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta
+from pathlib import Path
 from enum import Enum
 from typing import Literal
 
@@ -63,6 +66,9 @@ class KillSwitchReceipt(BaseModel):
     operator_approved: bool
     risk_service_healthy: bool
     portfolio_reconciled: bool
+    operator_approval_receipt_sha256: str | None = None
+    risk_service_health_receipt_sha256: str | None = None
+    portfolio_reconciliation_receipt_sha256: str | None = None
     previous_receipt_sha256: str | None = None
     receipt_sha256: str
 
@@ -79,12 +85,16 @@ class KillSwitchReceipt(BaseModel):
             raise ValueError("kill-switch history must begin with a genesis activation")
         if self.generation > 1:
             _hash(self.previous_receipt_sha256, "previous kill-switch receipt")
-        if self.action == "CLEAR" and not (
-            self.operator_approved
-            and self.risk_service_healthy
-            and self.portfolio_reconciled
-        ):
-            raise ValueError("kill-switch clear requires explicit safe reauthorization")
+        if self.action == "CLEAR":
+            if not (
+                self.operator_approved
+                and self.risk_service_healthy
+                and self.portfolio_reconciled
+            ):
+                raise ValueError("kill-switch clear requires explicit safe reauthorization")
+            _hash(self.operator_approval_receipt_sha256, "kill-switch operator approval receipt")
+            _hash(self.risk_service_health_receipt_sha256, "kill-switch risk health receipt")
+            _hash(self.portfolio_reconciliation_receipt_sha256, "kill-switch portfolio reconciliation receipt")
         _hash(self.receipt_sha256, "kill-switch receipt")
         return self
 
@@ -98,6 +108,9 @@ def make_kill_switch_transition(
     operator_approved: bool = False,
     risk_service_healthy: bool = False,
     portfolio_reconciled: bool = False,
+    operator_approval_receipt_sha256: str | None = None,
+    risk_service_health_receipt_sha256: str | None = None,
+    portfolio_reconciliation_receipt_sha256: str | None = None,
 ) -> KillSwitchReceipt:
     """Append one hash-chained activation or explicitly authorized clear."""
     if action not in ("ACTIVATE", "CLEAR"):
@@ -135,6 +148,9 @@ def make_kill_switch_transition(
         "operator_approved": operator_approved,
         "risk_service_healthy": risk_service_healthy,
         "portfolio_reconciled": portfolio_reconciled,
+        "operator_approval_receipt_sha256": operator_approval_receipt_sha256,
+        "risk_service_health_receipt_sha256": risk_service_health_receipt_sha256,
+        "portfolio_reconciliation_receipt_sha256": portfolio_reconciliation_receipt_sha256,
         "previous_receipt_sha256": previous_hash,
     }
     return KillSwitchReceipt(**payload, receipt_sha256=_digest(payload))
