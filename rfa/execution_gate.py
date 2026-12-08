@@ -87,6 +87,8 @@ def apply(doc: dict) -> dict:
         reasons.append("malformed_order_plan")
     if plan.get("mode") != "paper_only" or plan.get("status") != "candidate_paper_only":
         reasons.append("order_plan_not_ready")
+    if plan.get("execution_mode") != "PAPER_TRADING":
+        reasons.append("execution_mode_not_explicit_paper")
 
     # Neither a serialized gate nor an optimistic planner status establishes
     # budget compliance. Always recompute both on the exact same input.
@@ -236,6 +238,7 @@ def apply(doc: dict) -> dict:
         out["order_plan"]["new_risk_authorized"] = False
         out["order_plan"]["order_submission_authorized"] = False
     out["execution_gate"] = {
+        "execution_mode": "PAPER_TRADING",
         "paper_plan_valid": not reasons,
         "broker_execution_allowed": False,
         "new_risk_authorized": False,

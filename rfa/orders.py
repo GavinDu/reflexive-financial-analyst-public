@@ -147,6 +147,7 @@ def apply(doc: dict) -> dict:
     base = {
         "status": "not_ready",
         "mode": "paper_only",
+        "execution_mode": "PAPER_TRADING",
         "orders": [],
         "blocked": blocked,
         "broker_execution_allowed": False,

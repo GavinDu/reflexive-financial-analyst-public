@@ -368,3 +368,16 @@ def test_installed_gate_orders_and_last_hop_block_malformed_shapes(change, reaso
     assert not result["execution_gate"]["paper_plan_valid"]
     assert not result["execution_gate"]["broker_execution_allowed"]
     assert not result["execution_gate"]["order_submission_authorized"]
+
+
+@pytest.mark.parametrize("mode", ["LIVE", "OFFLINE_SIMULATION", None])
+def test_last_hop_requires_explicit_paper_trading_mode(mode):
+    planned = orders(fixture())
+    assert planned["order_plan"]["execution_mode"] == "PAPER_TRADING"
+    forged = deepcopy(planned)
+    forged["order_plan"]["execution_mode"] = mode
+    checked = execution_gate(forged)["execution_gate"]
+    assert checked["paper_plan_valid"] is False
+    assert "execution_mode_not_explicit_paper" in checked["reason_codes"]
+    assert checked["broker_execution_allowed"] is False
+    assert checked["order_submission_authorized"] is False
