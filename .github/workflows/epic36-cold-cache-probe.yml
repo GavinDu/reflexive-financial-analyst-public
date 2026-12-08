@@ -22,8 +22,6 @@ jobs:
         id: setup-python
         with:
           python-version: '3.13.18'
-          cache: pip
-          cache-dependency-path: scripts/ci/cold-cache-probe-key.txt
       - name: Verify isolated cold-cache key
         run: |
           test -f scripts/ci/cold-cache-probe-key.txt
