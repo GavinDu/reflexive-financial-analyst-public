@@ -561,7 +561,7 @@ def run_daily(
             indent=2,
             allow_nan=False,
         )
-        + "\\n",
+        + "\n",
         encoding="utf-8",
     )
     result["provenance_artifact_path"] = str(provenance_path)
