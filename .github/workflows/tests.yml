@@ -15,8 +15,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: rfa-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  group: rfa-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 
 env:
   PYTHON_VERSION: "3.13.18"
@@ -502,14 +502,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts/qualification
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" > artifacts/qualification/workflow-run.json
-          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
           gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/tests.yml" > artifacts/qualification/workflow-definition.json
-          python - <<'PY'
-          import json, os, subprocess
+          for attempt in $(seq 1 18); do
+            gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
+            if python - <<'PY'
+          import json, os, subprocess, sys
           from pathlib import Path
-          from rfa.e2e.qualification import receipt_from_github
+          from rfa.e2e.qualification import (
+              OPTIONAL_QUALIFICATION_JOBS,
+              REQUIRED_QUALIFICATION_JOBS,
+              REQUIRED_QUALIFICATION_STEPS,
+              qualify_receipt,
+              receipt_from_github,
+          )
           run = json.loads(Path("artifacts/qualification/workflow-run.json").read_text())
           pages = json.loads(Path("artifacts/qualification/workflow-job-pages.json").read_text())
           definition = json.loads(Path("artifacts/qualification/workflow-definition.json").read_text())
@@ -524,38 +532,34 @@ jobs:
           assert run["head_sha"] == tested_sha, "workflow API head SHA differs from tested source"
           assert checkout_sha == tested_sha, "checkout SHA differs from tested source"
           assert run.get("path") == ".github/workflows/tests.yml"
-          required_jobs = [
-              "Python 3.13.18 and dependency validation",
-              "Full Ruff lint gate",
-              "Python compilation",
-              "Full original pytest suite (warnings are errors)",
-              "Offline synthetic application and RFA document E2E",
-              "Native VectorBT 1.2.1",
-              "Native NautilusTrader 2.0.0rc10",
-              "Cross-engine comparison on identical synthetic inputs",
-              "Quant accounting and reconciliation",
-              "Dependency security audit",
-              "Package build and clean installation",
-          ]
           receipt = receipt_from_github(
               run, pages, workflow_sha=os.environ["GITHUB_WORKFLOW_SHA"]
           )
           receipt["repository"] = os.environ["GITHUB_REPOSITORY"]
           receipt["branch"] = os.environ["RFA_TESTED_BRANCH"]
           receipt["checkout_sha"] = checkout_sha
-          receipt["required_jobs"] = required_jobs
-          optional_jobs = ["Exact-HEAD qualification and evidence archive"]
+          receipt["required_jobs"] = list(REQUIRED_QUALIFICATION_JOBS)
+          receipt["optional_jobs"] = list(OPTIONAL_QUALIFICATION_JOBS)
           actual_names = [job["name"] for job in receipt["jobs"]]
-          expected_names = set(required_jobs) | set(optional_jobs)
-          assert len(actual_names) == len(set(actual_names)), "duplicate workflow job names"
-          assert set(actual_names) == expected_names, "workflow job inventory differs from the explicit required/optional contract"
-          receipt["optional_jobs"] = optional_jobs
+          expected_names = set(REQUIRED_QUALIFICATION_JOBS) | set(OPTIONAL_QUALIFICATION_JOBS)
+          if len(actual_names) != len(set(actual_names)) or set(actual_names) != expected_names:
+              print("workflow job inventory has not converged to the declared contract")
+              sys.exit(1)
           for job in receipt["jobs"]:
-              job["required"] = job.get("name") in required_jobs
-          assert receipt["pagination"]["complete"], "GitHub job pagination is incomplete"
-          assert receipt["pagination"]["retrieved_total"] == len(receipt["jobs"])
+              job["required"] = job.get("name") in REQUIRED_QUALIFICATION_JOBS
+          qualification = qualify_receipt(
+              receipt,
+              expected_sha=tested_sha,
+              required_jobs=REQUIRED_QUALIFICATION_JOBS,
+              required_steps=REQUIRED_QUALIFICATION_STEPS,
+              expected_run_id=int(os.environ["GITHUB_RUN_ID"]),
+              expected_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+          )
           Path("artifacts/qualification/workflow-receipt.json").write_text(
               json.dumps(receipt, sort_keys=True, indent=2) + "\n"
+          )
+          Path("artifacts/qualification/qualification.json").write_text(
+              json.dumps(qualification, sort_keys=True, indent=2) + "\n"
           )
           evidence = {
               "repository": receipt["repository"],
@@ -577,7 +581,19 @@ jobs:
           Path("artifacts/qualification/workflow-evidence.json").write_text(
               json.dumps(evidence, sort_keys=True, indent=2) + "\n"
           )
+          print(json.dumps(qualification, sort_keys=True))
+          sys.exit(0 if qualification["qualified"] else 1)
           PY
+            then
+              echo "Captured complete exact-HEAD job receipts on attempt ${attempt}"
+              break
+            fi
+            if [[ "${attempt}" -eq 18 ]]; then
+              echo "GitHub job-step receipt data did not converge after 90 seconds" >&2
+              exit 1
+            fi
+            sleep 5
+          done
       - name: Validate exact-HEAD workflow and job receipts
         if: always()
         run: |

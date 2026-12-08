@@ -10,6 +10,73 @@ from typing import Any
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 EXPECTED_WORKFLOW_PATH = ".github/workflows/tests.yml"
+REQUIRED_QUALIFICATION_JOBS = (
+    "Python 3.13.18 and dependency validation",
+    "Full Ruff lint gate",
+    "Python compilation",
+    "Full original pytest suite (warnings are errors)",
+    "Offline synthetic application and RFA document E2E",
+    "Native VectorBT 1.2.1",
+    "Native NautilusTrader 2.0.0rc10",
+    "Cross-engine comparison on identical synthetic inputs",
+    "Quant accounting and reconciliation",
+    "Dependency security audit",
+    "Package build and clean installation",
+)
+OPTIONAL_QUALIFICATION_JOBS = (
+    "Exact-HEAD qualification and evidence archive",
+)
+REQUIRED_QUALIFICATION_STEPS = {
+    "Python 3.13.18 and dependency validation": (
+        "Verify exact CPython interpreter",
+        "Install core application and test dependencies",
+        "Verify package metadata and entry points",
+    ),
+    "Full Ruff lint gate": (
+        "Verify exact CPython interpreter",
+        "Enforce full repository lint",
+    ),
+    "Python compilation": (
+        "Verify exact CPython interpreter",
+        "Compile every project package and test",
+    ),
+    "Full original pytest suite (warnings are errors)": (
+        "Verify exact CPython interpreter",
+        "Run complete test suite without warning suppression",
+    ),
+    "Offline synthetic application and RFA document E2E": (
+        "Verify exact CPython interpreter",
+        "Run documented offline E2E runner",
+    ),
+    "Native VectorBT 1.2.1": (
+        "Verify exact CPython interpreter",
+        "Verify exact native engine version",
+        "Execute actual VectorBT order and fill path",
+    ),
+    "Native NautilusTrader 2.0.0rc10": (
+        "Verify exact CPython interpreter",
+        "Verify exact native engine version",
+        "Execute native v2 engine, clock, order, fee and accounting tests",
+    ),
+    "Cross-engine comparison on identical synthetic inputs": (
+        "Verify exact CPython interpreter",
+        "Verify exact native engine versions",
+        "Run same-input cross-engine comparisons",
+    ),
+    "Quant accounting and reconciliation": (
+        "Verify exact CPython interpreter",
+        "Reconcile cash, positions, fees, fills and paper-only constraints",
+    ),
+    "Dependency security audit": (
+        "Verify exact CPython interpreter",
+        "Audit resolved installed dependencies",
+    ),
+    "Package build and clean installation": (
+        "Verify exact CPython interpreter",
+        "Build wheel and source distribution",
+        "Install wheel into isolated target and inspect entry points",
+    ),
+}
 MAX_WORKFLOW_ATTEMPTS = 3
 SUCCESS = {"success"}
 KNOWN_CONCLUSIONS = {
