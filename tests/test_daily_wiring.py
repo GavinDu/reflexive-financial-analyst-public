@@ -1,6 +1,8 @@
 """Daily-loop wiring: offhours gauge attached; regime honesty when the
 macro feed is missing (quant-lead review N2/N4, 2026-10-23)."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -61,6 +63,22 @@ def test_regime_none_and_degraded_when_macro_missing(syn, monkeypatch, tmp_path)
 def test_regime_present_with_macro(syn, monkeypatch, tmp_path):
     res = _run(syn, monkeypatch, tmp_path, syn["macro"])
     assert isinstance(res["regime"], str) and res["regime"]
+
+
+
+def test_daily_briefing_exposes_point_in_time_source_receipt_digests(
+    syn, monkeypatch, tmp_path
+):
+    result = _run(syn, monkeypatch, tmp_path, syn["macro"])
+    provenance = result["data_provenance"]
+    assert provenance["price"]["use_receipt_count"] > 0
+    assert provenance["price"]["use_receipts_sha256"]
+    assert provenance["macro"]["use_receipt_count"] > 0
+    assert provenance["macro"]["use_receipts_sha256"]
+    briefing = Path(result["briefing_path"]).read_text()
+    assert "## Data provenance" in briefing
+    assert "use-receipt SHA-256" in briefing
+    assert "source receipt SHA-256" in briefing
 
 
 def test_allocation_proposal_respects_caps_and_budget(syn):
