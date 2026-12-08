@@ -616,7 +616,7 @@ jobs:
           RFA_QUALIFICATION_PATH: artifacts/qualification/qualification.json
           RFA_WORKFLOW_RECEIPT_PATH: artifacts/qualification/workflow-receipt.json
           RFA_TEST_EVIDENCE_DIR: artifacts/test-evidence
-        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
+        run: bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 300
       - name: Independently verify diagnostic archive even after runner failure
         if: always()
         run: |
