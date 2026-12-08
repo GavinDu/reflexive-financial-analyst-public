@@ -473,6 +473,8 @@ def test_offline_e2e_environment_strips_secrets_and_uses_private_home(
     monkeypatch.setenv("GITHUB_TOKEN", "must-not-be-inherited")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited")
     monkeypatch.setenv("HTTPS_PROXY", "https://user:password@example.invalid")
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:password@db.invalid")
+    monkeypatch.setenv("BROKER_API_KEY", "must-not-be-inherited")
     monkeypatch.setenv("RFA_TESTED_SHA", "a" * 40)
     isolated_home = tmp_path / "private-home"
     env = _offline_env(tmp_path / "guard", tmp_path / "repo", isolated_home=isolated_home)
@@ -480,6 +482,8 @@ def test_offline_e2e_environment_strips_secrets_and_uses_private_home(
     assert "GITHUB_TOKEN" not in env
     assert "AWS_SECRET_ACCESS_KEY" not in env
     assert "HTTPS_PROXY" not in env
+    assert "DATABASE_URL" not in env
+    assert "BROKER_API_KEY" not in env
     assert env["HOME"] == str(isolated_home)
     assert env["RFA_TESTED_SHA"] == "a" * 40
     assert env["RFA_OFFLINE"] == "1"
