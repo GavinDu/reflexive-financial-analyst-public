@@ -3,7 +3,6 @@ from __future__ import annotations
 import sqlite3
 import stat
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 
