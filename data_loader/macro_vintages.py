@@ -186,7 +186,7 @@ def align_macro_vintages_to_daily(
                         or vintage.revision_id.lower() in {"", "unversioned"}
                     ):
                         continue
-                    availability_time = vintage.first_available_at
+                    availability_time = max(vintage.first_available_at, vintage.ingested_at)
                 else:
                     if not allow_unattested_synthetic:
                         continue
