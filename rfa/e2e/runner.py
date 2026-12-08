@@ -226,6 +226,7 @@ def _run(
 def _offline_env(
     guard: Path, root: Path, *, isolated_home: Path | None = None
 ) -> dict[str, str]:
+    """Build an offline subprocess environment without inherited credentials."""
     env = os.environ.copy()
     sensitive_markers = (
         "TOKEN",
