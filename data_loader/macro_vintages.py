@@ -113,11 +113,21 @@ def align_macro_vintages_to_daily(
         value = float(record["value"])
         if not math.isfinite(value):
             raise ValueError("macro vintage value must be finite")
+        series_id = str(record["series_id"])
+        event_time = pd.Timestamp(record["event_time"])
+        if event_time.tzinfo is None:
+            raise ValueError("macro vintage event time must be timezone-aware")
+        event_time = event_time.tz_convert("UTC")
+        expected_content_sha256 = sha256(
+            f"{series_id}|{event_time.isoformat()}|{value:.17g}".encode()
+        ).hexdigest()
+        if record["content_sha256"] != expected_content_sha256:
+            raise ValueError("macro vintage content hash does not match observation value")
         vintage = make_source_vintage(
             source_id=record["source_id"],
             source_version=record["source_version"],
             observation_id=record["observation_id"],
-            event_time=record["event_time"],
+            event_time=event_time,
             source_published_at=record["source_published_at"],
             first_available_at=record["first_available_at"],
             ingested_at=record["ingested_at"],
@@ -135,7 +145,7 @@ def align_macro_vintages_to_daily(
         source_vintages.append(vintage)
         values_by_receipt[vintage.source_receipt_sha256] = value
         series_by_observation.setdefault(
-            str(record["series_id"]), {}
+            series_id, {}
         ).setdefault(vintage.observation_id, []).append(vintage)
 
     series_ids = sorted(series_by_observation)
