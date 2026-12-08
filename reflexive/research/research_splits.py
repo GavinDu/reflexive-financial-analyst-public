@@ -341,7 +341,10 @@ class HoldoutAccessLedger:
             connection.execute("COMMIT")
             return receipt
         except Exception:
-            connection.execute("ROLLBACK")
+            try:
+                connection.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
             raise
         finally:
             connection.close()
