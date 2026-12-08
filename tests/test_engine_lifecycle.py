@@ -35,6 +35,12 @@ class FakeAdapter:
     def validate(self, config):
         self.calls.append("validate")
 
+    def reset(self):
+        self.calls.append("reset")
+        self.fail_initialize = False
+        self.fail_start = False
+        self.fail_stop = False
+
     def initialize(self, config, register_cleanup, *, timeout_seconds):
         self.calls.append("initialize")
         register_cleanup("clock", lambda: self.cleanup.append("clock"))
@@ -350,3 +356,20 @@ def test_lifecycle_operation_timeouts_must_be_finite_and_positive():
             FakeAdapter(),
             shutdown_timeout_seconds=float("nan"),
         )
+
+
+def test_reinitialization_requires_explicit_adapter_reset_and_releases_old_resources():
+    adapter = FakeAdapter()
+    lifecycle = make_lifecycle(adapter)
+    lifecycle.initialize()
+    lifecycle.start()
+    lifecycle.stop()
+
+    lifecycle.configure({"mode": "OFFLINE_SIMULATION", "cycle": 2})
+    lifecycle.initialize()
+    lifecycle.start()
+    lifecycle.stop()
+
+    assert adapter.calls.count("reset") == 1
+    assert adapter.cleanup == ["feed", "clock", "feed", "clock"]
+    assert lifecycle.state is EngineState.STOPPED
