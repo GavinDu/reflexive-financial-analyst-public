@@ -415,11 +415,15 @@ def _event_digest(payload: dict) -> str:
 def _verify_event_chain(events: list[RunEvent]) -> None:
     previous = None
     previous_time = None
+    event_ids = set()
     for sequence, event in enumerate(events, start=1):
         if type(event.sequence) is not int or event.sequence != sequence:
             raise ValueError("operational event sequence is not contiguous")
         _check_id(event.run_id, "event run_id")
         _check_id(event.event_id, "event_id")
+        if event.event_id in event_ids:
+            raise ValueError("operational event identifiers must be unique within a run")
+        event_ids.add(event.event_id)
         _check_id(event.component, "component")
         if event.event_type not in _EVENT_TYPES or event.severity not in _SEVERITIES:
             raise ValueError("operational event type or severity is invalid")
