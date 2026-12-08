@@ -443,6 +443,7 @@ def test_final_holdout_requires_one_shot_registered_access_receipt(tmp_path):
         [fold],
         trial_family_manifest=trial_manifest,
         holdout_access_receipt=receipt,
+        holdout_access_ledger=ledger,
     )
     assert report["evaluation_role"] == "final_holdout"
     assert report["final_holdout_access_registered"] is True
@@ -494,6 +495,7 @@ def test_final_holdout_rejects_missing_or_wrong_protocol_access_receipt(tmp_path
             [fold],
             trial_family_manifest=trial_manifest,
             holdout_access_receipt=receipt,
+            holdout_access_ledger=ledger,
         )
 
 
@@ -534,3 +536,38 @@ def test_cost_sensitivity_requires_base_cost_and_sorted_unique_multipliers():
         spec(cost_sensitivity_multipliers=(0.5, 1.5, 2.0))
     with pytest.raises(ValidationError, match="unique, positive, sorted"):
         spec(cost_sensitivity_multipliers=(0.5, 1.0, 1.0, 2.0))
+
+
+def test_final_holdout_rejects_receipt_not_recorded_in_supplied_ledger(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    protocol_sha256 = matched_fold_protocol_sha256(experiment, trial_manifest)
+    receipt_ledger = HoldoutAccessLedger(tmp_path / "receipt.sqlite3")
+    receipt = receipt_ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256=protocol_sha256,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="single final holdout evaluation",
+    )
+    empty_ledger = HoldoutAccessLedger(tmp_path / "empty.sqlite3")
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+        },
+    }
+    with pytest.raises(PermissionError, match="absent from durable ledger"):
+        evaluate_matched_folds(
+            experiment,
+            [fold],
+            trial_family_manifest=trial_manifest,
+            holdout_access_receipt=receipt,
+            holdout_access_ledger=empty_ledger,
+        )
