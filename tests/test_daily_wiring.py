@@ -169,3 +169,47 @@ def test_daily_persists_complete_verifiable_provenance_artifact(
     ]
     assert len(price_receipts) == result["data_provenance"]["price"]["use_receipt_count"]
     assert len(macro_receipts) == result["data_provenance"]["macro"]["use_receipt_count"]
+
+    price_summary_rows = [
+        {
+            "source_id": record["vintage"]["source_id"],
+            "source_version": record["vintage"]["source_version"],
+            "observation_id": record["vintage"]["observation_id"],
+            "revision_id": record["vintage"]["revision_id"],
+            "availability_basis": record["availability_basis"],
+            "source_receipt_sha256": record["vintage"]["source_receipt_sha256"],
+            "use_receipt_sha256": record["use_receipt_sha256"],
+        }
+        for record in artifact["price_source_use_receipts"]
+    ]
+    macro_summary_rows = [
+        {
+            "series_id": record["series_id"],
+            "decision_asof": record["decision_asof"],
+            "source_id": record["vintage"]["source_id"],
+            "source_version": record["vintage"]["source_version"],
+            "observation_id": record["vintage"]["observation_id"],
+            "revision_id": record["vintage"]["revision_id"],
+            "license_id": record["vintage"]["license_id"],
+            "license_terms_sha256": record["vintage"]["license_terms_sha256"],
+            "redistribution_allowed": record["vintage"]["redistribution_allowed"],
+            "attribution_required": record["vintage"]["attribution_required"],
+            "content_sha256": record["vintage"]["content_sha256"],
+            "availability_basis": record["availability_basis"],
+            "source_receipt_sha256": record["vintage"]["source_receipt_sha256"],
+            "use_receipt_sha256": record["use_receipt_sha256"],
+        }
+        for record in artifact["macro_source_use_receipts"]
+    ]
+    price_digest = sha256(
+        json.dumps(price_summary_rows, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    macro_digest = sha256(
+        json.dumps(macro_summary_rows, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    assert price_digest == artifact["summary"]["price"]["use_receipts_sha256"]
+    assert macro_digest == artifact["summary"]["macro"]["use_receipts_sha256"]
