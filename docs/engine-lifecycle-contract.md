@@ -36,8 +36,9 @@ again before initialization.
   when one cleanup fails.
 - Partial initialization failure rolls back acquired resources and leaves the
   engine in `FAILED`.
-- Failed engines cannot resume or start without explicit bounded recovery or
-  explicit reconfiguration.
+- Failed/stopped adapters cannot be reused until an explicit adapter `reset`
+  succeeds; otherwise the lifecycle must be discarded and recreated. Failed
+  engines cannot resume or start without explicit bounded recovery or reset.
 - Lifecycle events contain only redacted reason codes and timezone-aware UTC
   timestamps. `to_operations_event()` produces `engine.lifecycle` event kwargs
   accepted by issue #23's append-only operational ledger. They are not
