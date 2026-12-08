@@ -17,6 +17,7 @@ from data_loader.market import (
 )
 from data_loader.source_vintage import (
     make_synthetic_price_vintage_records,
+    source_use_receipt_to_record,
     validate_price_vintage_panel,
 )
 
@@ -324,6 +325,10 @@ def build_state_from_frames(
             }
             for use in price_source_use_receipts
         ],
+        "price_source_use_receipt_records": [
+            source_use_receipt_to_record(use)
+            for use in price_source_use_receipts
+        ],
         "macro_source_receipt": macro_source_receipt,
         "macro_availability_policy": macro.attrs.get(
             "availability_policy", macro.attrs.get("source_provenance_status")
@@ -332,6 +337,10 @@ def build_state_from_frames(
             "point_in_time_attested", False
         ),
         "macro_source_use_receipts": macro.attrs.get("source_use_receipts", []),
+        "macro_source_use_receipt_records": [
+            source_use_receipt_to_record(use)
+            for use in macro.attrs.get("source_use_receipt_objects", [])
+        ],
     }
     state_dict = {
         "close": close,
