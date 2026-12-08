@@ -386,3 +386,56 @@ def test_macro_point_in_time_alignment_rejects_unvintaged_provider_data():
     macro.attrs["vendor_vintages_attested"] = False
     with pytest.raises(ValueError, match="requires source-vintage receipts"):
         align_macro_to_daily(macro, idx)
+
+
+def test_macro_revision_sweep_uses_latest_revision_available_at_each_decision():
+    from hashlib import sha256
+
+    from data_loader.market import align_macro_to_daily
+
+    price_index = pd.date_range("2026-01-01", periods=5, tz="UTC")
+    decisions = price_index + pd.Timedelta(days=1)
+    macro = pd.DataFrame(
+        {"CPIAUCSL": [300.0]},
+        index=pd.DatetimeIndex(["2025-12-31"], tz="UTC"),
+    )
+
+    def revision(value, revision_id, published_at):
+        event_time = pd.Timestamp("2025-12-31T00:00:00Z")
+        published = pd.Timestamp(published_at)
+        content_hash = sha256(
+            f"CPIAUCSL|{event_time.isoformat()}|{value:.17g}".encode()
+        ).hexdigest()
+        return {
+            "source_id": "FRED-ALFRED",
+            "source_version": "ALFRED-v1",
+            "series_id": "CPIAUCSL",
+            "observation_id": f"CPIAUCSL|{event_time.isoformat()}",
+            "event_time": event_time,
+            "source_published_at": published,
+            "first_available_at": published + pd.Timedelta(minutes=1),
+            "ingested_at": published + pd.Timedelta(minutes=2),
+            "revision_id": revision_id,
+            "license_id": "FRED-ALFRED-terms",
+            "license_terms_sha256": sha256(b"ALFRED terms").hexdigest(),
+            "redistribution_allowed": True,
+            "attribution_required": True,
+            "content_sha256": content_hash,
+            "vendor_first_available_attested": True,
+            "availability_evidence_sha256": sha256(
+                f"availability-{revision_id}".encode()
+            ).hexdigest(),
+            "value": value,
+        }
+
+    aligned = align_macro_to_daily(
+        macro,
+        price_index,
+        vintage_records=[
+            revision(300.0, "revision-1", "2026-01-01T12:00:00Z"),
+            revision(310.0, "revision-2", "2026-01-03T12:00:00Z"),
+        ],
+        decision_asof_index=decisions,
+        source_id="FRED-ALFRED",
+    )
+    assert aligned["CPIAUCSL"].tolist() == [300.0, 300.0, 310.0, 310.0, 310.0]
