@@ -842,7 +842,7 @@ def run_e2e(
                     _write_operations_bundle(
                         workspace, evidence, run_receipt, stages, failure=failure
                     )
-                except Exception as diagnostic_exc:
+                except Exception as diagnostic_exc:  # noqa: BLE001
                     failure["diagnostic_bundle_error_type"] = type(diagnostic_exc).__name__
                     _write_json(output_dir / "e2e-failure.json", failure)
                 try:
