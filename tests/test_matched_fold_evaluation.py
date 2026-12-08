@@ -21,7 +21,7 @@ from reflexive.research.research_splits import (
 
 def spec(**edits):
     values = {
-        "assets": ["GLD", "VOO", "TLT", "UUP", "BTC"],
+        "assets": ("GLD", "VOO", "TLT", "UUP", "BTC"),
         "source_panel_sha256": "a" * 64,
         "capacity_volume_source_sha256": "b" * 64,
         "data_split_manifest": make_research_data_split(
@@ -576,11 +576,11 @@ def test_final_holdout_rejects_receipt_not_recorded_in_supplied_ledger(tmp_path)
 
 def test_universe_stability_requires_positive_lift_cost_and_capacity_across_universes():
     first = evaluate_matched_folds(
-        spec(assets=["GLD", "VOO"]),
+        spec(assets=("GLD", "VOO")),
         data(candidate=0.03, baseline=0.01, turnover=0.1),
     )
     second = evaluate_matched_folds(
-        spec(assets=["TLT", "UUP"]),
+        spec(assets=("TLT", "UUP")),
         data(candidate=0.03, baseline=0.01, turnover=0.1),
     )
     result = evaluate_universe_stability([first, second])
