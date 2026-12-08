@@ -38,6 +38,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -74,6 +75,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -104,6 +106,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -122,6 +125,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -129,6 +133,8 @@ jobs:
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
       - name: Install application and test dependencies
+        env:
+          RFA_SETUP_PYTHON_CACHE_HIT: ${{ steps.setup-python.outputs.cache-hit }}
         run: |
           mkdir -p artifacts/performance
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
@@ -162,6 +168,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -169,6 +176,8 @@ jobs:
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
       - name: Install application
+        env:
+          RFA_SETUP_PYTHON_CACHE_HIT: ${{ steps.setup-python.outputs.cache-hit }}
         run: |
           mkdir -p artifacts/performance
           python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
@@ -199,6 +208,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -248,6 +258,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -297,6 +308,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -349,6 +361,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -382,6 +395,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -415,6 +429,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -461,6 +476,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v7
+        id: setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
