@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Measure CI command phases and emit a machine-readable performance receipt."""
 
 from __future__ import annotations
