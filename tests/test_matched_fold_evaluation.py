@@ -7,15 +7,15 @@ from copy import deepcopy
 import pytest
 from pydantic import ValidationError
 
-from reflexive.research.research_splits import (
-    HoldoutAccessLedger,
-    make_research_data_split,
-)
 from reflexive.research.matched_fold_evaluation import (
     MatchedFoldExperiment,
     evaluate_matched_folds,
     evaluate_universe_stability,
     matched_fold_protocol_sha256,
+)
+from reflexive.research.research_splits import (
+    HoldoutAccessLedger,
+    make_research_data_split,
 )
 
 
