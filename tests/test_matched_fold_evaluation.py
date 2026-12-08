@@ -10,13 +10,32 @@ from pydantic import ValidationError
 from reflexive.research.matched_fold_evaluation import (
     MatchedFoldExperiment,
     evaluate_matched_folds,
+    evaluate_universe_stability,
+    matched_fold_protocol_sha256,
+)
+from reflexive.research.research_splits import (
+    HoldoutAccessLedger,
+    make_research_data_split,
 )
 
 
 def spec(**edits):
     values = {
-        "assets": ["GLD", "VOO", "TLT", "UUP", "BTC"],
+        "assets": ("GLD", "VOO", "TLT", "UUP", "BTC"),
         "source_panel_sha256": "a" * 64,
+        "capacity_volume_source_sha256": "b" * 64,
+        "data_split_manifest": make_research_data_split(
+            split_id="rfa-split-2026q1",
+            holdout_id="final-holdout-2026q1",
+            source_panel_sha256="a" * 64,
+            exploratory_start_idx=0,
+            exploratory_end_idx=0,
+            validation_start_idx=22,
+            validation_end_idx=10000,
+            holdout_start_idx=10022,
+            holdout_end_idx=20000,
+            registered_at="2026-01-01T12:00:00Z",
+        ),
         "horizon_sessions": 21,
         "signal_execution_lag_sessions": 1,
         "registered_trials": 3,
@@ -30,10 +49,30 @@ def spec(**edits):
         "min_oos_folds": 12,
     }
     values.update(edits)
+    if (
+        "source_panel_sha256" in edits
+        and "data_split_manifest" not in edits
+    ):
+        split = values["data_split_manifest"]
+        values["data_split_manifest"] = make_research_data_split(
+            split_id=split.split_id,
+            holdout_id=split.holdout_id,
+            source_panel_sha256=values["source_panel_sha256"],
+            exploratory_start_idx=split.exploratory_start_idx,
+            exploratory_end_idx=split.exploratory_end_idx,
+            validation_start_idx=split.validation_start_idx,
+            validation_end_idx=split.validation_end_idx,
+            holdout_start_idx=split.holdout_start_idx,
+            holdout_end_idx=split.holdout_end_idx,
+            registered_at=split.registered_at,
+        )
     return MatchedFoldExperiment(**values)
 
 
-def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
+def data(
+    n=24, *, candidate=0.0, baseline=0.0, turnover=0.0,
+    participation_rate=0.01,
+):
     return [
         {
             "fold_id": f"synthetic-{i:03d}",
@@ -44,9 +83,17 @@ def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
             "test_end_idx": i * 21 + 42,
             "first_action_idx": i * 21 + 22,
             "model_scores": {
-                "candidate": {"gross_return": candidate, "turnover": turnover},
+                "candidate": {
+                    "gross_return": candidate,
+                    "turnover": turnover,
+                    "participation_rate": participation_rate,
+                },
                 **{
-                    b: {"gross_return": baseline, "turnover": turnover}
+                    b: {
+                        "gross_return": baseline,
+                        "turnover": turnover,
+                        "participation_rate": participation_rate,
+                    }
                     for b in ("B0", "B1", "B2")
                 },
             },
@@ -308,3 +355,269 @@ def test_mature_label_does_not_relax_execution_lag_or_oos_overlap():
     rows[1]["test_start_idx"] = rows[0]["test_end_idx"]
     with pytest.raises(ValueError):
         evaluate_matched_folds(spec(), rows)
+
+
+def _registered_trial_manifest(*, count=3, panel="a" * 64):
+    from hashlib import sha256
+
+    from reflexive.research.trial_registry import make_trial_family_manifest
+
+    return make_trial_family_manifest(
+        family_id="momentum-family-2026q1",
+        hypothesis_family="cross-asset momentum",
+        primary_metric="net_21_session_return",
+        source_panel_sha256=panel,
+        registered_at="2026-01-02T12:00:00Z",
+        first_holdout_access_at="2026-01-05T12:00:00Z",
+        trials=[
+            {
+                "trial_id": f"candidate-{i}",
+                "parameter_sha256": sha256(f"params-{i}".encode()).hexdigest(),
+                "source_panel_sha256": panel,
+                "registered_at": "2026-01-01T12:00:00Z",
+            }
+            for i in range(count)
+        ],
+    )
+
+
+def test_multiple_testing_correction_is_bound_to_enumerated_trial_family():
+    manifest = _registered_trial_manifest()
+    report = evaluate_matched_folds(
+        spec(), data(candidate=0.03), trial_family_manifest=manifest
+    )
+    assert report["trial_family_manifest_verified"] is True
+    assert report["trial_family_manifest_sha256"] == manifest.manifest_sha256
+    assert report["trial_count_used_for_correction"] == 3
+    assert report["multiple_testing_family"] == {
+        "baseline_comparisons": 3,
+        "declared_candidate_trials": 3,
+        "adjustment": "Bonferroni",
+        "familywise_alpha": 0.05,
+        "per_comparison_alpha": pytest.approx(0.05 / 9),
+    }
+    assert report["trial_family_completeness_independently_attested"] is False
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+    assert report["promotion_authorized"] is False
+
+
+def test_oos_evaluation_rejects_trial_count_or_panel_mismatch():
+    with pytest.raises(ValueError, match="registered trial count differs"):
+        evaluate_matched_folds(
+            spec(), data(), trial_family_manifest=_registered_trial_manifest(count=2)
+        )
+    with pytest.raises(ValueError, match="source panel differs"):
+        evaluate_matched_folds(
+            spec(),
+            data(),
+            trial_family_manifest=_registered_trial_manifest(panel="b" * 64),
+        )
+
+
+def test_oos_report_discloses_self_declared_trial_count_without_manifest():
+    report = evaluate_matched_folds(spec(), data())
+    assert report["trial_family_manifest_verified"] is False
+    assert report["trial_family_manifest_sha256"] is None
+    assert "trial_family_manifest_missing" in report["reason_codes"]
+    assert report["trial_count_used_for_correction"] == spec().registered_trials
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+
+
+def test_validation_evaluation_cannot_read_final_holdout_indices():
+    fold = data(n=1)[0]
+    fold["test_start_idx"] = 10022
+    fold["test_end_idx"] = 10042
+    fold["first_action_idx"] = 10023
+    with pytest.raises(ValueError, match="outside its declared research split"):
+        evaluate_matched_folds(spec(), [fold])
+
+
+def test_final_holdout_requires_one_shot_registered_access_receipt(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    protocol_sha256 = matched_fold_protocol_sha256(experiment, trial_manifest)
+    ledger = HoldoutAccessLedger(tmp_path / "holdout-access.sqlite3")
+    receipt = ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256=protocol_sha256,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="single final holdout evaluation",
+    )
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+        },
+    }
+    report = evaluate_matched_folds(
+        experiment,
+        [fold],
+        trial_family_manifest=trial_manifest,
+        holdout_access_receipt=receipt,
+        holdout_access_ledger=ledger,
+    )
+    assert report["evaluation_role"] == "final_holdout"
+    assert report["final_holdout_access_registered"] is True
+    assert report["final_holdout_untouched"] is False
+    assert report["holdout_access_receipt_sha256"] == receipt.receipt_sha256
+    assert report["performance_verdict"] == "INCONCLUSIVE"
+    assert report["promotion_authorized"] is False
+
+    with pytest.raises(PermissionError, match="already been accessed"):
+        ledger.record_access(
+            split=experiment.data_split_manifest,
+            protocol_sha256=protocol_sha256,
+            accessed_at="2026-01-06T12:00:00Z",
+            purpose="repeat final holdout evaluation",
+        )
+
+
+def test_final_holdout_rejects_missing_or_wrong_protocol_access_receipt(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+        },
+    }
+    with pytest.raises(PermissionError, match="one-shot access receipt"):
+        evaluate_matched_folds(
+            experiment, [fold], trial_family_manifest=trial_manifest
+        )
+
+    ledger = HoldoutAccessLedger(tmp_path / "wrong-protocol.sqlite3")
+    receipt = ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256="f" * 64,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="mismatched protocol",
+    )
+    with pytest.raises(PermissionError, match="does not match frozen protocol"):
+        evaluate_matched_folds(
+            experiment,
+            [fold],
+            trial_family_manifest=trial_manifest,
+            holdout_access_receipt=receipt,
+            holdout_access_ledger=ledger,
+        )
+
+
+def test_cost_sensitivity_reports_lifts_across_predeclared_cost_multipliers():
+    report = evaluate_matched_folds(
+        spec(), data(candidate=0.03, baseline=0.01, turnover=0.1)
+    )
+    scenarios = report["cost_sensitivity"]
+    assert [item["cost_multiplier"] for item in scenarios] == [0.5, 1.0, 1.5, 2.0]
+    assert [item["effective_total_cost_bps"] for item in scenarios] == [
+        5.0, 10.0, 15.0, 20.0
+    ]
+    for item in scenarios:
+        assert all(
+            lift > 0.0
+            for lift in item["paired_mean_lift_vs_baseline"].values()
+        )
+
+
+def test_capacity_assumptions_are_reported_and_breaches_are_explicit():
+    within_limit = evaluate_matched_folds(
+        spec(max_participation_rate=0.05), data(participation_rate=0.03)
+    )
+    assert within_limit["capacity_assessment"]["verdict"] == "WITHIN_DECLARED_LIMIT"
+    assert within_limit["capacity_assessment"]["volume_source_independently_attested"] is False
+
+    breached = evaluate_matched_folds(
+        spec(max_participation_rate=0.05), data(participation_rate=0.10)
+    )
+    assert breached["capacity_assessment"]["verdict"] == "FAIL"
+    assert breached["capacity_assessment"]["breach_count"] == 24 * 4
+    assert "modeled_capacity_limit_exceeded" in breached["reason_codes"]
+    assert breached["promotion_authorized"] is False
+
+
+def test_cost_sensitivity_requires_base_cost_and_sorted_unique_multipliers():
+    with pytest.raises(ValidationError, match="include 1.0"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.5, 2.0))
+    with pytest.raises(ValidationError, match="unique, positive, sorted"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.0, 1.0, 2.0))
+    with pytest.raises(ValidationError, match="unique, positive, sorted"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.0, 10.1))
+
+
+def test_final_holdout_rejects_receipt_not_recorded_in_supplied_ledger(tmp_path):
+    experiment = spec(evaluation_role="final_holdout")
+    trial_manifest = _registered_trial_manifest()
+    protocol_sha256 = matched_fold_protocol_sha256(experiment, trial_manifest)
+    receipt_ledger = HoldoutAccessLedger(tmp_path / "receipt.sqlite3")
+    receipt = receipt_ledger.record_access(
+        split=experiment.data_split_manifest,
+        protocol_sha256=protocol_sha256,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="single final holdout evaluation",
+    )
+    empty_ledger = HoldoutAccessLedger(tmp_path / "empty.sqlite3")
+    fold = {
+        "fold_id": "final-holdout",
+        "train_end_idx": 10000,
+        "test_start_idx": 10022,
+        "test_end_idx": 10042,
+        "first_action_idx": 10023,
+        "model_scores": {
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+        },
+    }
+    with pytest.raises(PermissionError, match="absent from durable ledger"):
+        evaluate_matched_folds(
+            experiment,
+            [fold],
+            trial_family_manifest=trial_manifest,
+            holdout_access_receipt=receipt,
+            holdout_access_ledger=empty_ledger,
+        )
+
+
+def test_universe_stability_requires_positive_lift_cost_and_capacity_across_universes():
+    first = evaluate_matched_folds(
+        spec(assets=("GLD", "VOO")),
+        data(candidate=0.03, baseline=0.01, turnover=0.1),
+    )
+    second = evaluate_matched_folds(
+        spec(assets=("TLT", "UUP")),
+        data(candidate=0.03, baseline=0.01, turnover=0.1),
+    )
+    result = evaluate_universe_stability([first, second])
+    assert result["universe_count"] == 2
+    assert result["stability_verdict"] == "POSITIVE_ACROSS_DECLARED_UNIVERSES"
+    assert result["performance_verdict"] == "INCONCLUSIVE"
+    assert result["promotion_authorized"] is False
+    assert result["broker_execution_allowed"] is False
+
+
+def test_universe_stability_fails_on_one_universe_negative_or_duplicate():
+    positive = evaluate_matched_folds(
+        spec(assets=("GLD", "VOO")), data(candidate=0.03, baseline=0.01)
+    )
+    negative = evaluate_matched_folds(
+        spec(assets=("TLT", "UUP")), data(candidate=-0.02, baseline=0.01)
+    )
+    result = evaluate_universe_stability([positive, negative])
+    assert result["stability_verdict"] == "NOT_ROBUST_ACROSS_DECLARED_UNIVERSES"
+    with pytest.raises(ValueError, match="duplicate universe"):
+        evaluate_universe_stability([positive, positive])
