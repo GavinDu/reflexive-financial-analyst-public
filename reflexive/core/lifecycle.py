@@ -56,6 +56,8 @@ class EngineAdapter(Protocol):
 
     def validate(self, config: Mapping[str, Any]) -> None: ...
 
+    def reset(self) -> None: ...
+
     def initialize(
         self,
         config: Mapping[str, Any],
@@ -267,6 +269,13 @@ class EngineLifecycle:
                 raise InvalidTransitionError(
                     f"cannot configure an engine from {self._state.value}"
                 )
+            if self._state in {EngineState.STOPPED, EngineState.FAILED}:
+                reset = getattr(self.adapter, "reset", None)
+                if not callable(reset):
+                    raise LifecycleError(
+                        "stopped or failed adapter must implement explicit reset"
+                    )
+                reset()
             self._config = dict(config)
             self._resources.clear()
             self._resource_names.clear()
