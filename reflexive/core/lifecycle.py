@@ -6,6 +6,7 @@ adapter declares its own capabilities and owns its engine-specific behavior.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -56,19 +57,27 @@ class EngineAdapter(Protocol):
     def validate(self, config: Mapping[str, Any]) -> None: ...
 
     def initialize(
-        self, config: Mapping[str, Any], register_cleanup: RegisterCleanup
+        self,
+        config: Mapping[str, Any],
+        register_cleanup: RegisterCleanup,
+        *,
+        timeout_seconds: float,
     ) -> None: ...
 
-    def start(self) -> None: ...
+    def start(self, *, timeout_seconds: float) -> None: ...
 
-    def pause(self) -> None: ...
+    def pause(self, *, timeout_seconds: float) -> None: ...
 
-    def resume(self) -> None: ...
+    def resume(self, *, timeout_seconds: float) -> None: ...
 
-    def stop(self) -> None: ...
+    def stop(self, *, timeout_seconds: float) -> None: ...
 
     def recover(
-        self, config: Mapping[str, Any], register_cleanup: RegisterCleanup
+        self,
+        config: Mapping[str, Any],
+        register_cleanup: RegisterCleanup,
+        *,
+        timeout_seconds: float,
     ) -> bool: ...
 
 
@@ -160,12 +169,26 @@ class EngineLifecycle:
         *,
         required_capabilities: Iterable[str] = (),
         max_recovery_attempts: int = 1,
+        operation_timeout_seconds: float = 30.0,
+        shutdown_timeout_seconds: float = 15.0,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         if not isinstance(engine_id, str) or not _SAFE_ID.fullmatch(engine_id):
             raise ValueError("engine_id must be a bounded non-sensitive identifier")
         if type(max_recovery_attempts) is not int or max_recovery_attempts < 0:
             raise ValueError("max_recovery_attempts must be a non-negative integer")
+        if (
+            type(operation_timeout_seconds) not in (int, float)
+            or not math.isfinite(operation_timeout_seconds)
+            or operation_timeout_seconds <= 0
+        ):
+            raise ValueError("operation_timeout_seconds must be finite and positive")
+        if (
+            type(shutdown_timeout_seconds) not in (int, float)
+            or not math.isfinite(shutdown_timeout_seconds)
+            or shutdown_timeout_seconds <= 0
+        ):
+            raise ValueError("shutdown_timeout_seconds must be finite and positive")
         if not callable(clock):
             raise TypeError("clock must be callable")
         self.engine_id = engine_id.strip()
@@ -177,6 +200,8 @@ class EngineLifecycle:
         ):
             raise ValueError("required capabilities must be non-empty strings")
         self.max_recovery_attempts = max_recovery_attempts
+        self.operation_timeout_seconds = float(operation_timeout_seconds)
+        self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self._clock = clock
         self._state = EngineState.UNINITIALIZED
         self._config: dict[str, Any] = {}
@@ -334,7 +359,11 @@ class EngineLifecycle:
                 validate = getattr(self.adapter, "validate", None)
                 if callable(validate):
                     validate(dict(self._config))
-                self.adapter.initialize(dict(self._config), self.register_cleanup)
+                self.adapter.initialize(
+                    dict(self._config),
+                    self.register_cleanup,
+                    timeout_seconds=self.operation_timeout_seconds,
+                )
                 readiness = getattr(self.adapter, "is_ready", None)
                 if callable(readiness) and readiness() is not True:
                     raise LifecycleError("adapter readiness check did not pass")
@@ -356,7 +385,7 @@ class EngineLifecycle:
                     f"cannot start an engine from {self._state.value}"
                 )
             try:
-                self.adapter.start()
+                self.adapter.start(timeout_seconds=self.operation_timeout_seconds)
                 self._transition(EngineState.RUNNING, "engine-started")
             except Exception as exc:
                 cleanup_errors = self._fail("start-failed")
@@ -377,7 +406,7 @@ class EngineLifecycle:
             if not callable(pause):
                 raise CapabilityError("engine adapter does not implement pause")
             try:
-                pause()
+                pause(timeout_seconds=self.operation_timeout_seconds)
                 self._transition(EngineState.PAUSED, "engine-paused")
             except Exception as exc:
                 cleanup_errors = self._fail("pause-failed")
@@ -398,7 +427,7 @@ class EngineLifecycle:
             if not callable(resume):
                 raise CapabilityError("engine adapter does not implement resume")
             try:
-                resume()
+                resume(timeout_seconds=self.operation_timeout_seconds)
                 self._transition(EngineState.RUNNING, "engine-resumed")
             except Exception as exc:
                 cleanup_errors = self._fail("resume-failed")
@@ -422,7 +451,11 @@ class EngineLifecycle:
             self._transition(EngineState.RECOVERING, "recovery-started")
             try:
                 self._validate_capabilities()
-                recovered = recover(dict(self._config), self.register_cleanup)
+                recovered = recover(
+                    dict(self._config),
+                    self.register_cleanup,
+                    timeout_seconds=self.operation_timeout_seconds,
+                )
                 if recovered is not True:
                     raise LifecycleError("adapter did not confirm successful recovery")
                 readiness = getattr(self.adapter, "is_ready", None)
@@ -466,7 +499,7 @@ class EngineLifecycle:
             stop = getattr(self.adapter, "stop", None)
             if callable(stop):
                 try:
-                    stop()
+                    stop(timeout_seconds=self.shutdown_timeout_seconds)
                 except Exception as exc:
                     errors.append(
                         LifecycleError(f"adapter stop failed: {type(exc).__name__}")
@@ -526,6 +559,8 @@ class EngineOrchestrator:
         required_capabilities: Iterable[str] = (),
         adapter_name: str | None = None,
         max_recovery_attempts: int = 1,
+        operation_timeout_seconds: float = 30.0,
+        shutdown_timeout_seconds: float = 15.0,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> EngineLifecycle:
         required = frozenset(required_capabilities)
@@ -575,6 +610,8 @@ class EngineOrchestrator:
                 adapter,
                 required_capabilities=required,
                 max_recovery_attempts=max_recovery_attempts,
+                operation_timeout_seconds=operation_timeout_seconds,
+                shutdown_timeout_seconds=shutdown_timeout_seconds,
                 clock=clock,
             )
             lifecycle.configure(config)
