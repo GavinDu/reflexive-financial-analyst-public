@@ -183,7 +183,7 @@ jobs:
       - name: Run documented offline E2E runner
         run: python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase offline-synthetic-e2e -- bash scripts/ci/run_offline_e2e.sh --output-dir artifacts/e2e --timeout 90
       - name: Benchmark deterministic synthetic simulation throughput
-        run: python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase deterministic-simulation-benchmark -- python scripts/ci/benchmark_simulation.py --output artifacts/performance/simulation-benchmark.json
+        run: python scripts/ci/performance.py run --receipt artifacts/performance/core-e2e-phases.jsonl --phase deterministic-simulation-benchmark -- bash scripts/ci/run_offline_e2e.sh -- python scripts/ci/benchmark_simulation.py --output artifacts/performance/simulation-benchmark.json
       - name: Summarize CI performance measurements
         if: always()
         run: python scripts/ci/performance.py summary --receipt artifacts/performance/core-e2e-phases.jsonl --output artifacts/performance/core-e2e-summary.json
