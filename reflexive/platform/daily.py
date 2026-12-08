@@ -523,6 +523,49 @@ def run_daily(
     outdir = Path(briefing_dir)
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / f"{day}.md").write_text(md)
+
+    # Persist the complete receipt collection separately from the concise
+    # Markdown summary. Every record is rehydrated and verified before it is
+    # written, so a report digest never stands in for the receipt payload.
+    from data_loader.source_vintage import source_use_receipt_from_record
+
+    provenance = state.data_provenance if state is not None else {}
+    price_receipts = provenance.get("price_source_use_receipt_records", [])
+    macro_receipts = provenance.get("macro_source_use_receipt_records", [])
+    for record in [*price_receipts, *macro_receipts]:
+        source_use_receipt_from_record(record)
+    provenance_artifact = {
+        "schema": "rfa/daily-source-provenance/1",
+        "report_id": f"daily:{day}:{os.environ.get('GITHUB_RUN_ID', 'manual')}",
+        "report_date": day,
+        "run_id": os.environ.get("GITHUB_RUN_ID"),
+        "commit_sha": os.environ.get("RFA_TESTED_SHA") or os.environ.get("GITHUB_SHA"),
+        "price_source_use_receipts": price_receipts,
+        "macro_source_use_receipts": macro_receipts,
+        "summary": result["data_provenance"],
+    }
+    provenance_bytes = json.dumps(
+        provenance_artifact,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    provenance_artifact["artifact_sha256"] = hashlib.sha256(
+        provenance_bytes
+    ).hexdigest()
+    provenance_path = outdir / f"{day}.provenance.json"
+    provenance_path.write_text(
+        json.dumps(
+            provenance_artifact,
+            sort_keys=True,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\\n",
+        encoding="utf-8",
+    )
+    result["provenance_artifact_path"] = str(provenance_path)
+    result["provenance_artifact_sha256"] = provenance_artifact["artifact_sha256"]
     result["briefing_path"] = str(outdir / f"{day}.md")
     result["briefing_markdown"] = md
     return result
