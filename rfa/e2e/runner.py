@@ -205,7 +205,7 @@ def _run(
     cwd: Path,
     env: dict[str, str],
     input_text: str | None = None,
-    timeout: int = 90,
+    timeout: int = 300,
 ) -> subprocess.CompletedProcess[str]:
     if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
         raise ValueError(
@@ -267,6 +267,8 @@ def _offline_env(
             "RFA_LIVE_DATA_DISABLED": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONWARNINGS": "error",
+            "PYTHONUNBUFFERED": "1",
+            "RFA_E2E_PROFILE": "1",
         }
     )
     return env
@@ -452,7 +454,7 @@ def run_e2e(
     output_dir: Path,
     seed: int = FIXTURE_SEED,
     asof: str = DEFAULT_ASOF,
-    timeout: int = 90,
+    timeout: int = 300,
 ) -> dict[str, Any]:
     _verify_runtime()
     if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
@@ -680,16 +682,54 @@ def run_e2e(
             )
             stages.append({"id": "paper-only-safety", "status": "passed"})
 
-            app = _run(
-                [
-                    sys.executable,
-                    str(root / "reflexive_macro_strategy.py"),
-                    "--synthetic",
-                ],
-                cwd=root,
-                env=env,
-                timeout=timeout,
-            )
+            try:
+                app = _run(
+                    [
+                        sys.executable,
+                        str(root / "reflexive_macro_strategy.py"),
+                        "--synthetic",
+                    ],
+                    cwd=root,
+                    env=env,
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired as exc:
+                def decode_partial(value: str | bytes | None) -> str:
+                    if value is None:
+                        return ""
+                    if isinstance(value, bytes):
+                        return value.decode("utf-8", errors="replace")
+                    return value
+
+                partial_stdout = decode_partial(exc.stdout)
+                partial_stderr = decode_partial(exc.stderr)
+                output_limit = 64 * 1024
+                stdout_bytes = partial_stdout.encode("utf-8")
+                stderr_bytes = partial_stderr.encode("utf-8")
+                (evidence / "synthetic-app.stdout").write_text(
+                    partial_stdout[-output_limit:], encoding="utf-8"
+                )
+                (evidence / "synthetic-app.stderr").write_text(
+                    partial_stderr[-output_limit:], encoding="utf-8"
+                )
+                _write_json(
+                    evidence / "synthetic-app-timeout.json",
+                    {
+                        "schema": "rfa-e2e-subprocess-timeout/1",
+                        "stage": "synthetic-application",
+                        "timeout_seconds": timeout,
+                        "stdout_bytes": len(stdout_bytes),
+                        "stderr_bytes": len(stderr_bytes),
+                        "stdout_sha256": _sha(stdout_bytes),
+                        "stderr_sha256": _sha(stderr_bytes),
+                        "stdout_tail_truncated": len(stdout_bytes) > output_limit,
+                        "stderr_tail_truncated": len(stderr_bytes) > output_limit,
+                    },
+                )
+                raise RuntimeError(
+                    "synthetic application timed out; bounded partial stdout/stderr "
+                    "and full-stream digests were persisted to the E2E evidence"
+                ) from exc
             (evidence / "synthetic-app.stdout").write_text(app.stdout, encoding="utf-8")
             (evidence / "synthetic-app.stderr").write_text(app.stderr, encoding="utf-8")
             if app.returncode != 0:
@@ -909,7 +949,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", default="artifacts/e2e")
     parser.add_argument("--seed", type=int, default=FIXTURE_SEED)
     parser.add_argument("--asof", default=DEFAULT_ASOF)
-    parser.add_argument("--timeout", type=int, default=90)
+    parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args(argv)
     try:
         result = run_e2e(
