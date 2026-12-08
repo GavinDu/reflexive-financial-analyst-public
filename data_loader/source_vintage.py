@@ -444,7 +444,8 @@ def make_synthetic_price_vintage_records(close) -> list[dict]:
             instrument_id = str(instrument)
             if not instrument_id or "|" in instrument_id:
                 raise ValueError(
-                    "price instrument identity must be non-empty and cannot contain the observation delimiter"
+                    "price instrument identity must be non-empty and cannot contain "
+                    "the observation delimiter"
                 )
             value = float(raw_value)
             if not math.isfinite(value):
@@ -501,7 +502,10 @@ def validate_price_vintage_panel(
         event_time = _utc(record["event_time"], "event_time")
         expected_observation_id = f"{instrument_id}|{event_time.isoformat()}"
         if record["observation_id"] != expected_observation_id:
-            raise ValueError("price vintage observation identity does not match instrument and event time")
+            raise ValueError(
+                "price vintage observation identity does not match "
+                "instrument and event time"
+            )
         vintage = make_source_vintage(
             source_id=record["source_id"],
             source_version=record["source_version"],

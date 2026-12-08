@@ -127,7 +127,10 @@ def align_macro_vintages_to_daily(
             raise ValueError("macro series identity is invalid")
         expected_observation_id = f"{series_id}|{event_time.isoformat()}"
         if record["observation_id"] != expected_observation_id:
-            raise ValueError("macro observation identity does not match series and event time")
+            raise ValueError(
+                "macro observation identity does not match "
+                "series and event time"
+            )
         expected_content_sha256 = sha256(
             f"{series_id}|{event_time.isoformat()}|{value:.17g}".encode()
         ).hexdigest()
