@@ -859,16 +859,36 @@ def top_news_events(
     db = NewsDB(path)
     try:
         since = datetime.now(UTC) - pd.Timedelta(days=since_days)
-        evs = db.query(since=since, min_severity=min_severity, limit=limit)
+        evs = db.query_for_distribution(
+            available_asof=datetime.now(UTC),
+            attribution_provided=True,
+            since=since,
+            min_severity=min_severity,
+            limit=limit,
+        )
         return [
             {
                 "published_at": e.published_at.strftime("%Y-%m-%d"),
                 "source": e.source,
+                "url": e.url,
                 "headline": e.headline,
                 "event_type": e.event_type.value,
                 "sentiment": round(e.sentiment, 2),
                 "severity": round(e.severity, 2),
                 "entities": e.entities,
+                "source_version": e.source_version,
+                "source_revision_id": e.source_revision_id,
+                "vendor_first_available_at": (
+                    e.vendor_first_available_at.isoformat()
+                    if e.vendor_first_available_at is not None
+                    else None
+                ),
+                "vendor_first_available_attested": e.vendor_first_available_attested,
+                "availability_evidence_sha256": e.availability_evidence_sha256,
+                "license_id": e.license_id,
+                "license_terms_sha256": e.license_terms_sha256,
+                "redistribution_allowed": e.redistribution_allowed,
+                "attribution_required": e.attribution_required,
             }
             for e in evs
         ]

@@ -9,6 +9,7 @@ from data_loader.news import (
     EventType,
     NewsDB,
     NewsEvent,
+    top_news_events,
 )
 
 
@@ -137,3 +138,42 @@ def test_news_local_first_observed_uses_database_ingestion_not_fetched_at(tmp_pa
     assert at_ingestion[0].vintage.first_available_at is None
     assert at_ingestion[0].vintage.ingested_at == ingestion_time
     db.close()
+
+
+def test_top_news_events_enforces_distribution_rights_and_preserves_metadata(tmp_path):
+    db = NewsDB(tmp_path / "news-distribution.sqlite3")
+    db.upsert(
+        _event(
+            url="https://researchwire.example/story/1",
+            source_version="researchwire-api-v2",
+            source_revision_id="revision-7",
+            license_id="CC-BY-4.0",
+            license_terms_sha256=sha256(b"CC-BY terms").hexdigest(),
+            redistribution_allowed=True,
+            attribution_required=True,
+        )
+    )
+    db.close()
+
+    events = top_news_events(
+        tmp_path / "news-distribution.sqlite3", since_days=3650
+    )
+    assert len(events) == 1
+    event = events[0]
+    assert event["source"] == "ResearchWire"
+    assert event["url"] == "https://researchwire.example/story/1"
+    assert event["source_version"] == "researchwire-api-v2"
+    assert event["source_revision_id"] == "revision-7"
+    assert event["license_id"] == "CC-BY-4.0"
+    assert event["license_terms_sha256"] == sha256(b"CC-BY terms").hexdigest()
+    assert event["redistribution_allowed"] is True
+    assert event["attribution_required"] is True
+
+
+def test_top_news_events_omits_unlicensed_content_by_failing_closed(tmp_path):
+    db = NewsDB(tmp_path / "news-unlicensed.sqlite3")
+    db.upsert(_event())
+    db.close()
+
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        top_news_events(tmp_path / "news-unlicensed.sqlite3", since_days=3650)
