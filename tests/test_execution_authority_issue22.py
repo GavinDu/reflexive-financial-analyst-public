@@ -223,8 +223,14 @@ def test_kill_switch_history_rejects_broken_chain_and_unauthorized_clear():
         risk_service_healthy=True,
         portfolio_reconciled=True,
     )
+    reactivated = make_kill_switch_transition(
+        cleared,
+        action="ACTIVATE",
+        recorded_at="2026-12-01T14:03:00Z",
+        reason="reactivation after recovery",
+    )
     with pytest.raises(ValueError, match="broken kill-switch transition chain"):
-        verify_kill_switch_history([active, cleared.model_copy(update={"generation": 4})])
+        verify_kill_switch_history([active, reactivated])
 
 
 def test_expired_or_future_paper_permits_cannot_be_reused():
