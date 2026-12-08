@@ -357,6 +357,14 @@ def test_macro_alignment_is_point_in_time():
         require_macro_redistributable(out)
     require_macro_redistributable(out, attribution_provided=True)
 
+    tampered_records = [
+        {**record, "value": record["value"] + 1.0} for record in vintages
+    ]
+    with pytest.raises(ValueError, match="content hash does not match"):
+        align_macro_to_daily(
+            macro, idx, vintage_records=tampered_records, decision_asof_index=idx
+        )
+
     restricted_records = [
         {**record, "redistribution_allowed": False} for record in vintages
     ]
