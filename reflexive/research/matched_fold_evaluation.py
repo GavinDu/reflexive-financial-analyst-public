@@ -245,6 +245,7 @@ def evaluate_matched_folds(
         if trial_family_manifest is not None
         else spec.registered_trials
     )
+    holdout_ledger_history = []
     if spec.evaluation_role == "validation":
         if holdout_access_receipt is not None or holdout_access_ledger is not None:
             raise ValueError("validation evaluation cannot consume final holdout access")
@@ -260,10 +261,10 @@ def evaluate_matched_folds(
                 "final holdout evaluation requires a preregistered trial family, durable ledger and one-shot access receipt"
             )
         verify_holdout_access_receipt(holdout_access_receipt)
-        ledger_history = holdout_access_ledger.history()
+        holdout_ledger_history = holdout_access_ledger.history()
         if not any(
             item.receipt_sha256 == holdout_access_receipt.receipt_sha256
-            for item in ledger_history
+            for item in holdout_ledger_history
         ):
             raise PermissionError("holdout access receipt is absent from durable ledger")
         expected_protocol_sha256 = matched_fold_protocol_sha256(
@@ -395,6 +396,9 @@ def evaluate_matched_folds(
             if holdout_access_receipt is not None
             else None
         ),
+        "holdout_access_ledger_history": [
+            item.model_dump(mode="json") for item in holdout_ledger_history
+        ],
         "folds": [f.model_dump(mode="json") for f in frozen],
     }
     report = {
