@@ -19,7 +19,7 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Mapping
+from collections.abc import Mapping
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -743,8 +743,10 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
         "config_sha256", "execution_mode", "status", "started_at", "finished_at",
         "stable_run_sha256", "receipt_sha256",
     }
-    if not isinstance(raw_receipt, Mapping) or set(raw_receipt) != receipt_fields:
-        raise ValueError("operational run bundle lacks a valid run receipt")
+    if not isinstance(raw_receipt, Mapping):
+        raise TypeError("operational run bundle receipt must be a mapping")
+    if set(raw_receipt) != receipt_fields:
+        raise ValueError("operational run bundle receipt schema is invalid")
     receipt = RunReceipt(
         run_id=raw_receipt["run_id"],
         source_sha=raw_receipt["source_sha"],
@@ -765,7 +767,7 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
     verify_run_receipt(receipt)
     raw_events = bundle.get("events")
     if not isinstance(raw_events, list):
-        raise ValueError("operational run bundle events must be a list")
+        raise TypeError("operational run bundle events must be a list")
     events = []
     for raw in raw_events:
         event_fields = {
@@ -774,12 +776,10 @@ def verify_run_bundle(bundle: Mapping[str, object]) -> None:
             "data_ingestion_id", "order_id", "trace_id", "payload",
             "previous_event_sha256", "event_sha256",
         }
-        if (
-            not isinstance(raw, Mapping)
-            or set(raw) != event_fields
-            or raw.get("schema") != "rfa/operational-event/1"
-        ):
-            raise ValueError("operational run bundle contains an invalid event")
+        if not isinstance(raw, Mapping):
+            raise TypeError("operational run bundle event must be a mapping")
+        if set(raw) != event_fields or raw.get("schema") != "rfa/operational-event/1":
+            raise ValueError("operational run bundle event schema is invalid")
         safe_payload = _safe_payload(raw["payload"])
         events.append(
             RunEvent(
