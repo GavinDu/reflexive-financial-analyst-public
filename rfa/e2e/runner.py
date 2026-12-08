@@ -8,6 +8,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import uuid
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 from rfa.e2e.archive import create_archive, verify_archive
@@ -220,6 +222,78 @@ def _run(
         text=True,
         timeout=timeout,
         check=False,
+    )
+
+
+def _run_streaming(
+    command: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    timeout: int = 300,
+) -> subprocess.CompletedProcess[str]:
+    """Run a child while teeing flushed output to CI and retaining it for evidence."""
+    if type(timeout) is not int or not 1 <= timeout <= MAX_SUBPROCESS_TIMEOUT:
+        raise ValueError(
+            f"subprocess timeout must be between 1 and {MAX_SUBPROCESS_TIMEOUT} seconds"
+        )
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+        start_new_session=(os.name == "posix"),
+    )
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+
+    def pump(stream, target, parts: list[str]) -> None:
+        try:
+            for line in iter(stream.readline, ""):
+                parts.append(line)
+                target.write(line)
+                target.flush()
+        finally:
+            stream.close()
+
+    assert process.stdout is not None and process.stderr is not None
+    stdout_thread = Thread(
+        target=pump, args=(process.stdout, sys.stdout, stdout_parts), daemon=True
+    )
+    stderr_thread = Thread(
+        target=pump, args=(process.stderr, sys.stderr, stderr_parts), daemon=True
+    )
+    stdout_thread.start()
+    stderr_thread.start()
+    try:
+        returncode = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            process.kill()
+        process.wait()
+        stdout_thread.join()
+        stderr_thread.join()
+        raise subprocess.TimeoutExpired(
+            command,
+            timeout,
+            output="".join(stdout_parts),
+            stderr="".join(stderr_parts),
+        ) from exc
+    stdout_thread.join()
+    stderr_thread.join()
+    return subprocess.CompletedProcess(
+        command,
+        returncode,
+        stdout="".join(stdout_parts),
+        stderr="".join(stderr_parts),
     )
 
 
@@ -683,7 +757,12 @@ def run_e2e(
             stages.append({"id": "paper-only-safety", "status": "passed"})
 
             try:
-                app = _run(
+                print(
+                    "RFA_E2E_STAGE synthetic-application start",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                app = _run_streaming(
                     [
                         sys.executable,
                         str(root / "reflexive_macro_strategy.py"),
@@ -692,6 +771,11 @@ def run_e2e(
                     cwd=root,
                     env=env,
                     timeout=timeout,
+                )
+                print(
+                    "RFA_E2E_STAGE synthetic-application complete",
+                    file=sys.stderr,
+                    flush=True,
                 )
             except subprocess.TimeoutExpired as exc:
                 def decode_partial(value: str | bytes | None) -> str:
