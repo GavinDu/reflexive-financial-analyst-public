@@ -136,6 +136,9 @@ class HoldoutAccessReceipt(BaseModel):
     sequence: int = Field(ge=1)
     holdout_id: str = Field(min_length=1, max_length=160)
     split_manifest_sha256: str
+    source_panel_sha256: str
+    holdout_start_idx: int = Field(ge=0)
+    holdout_end_idx: int = Field(ge=0)
     protocol_sha256: str
     accessed_at: str
     purpose: str = Field(min_length=1, max_length=240)
@@ -147,6 +150,9 @@ class HoldoutAccessReceipt(BaseModel):
         if not self.holdout_id.strip() or not self.purpose.strip():
             raise ValueError("holdout access identity and purpose cannot be blank")
         _hash(self.split_manifest_sha256, "holdout split manifest")
+        _hash(self.source_panel_sha256, "holdout source panel")
+        if self.holdout_start_idx > self.holdout_end_idx:
+            raise ValueError("invalid holdout index range")
         _hash(self.protocol_sha256, "holdout protocol")
         _clock(self.accessed_at, "holdout access time")
         if self.sequence == 1 and self.previous_receipt_sha256 is not None:
@@ -172,6 +178,7 @@ def verify_holdout_access_history(receipts: list[HoldoutAccessReceipt]) -> None:
     if len(receipts) > 10000:
         raise ValueError("holdout access history exceeds audit limit")
     seen_holdouts = set()
+    seen_split_ranges = set()
     previous = None
     previous_time = None
     for receipt in receipts:
@@ -179,6 +186,14 @@ def verify_holdout_access_history(receipts: list[HoldoutAccessReceipt]) -> None:
         if receipt.holdout_id in seen_holdouts:
             raise ValueError("final holdout was accessed more than once")
         seen_holdouts.add(receipt.holdout_id)
+        split_range = (
+            receipt.source_panel_sha256,
+            receipt.holdout_start_idx,
+            receipt.holdout_end_idx,
+        )
+        if split_range in seen_split_ranges:
+            raise ValueError("final holdout source-panel range was accessed more than once")
+        seen_split_ranges.add(split_range)
         current_time = _clock(receipt.accessed_at, "holdout access time")
         if previous is None:
             if receipt.sequence != 1 or receipt.previous_receipt_sha256 is not None:
@@ -208,8 +223,12 @@ class HoldoutAccessLedger:
                 CREATE TABLE IF NOT EXISTS holdout_access (
                     sequence INTEGER PRIMARY KEY,
                     holdout_id TEXT NOT NULL UNIQUE,
-                    split_manifest_sha256 TEXT NOT NULL,
+                    split_manifest_sha256 TEXT NOT NULL UNIQUE,
+                    source_panel_sha256 TEXT NOT NULL,
+                    holdout_start_idx INTEGER NOT NULL,
+                    holdout_end_idx INTEGER NOT NULL,
                     protocol_sha256 TEXT NOT NULL,
+                    UNIQUE(source_panel_sha256, holdout_start_idx, holdout_end_idx),
                     accessed_at TEXT NOT NULL,
                     purpose TEXT NOT NULL,
                     previous_receipt_sha256 TEXT,
@@ -266,13 +285,25 @@ class HoldoutAccessLedger:
             ]
             if history:
                 verify_holdout_access_history(history)
-            if any(item.holdout_id == split.holdout_id for item in history):
+            if any(
+                item.holdout_id == split.holdout_id
+                or item.split_manifest_sha256 == split.split_sha256
+                or (
+                    item.source_panel_sha256 == split.source_panel_sha256
+                    and item.holdout_start_idx == split.holdout_start_idx
+                    and item.holdout_end_idx == split.holdout_end_idx
+                )
+                for item in history
+            ):
                 raise PermissionError("final holdout has already been accessed")
             previous = history[-1] if history else None
             payload = {
                 "sequence": len(history) + 1,
                 "holdout_id": split.holdout_id,
                 "split_manifest_sha256": split.split_sha256,
+                "source_panel_sha256": split.source_panel_sha256,
+                "holdout_start_idx": split.holdout_start_idx,
+                "holdout_end_idx": split.holdout_end_idx,
                 "protocol_sha256": protocol_sha256,
                 "accessed_at": accessed_at,
                 "purpose": purpose,
@@ -288,14 +319,18 @@ class HoldoutAccessLedger:
                 """
                 INSERT INTO holdout_access (
                     sequence, holdout_id, split_manifest_sha256,
+                    source_panel_sha256, holdout_start_idx, holdout_end_idx,
                     protocol_sha256, accessed_at, purpose,
                     previous_receipt_sha256, receipt_sha256
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     receipt.sequence,
                     receipt.holdout_id,
                     receipt.split_manifest_sha256,
+                    receipt.source_panel_sha256,
+                    receipt.holdout_start_idx,
+                    receipt.holdout_end_idx,
                     receipt.protocol_sha256,
                     receipt.accessed_at,
                     receipt.purpose,
