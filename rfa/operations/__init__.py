@@ -7,6 +7,7 @@ from .observability import (
     RunReceipt,
     evaluate_operational_alerts,
     make_run_receipt,
+    verify_run_bundle,
     verify_run_receipt,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "RunReceipt",
     "evaluate_operational_alerts",
     "make_run_receipt",
+    "verify_run_bundle",
     "verify_run_receipt",
 ]
