@@ -853,7 +853,7 @@ def run_e2e(
             if qualification_passed is False:
                 raise RuntimeError("exact-HEAD workflow qualification did not pass")
             return result
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - persist sanitized failure evidence
             failure = {
                 "stages": stages,
                 "error_type": type(exc).__name__,
