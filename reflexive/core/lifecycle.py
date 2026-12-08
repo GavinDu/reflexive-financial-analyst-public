@@ -390,7 +390,9 @@ class EngineLifecycle:
                     raise LifecycleError("adapter did not confirm successful recovery")
                 readiness = getattr(self.adapter, "is_ready", None)
                 if callable(readiness) and readiness() is not True:
-                    raise LifecycleError("adapter readiness check did not pass after recovery")
+                    raise LifecycleError(
+                        "adapter readiness check did not pass after recovery"
+                    )
                 self._transition(EngineState.INITIALIZED, "recovery-completed")
                 self._transition(EngineState.READY, "readiness-confirmed")
             except Exception as exc:  # noqa: BLE001
@@ -494,7 +496,10 @@ class EngineOrchestrator:
             if adapter_name is not None:
                 registered = self._adapters.get(adapter_name)
                 if registered is None:
-                    raise CapabilityError(f"requested engine adapter is not registered: {adapter_name}")
+                    raise CapabilityError(
+                        "requested engine adapter is not registered: "
+                        f"{adapter_name}"
+                    )
                 candidates = [(adapter_name, *registered)]
             else:
                 candidates = [
@@ -503,10 +508,13 @@ class EngineOrchestrator:
                     if required <= declared
                 ]
             if not candidates:
-                raise CapabilityError("no registered engine adapter satisfies required capabilities")
+                raise CapabilityError(
+                    "no registered engine adapter satisfies required capabilities"
+                )
             if len(candidates) != 1:
                 raise CapabilityError(
-                    "engine adapter selection is ambiguous; specify adapter_name explicitly"
+                    "engine adapter selection is ambiguous; "
+                    "specify adapter_name explicitly"
                 )
             selected_name, declared, factory = candidates[0]
             missing = required - declared
@@ -522,7 +530,8 @@ class EngineOrchestrator:
             actual_capabilities = frozenset(actual)
             if actual_capabilities != declared:
                 raise CapabilityError(
-                    f"adapter {selected_name} runtime capabilities differ from registration"
+                    f"adapter {selected_name} runtime capabilities "
+                    "differ from registration"
                 )
             lifecycle = EngineLifecycle(
                 engine_id,
