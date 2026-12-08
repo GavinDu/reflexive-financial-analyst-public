@@ -86,7 +86,7 @@ class MatchedFoldExperiment(BaseModel):
     schema_version: Literal["rfa/matched-fold-experiment/1"] = (
         "rfa/matched-fold-experiment/1"
     )
-    assets: list[str] = Field(min_length=1)
+    assets: tuple[str, ...] = Field(min_length=1)
     source_panel_sha256: str
     capacity_volume_source_sha256: str
     max_participation_rate: float = Field(default=0.05, gt=0.0, le=1.0)
