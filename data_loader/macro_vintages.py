@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import math
 from hashlib import sha256
 
