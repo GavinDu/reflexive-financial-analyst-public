@@ -71,8 +71,10 @@ def test_daily_briefing_exposes_point_in_time_source_receipt_digests(
     provenance = result["data_provenance"]
     assert provenance["price"]["use_receipt_count"] > 0
     assert provenance["price"]["use_receipts_sha256"]
+    assert provenance["price"]["sources"]
     assert provenance["macro"]["use_receipt_count"] > 0
     assert provenance["macro"]["use_receipts_sha256"]
+    assert provenance["macro"]["sources"]
     briefing = Path(result["briefing_path"]).read_text()
     assert "## Data provenance" in briefing
     assert "use-receipt SHA-256" in briefing
