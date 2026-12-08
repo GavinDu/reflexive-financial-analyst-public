@@ -22,6 +22,7 @@ def spec(**edits):
     values = {
         "assets": ["GLD", "VOO", "TLT", "UUP", "BTC"],
         "source_panel_sha256": "a" * 64,
+        "capacity_volume_source_sha256": "b" * 64,
         "data_split_manifest": make_research_data_split(
             split_id="rfa-split-2026q1",
             holdout_id="final-holdout-2026q1",
@@ -50,7 +51,10 @@ def spec(**edits):
     return MatchedFoldExperiment(**values)
 
 
-def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
+def data(
+    n=24, *, candidate=0.0, baseline=0.0, turnover=0.0,
+    participation_rate=0.01,
+):
     return [
         {
             "fold_id": f"synthetic-{i:03d}",
@@ -61,9 +65,17 @@ def data(n=24, *, candidate=0.0, baseline=0.0, turnover=0.0):
             "test_end_idx": i * 21 + 42,
             "first_action_idx": i * 21 + 22,
             "model_scores": {
-                "candidate": {"gross_return": candidate, "turnover": turnover},
+                "candidate": {
+                    "gross_return": candidate,
+                    "turnover": turnover,
+                    "participation_rate": participation_rate,
+                },
                 **{
-                    b: {"gross_return": baseline, "turnover": turnover}
+                    b: {
+                        "gross_return": baseline,
+                        "turnover": turnover,
+                        "participation_rate": participation_rate,
+                    }
                     for b in ("B0", "B1", "B2")
                 },
             },
@@ -420,10 +432,10 @@ def test_final_holdout_requires_one_shot_registered_access_receipt(tmp_path):
         "test_end_idx": 10042,
         "first_action_idx": 10023,
         "model_scores": {
-            "candidate": {"gross_return": 0.02, "turnover": 0.1},
-            "B0": {"gross_return": 0.01, "turnover": 0.1},
-            "B1": {"gross_return": 0.01, "turnover": 0.1},
-            "B2": {"gross_return": 0.01, "turnover": 0.1},
+            "candidate": {"gross_return": 0.02, "turnover": 0.1, "participation_rate": 0.01},
+            "B0": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B1": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
+            "B2": {"gross_return": 0.01, "turnover": 0.1, "participation_rate": 0.01},
         },
     }
     report = evaluate_matched_folds(
@@ -483,3 +495,42 @@ def test_final_holdout_rejects_missing_or_wrong_protocol_access_receipt(tmp_path
             trial_family_manifest=trial_manifest,
             holdout_access_receipt=receipt,
         )
+
+
+def test_cost_sensitivity_reports_lifts_across_predeclared_cost_multipliers():
+    report = evaluate_matched_folds(
+        spec(), data(candidate=0.03, baseline=0.01, turnover=0.1)
+    )
+    scenarios = report["cost_sensitivity"]
+    assert [item["cost_multiplier"] for item in scenarios] == [0.5, 1.0, 1.5, 2.0]
+    assert [item["effective_total_cost_bps"] for item in scenarios] == [
+        5.0, 10.0, 15.0, 20.0
+    ]
+    for item in scenarios:
+        assert all(
+            lift > 0.0
+            for lift in item["paired_mean_lift_vs_baseline"].values()
+        )
+
+
+def test_capacity_assumptions_are_reported_and_breaches_are_explicit():
+    within_limit = evaluate_matched_folds(
+        spec(max_participation_rate=0.05), data(participation_rate=0.03)
+    )
+    assert within_limit["capacity_assessment"]["verdict"] == "WITHIN_DECLARED_LIMIT"
+    assert within_limit["capacity_assessment"]["volume_source_independently_attested"] is False
+
+    breached = evaluate_matched_folds(
+        spec(max_participation_rate=0.05), data(participation_rate=0.10)
+    )
+    assert breached["capacity_assessment"]["verdict"] == "FAIL"
+    assert breached["capacity_assessment"]["breach_count"] == 24 * 4
+    assert "modeled_capacity_limit_exceeded" in breached["reason_codes"]
+    assert breached["promotion_authorized"] is False
+
+
+def test_cost_sensitivity_requires_base_cost_and_sorted_unique_multipliers():
+    with pytest.raises(ValidationError, match="include 1.0"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.5, 2.0))
+    with pytest.raises(ValidationError, match="unique, positive, sorted"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.0, 1.0, 2.0))
