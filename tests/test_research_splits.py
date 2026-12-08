@@ -114,3 +114,25 @@ def test_holdout_ledger_detects_persisted_receipt_tampering(tmp_path):
         )
     with pytest.raises(ValueError, match="checksum mismatch"):
         ledger.history()
+
+
+def test_holdout_cannot_be_reopened_under_a_new_identifier(tmp_path):
+    ledger = HoldoutAccessLedger(tmp_path / "holdout-access.sqlite3")
+    original = _split()
+    ledger.record_access(
+        split=original,
+        protocol_sha256=_PROTOCOL,
+        accessed_at="2026-01-05T12:00:00Z",
+        purpose="first final holdout access",
+    )
+    aliased = _split(
+        split_id="renamed-split",
+        holdout_id="renamed-holdout",
+    )
+    with pytest.raises(PermissionError, match="already been accessed"):
+        ledger.record_access(
+            split=aliased,
+            protocol_sha256=_PROTOCOL,
+            accessed_at="2026-01-06T12:00:00Z",
+            purpose="attempted holdout alias",
+        )
