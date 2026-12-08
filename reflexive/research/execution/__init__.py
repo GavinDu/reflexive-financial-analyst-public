@@ -3,6 +3,7 @@
 from .authority import (
     ExecutionAuthorityRequest,
     ExecutionMode,
+    KillSwitchLedger,
     KillSwitchReceipt,
     PaperOrderPermit,
     authorize_order_release,
@@ -15,6 +16,7 @@ from .ladder import propose_levels
 __all__ = [
     "ExecutionAuthorityRequest",
     "ExecutionMode",
+    "KillSwitchLedger",
     "KillSwitchReceipt",
     "PaperOrderPermit",
     "authorize_order_release",
