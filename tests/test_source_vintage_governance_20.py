@@ -7,6 +7,7 @@ from hashlib import sha256
 import pytest
 
 from data_loader.source_vintage import (
+    _digest,
     make_source_vintage,
     require_redistributable,
     select_asof_vintage,
@@ -73,6 +74,41 @@ def test_asof_selection_uses_latest_revision_available_at_cutoff():
     assert before_correction.decision_asof == datetime(2026, 1, 3, 16, tzinfo=UTC)
     verify_source_use_receipt(before_correction)
     verify_source_use_receipt(after_correction)
+
+
+def test_vendor_attestation_does_not_bypass_rfa_ingestion_cutoff():
+    vintage = _vintage(
+        "vendor-rev-not-yet-ingested",
+        available="2026-01-02T08:00:00Z",
+        ingested="2026-01-02T09:00:00Z",
+    )
+    with pytest.raises(ValueError, match="verifiably available"):
+        select_asof_vintage(
+            [vintage],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-02T08:30:00Z",
+        )
+
+    selected = select_asof_vintage(
+        [vintage],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-02T09:30:00Z",
+    )
+    earlier_cutoff = datetime(2026, 1, 2, 8, 30, tzinfo=UTC)
+    forged = replace(
+        selected,
+        decision_asof=earlier_cutoff,
+        use_receipt_sha256=_digest(
+            {
+                "schema": "rfa/source-vintage-use/1",
+                "source_receipt_sha256": vintage.source_receipt_sha256,
+                "decision_asof": earlier_cutoff.isoformat(),
+                "availability_basis": "vendor_attested",
+            }
+        ),
+    )
+    with pytest.raises(ValueError, match="outside its decision-time availability"):
+        verify_source_use_receipt(forged)
 
 
 def test_unattested_local_first_observed_time_requires_explicit_opt_in():
