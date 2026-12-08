@@ -90,7 +90,9 @@ class MatchedFoldExperiment(BaseModel):
     source_panel_sha256: str
     capacity_volume_source_sha256: str
     max_participation_rate: float = Field(default=0.05, gt=0.0, le=1.0)
-    cost_sensitivity_multipliers: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
+    cost_sensitivity_multipliers: tuple[float, ...] = Field(
+        default=(0.5, 1.0, 1.5, 2.0), min_length=3, max_length=20
+    )
     data_split_manifest: ResearchDataSplit
     evaluation_role: Literal["validation", "final_holdout"] = "validation"
     horizon_sessions: Literal[21] = 21
@@ -117,7 +119,10 @@ class MatchedFoldExperiment(BaseModel):
             raise ValueError("invalid capacity volume source SHA-256")
         if (
             len(self.cost_sensitivity_multipliers) < 3
-            or any(value <= 0.0 for value in self.cost_sensitivity_multipliers)
+            or any(
+                value <= 0.0 or value > 10.0
+                for value in self.cost_sensitivity_multipliers
+            )
             or tuple(sorted(set(self.cost_sensitivity_multipliers)))
             != self.cost_sensitivity_multipliers
             or 1.0 not in self.cost_sensitivity_multipliers
@@ -532,8 +537,8 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
     This is a robustness diagnostic only. It cannot independently attest the
     universe membership, source panels, or the provenance of fold scores.
     """
-    if not isinstance(reports, list) or len(reports) < 2:
-        raise ValueError("cross-universe stability requires at least two reports")
+    if not isinstance(reports, list) or not 2 <= len(reports) <= 50:
+        raise ValueError("cross-universe stability requires 2 to 50 reports")
     per_universe = []
     seen_universes = set()
     for report in reports:
@@ -555,7 +560,9 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
             or not universe_id
             or not isinstance(assets, list)
             or not assets
+            or not all(isinstance(asset, str) and asset.strip() for asset in assets)
             or len(assets) != len(set(assets))
+            or universe_id != _hash(sorted(assets))[:16]
         ):
             raise ValueError("invalid declared universe identity")
         if universe_id in seen_universes:
@@ -564,6 +571,12 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
         paired = report.get("paired_vs_baselines")
         if not isinstance(paired, dict) or set(paired) != {"B0", "B1", "B2"}:
             raise ValueError("universe report lacks complete paired baseline evidence")
+        if not all(
+            isinstance(paired[baseline], dict)
+            and isinstance(paired[baseline].get("mean_paired_net_lift"), (int, float))
+            for baseline in ("B0", "B1", "B2")
+        ):
+            raise ValueError("invalid paired baseline evidence in universe report")
         base_lifts = {
             baseline: float(paired[baseline]["mean_paired_net_lift"])
             for baseline in ("B0", "B1", "B2")
@@ -571,14 +584,18 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
         scenarios = report.get("cost_sensitivity")
         if not isinstance(scenarios, list) or not scenarios:
             raise ValueError("universe report lacks cost sensitivity evidence")
-        cost_robust = all(
-            all(
-                float(value) > 0.0
-                for value in scenario["paired_mean_lift_vs_baseline"].values()
+        cost_robust = True
+        for scenario in scenarios:
+            scenario_lifts = scenario.get("paired_mean_lift_vs_baseline")
+            if not isinstance(scenario_lifts, dict) or set(scenario_lifts) != {"B0", "B1", "B2"}:
+                raise ValueError("invalid cost sensitivity baseline evidence")
+            cost_robust = cost_robust and all(
+                isinstance(value, (int, float)) and value > 0.0
+                for value in scenario_lifts.values()
             )
-            for scenario in scenarios
-        )
-        capacity = report.get("capacity_assessment", {})
+        capacity = report.get("capacity_assessment")
+        if not isinstance(capacity, dict):
+            raise ValueError("universe report lacks capacity assessment")
         capacity_ok = capacity.get("verdict") == "WITHIN_DECLARED_LIMIT"
         positive_all_baselines = all(value > 0.0 for value in base_lifts.values())
         per_universe.append(
