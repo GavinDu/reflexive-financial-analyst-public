@@ -114,6 +114,12 @@ Optional source/license metadata is included in the receipt checksum.
 `require_consumed_panel_redistributable` checks redistribution and attribution
 before downstream export.
 
+## Report-level provenance
+
+The daily briefing includes a bounded `data_provenance` summary for price and macro inputs: source/provider identity, source version, point-in-time status or availability policy, source receipt digest, number of source-use receipts and an aggregate SHA-256 over canonical use-receipt metadata. The machine-readable briefing result carries the same summary. It does not print raw provider payloads or credentials.
+
+Synthetic local-first-observed data is labeled distinctly from vendor-attested first availability; the report does not promote a synthetic receipt into vendor attestation.
+
 ## Operational boundaries and limitations
 
 - No live ALFRED or vendor-vintage retrieval is enabled by this implementation.
