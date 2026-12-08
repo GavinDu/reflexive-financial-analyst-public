@@ -111,6 +111,11 @@ def _check_sha(value: str, field: str) -> None:
         raise ValueError(f"{field} must be a lowercase SHA-256 digest")
 
 
+def _check_source_sha(value: str) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value):
+        raise ValueError("source_sha must be a lowercase Git commit digest")
+
+
 def _check_id(value: str, field: str) -> None:
     if not isinstance(value, str) or not _SAFE_ID.fullmatch(value):
         raise ValueError(f"{field} must be a bounded non-sensitive identifier")
@@ -227,7 +232,7 @@ def make_run_receipt(
 ) -> RunReceipt:
     _check_id(run_id, "run_id")
     _check_branch(branch)
-    _check_sha(source_sha, "source_sha")
+    _check_source_sha(source_sha)
     _check_sha(config_sha256, "config_sha256")
     if fixture_sha256 is not None:
         _check_sha(fixture_sha256, "fixture_sha256")
