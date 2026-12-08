@@ -25,8 +25,11 @@ again before initialization.
 
 - Only documented transitions are accepted; invalid transitions do not mutate
   state or append lifecycle events.
-- Lifecycle operations are serialized. Repeated initialize/start/pause/resume/
-  stop calls are idempotent when the engine is already in the requested state.
+- Lifecycle operations are serialized and receive explicit finite operation and
+  shutdown timeout budgets. Adapters must enforce these cooperative deadlines
+  and report timeout as a failure; the coordinator never abandons a blocked
+  worker thread. Repeated initialize/start/pause/resume/stop calls are idempotent
+  when the engine is already in the requested state.
 - Required adapter capabilities are checked before initialization.
 - Adapters register cleanup callbacks immediately after acquiring resources.
   Cleanup runs in reverse acquisition order and attempts every callback even
@@ -36,7 +39,9 @@ again before initialization.
 - Failed engines cannot resume or start without explicit bounded recovery or
   explicit reconfiguration.
 - Lifecycle events contain only redacted reason codes and timezone-aware UTC
-  timestamps; they are not authoritative execution or financial ledgers.
+  timestamps. `to_operations_event()` produces `engine.lifecycle` event kwargs
+  accepted by issue #23's append-only operational ledger. They are not
+  authoritative execution or financial ledgers.
 
 ## Qualification boundary
 
