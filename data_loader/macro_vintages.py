@@ -89,6 +89,10 @@ def align_macro_vintages_to_daily(
     decision_idx = pd.DatetimeIndex(decision_asof_index)
     if len(price_idx) != len(decision_idx):
         raise ValueError("decision-as-of index must match price index length")
+    if price_idx.hasnans:
+        raise ValueError("price index contains missing timestamps")
+    if decision_idx.hasnans:
+        raise ValueError("decision-as-of index contains missing timestamps")
     if decision_idx.tz is None:
         if not allow_unattested_synthetic:
             raise ValueError("point-in-time decision timestamps must be timezone-aware")

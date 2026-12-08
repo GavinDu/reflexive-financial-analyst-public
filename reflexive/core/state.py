@@ -69,6 +69,20 @@ def make_synthetic_bars(
     """
     if type(equity_cent_grid) is not bool:
         raise ValueError("equity_cent_grid must be a boolean")
+    profile_enabled = os.getenv("RFA_E2E_PROFILE") == "1"
+    profile_clock = perf_counter()
+
+    def profile_mark(phase: str) -> None:
+        nonlocal profile_clock
+        if profile_enabled:
+            now = perf_counter()
+            print(
+                f"RFA_PROFILE phase={phase} elapsed_seconds={now - profile_clock:.3f}",
+                file=sys.stderr,
+                flush=True,
+            )
+            profile_clock = now
+
     rng = np.random.default_rng(seed)
     tickers = tickers or ["SPY", "TLT", "GLD", "UUP", "HYG"]
     n = int(252 * years)
@@ -144,6 +158,7 @@ def make_synthetic_bars(
         "Low": pd.DataFrame(lows, index=idx),
         "Close": close,
     }
+    profile_mark("synthetic_price_panel_generation")
 
     # synthetic macro: stress index, spreads, yields, real-economy series
     stress = np.array([{0: -0.4, 1: -0.7, 2: 0.9, 3: 2.2}[r] for r in regimes], float)
@@ -172,13 +187,16 @@ def make_synthetic_bars(
         },
         index=idx,
     )
+    profile_mark("synthetic_macro_panel_generation")
     close.attrs["source_vintage_records"] = make_synthetic_price_vintage_records(close)
+    profile_mark("synthetic_price_vintage_generation")
     close.attrs["decision_asof_index"] = pd.Series(
         pd.DatetimeIndex(idx) + pd.Timedelta(days=1), index=idx
     )
     close.attrs["allow_unattested_synthetic"] = True
     close.attrs["source_kind"] = "synthetic_fixture"
     macro.attrs["source_vintage_records"] = make_synthetic_macro_vintage_records(macro)
+    profile_mark("synthetic_macro_vintage_generation")
     macro.attrs["decision_asof_index"] = pd.Series(
         pd.DatetimeIndex(idx) + pd.Timedelta(days=1), index=idx
     )

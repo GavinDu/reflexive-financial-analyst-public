@@ -4,9 +4,15 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 
+import pandas as pd
 import pytest
 
+from data_loader.macro_vintages import (
+    align_macro_vintages_to_daily,
+    make_synthetic_macro_vintage_records,
+)
 from data_loader.source_vintage import (
+    _vintage_payload,
     _digest,
     make_source_vintage,
     require_redistributable,
@@ -485,3 +491,75 @@ def test_source_use_receipt_record_round_trips_and_rejects_tampering():
     }
     with pytest.raises(ValueError, match="checksum mismatch"):
         source_use_receipt_from_record(tampered)
+
+
+def test_rehydrated_vendor_use_receipt_rejects_unknown_version_or_revision():
+    cutoff = datetime(2026, 1, 3, tzinfo=UTC)
+    for source_version, revision_id in (
+        ("unknown", "vendor-r1"),
+        ("vendor-api-v3", "unversioned"),
+    ):
+        vintage = make_source_vintage(
+            source_id="vendor-a",
+            source_version=source_version,
+            observation_id="SPY|2026-01-01",
+            event_time="2026-01-01T21:00:00Z",
+            source_published_at="2026-01-02T07:00:00Z",
+            first_available_at="2026-01-02T08:00:00Z",
+            ingested_at="2026-01-02T09:00:00Z",
+            revision_id=revision_id,
+            license_id="CC-BY-4.0",
+            license_terms_sha256=_hash("terms"),
+            redistribution_allowed=True,
+            attribution_required=False,
+            content_sha256=_hash("content"),
+            vendor_first_available_attested=True,
+            availability_evidence_sha256=_hash("availability-evidence"),
+        )
+        vintage_record = _vintage_payload(vintage)
+        vintage_record["source_receipt_sha256"] = vintage.source_receipt_sha256
+        basis = "vendor_attested"
+        use_hash = _digest(
+            {
+                "schema": "rfa/source-vintage-use/1",
+                "source_receipt_sha256": vintage.source_receipt_sha256,
+                "decision_asof": cutoff.isoformat(),
+                "availability_basis": basis,
+            }
+        )
+        record = {
+            "schema": "rfa/source-use-receipt-record/1",
+            "vintage": vintage_record,
+            "decision_asof": cutoff.isoformat(),
+            "availability_basis": basis,
+            "use_receipt_sha256": use_hash,
+        }
+        with pytest.raises(ValueError, match="known source version, revision"):
+            source_use_receipt_from_record(record)
+
+
+@pytest.mark.parametrize("missing_index", ["price", "decision"])
+def test_macro_alignment_rejects_missing_index_timestamps(missing_index):
+    macro = pd.DataFrame(
+        {"NFCI": [0.1]},
+        index=pd.DatetimeIndex(["2026-01-31T00:00:00Z"]),
+    )
+    records = make_synthetic_macro_vintage_records(macro)
+    price_index = (
+        pd.DatetimeIndex([pd.NaT], tz="UTC")
+        if missing_index == "price"
+        else macro.index
+    )
+    decision_index = (
+        pd.DatetimeIndex([pd.NaT], tz="UTC")
+        if missing_index == "decision"
+        else macro.index
+    )
+    expected = "price index" if missing_index == "price" else "decision-as-of index"
+    with pytest.raises(ValueError, match=expected):
+        align_macro_vintages_to_daily(
+            records,
+            price_index,
+            decision_asof_index=decision_index,
+            allow_unattested_synthetic=True,
+        )

@@ -378,8 +378,16 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
     if receipt.availability_basis != expected_basis:
         raise ValueError("source use receipt availability basis mismatch")
     if receipt.availability_basis == "vendor_attested":
-        if vintage.first_available_at is None or vintage.first_available_at > cutoff:
-            raise ValueError("vendor source was unavailable at the decision cutoff")
+        if (
+            vintage.first_available_at is None
+            or vintage.first_available_at > cutoff
+            or vintage.availability_evidence_sha256 is None
+            or vintage.source_version.lower() in _UNKNOWN
+            or vintage.revision_id.lower() in _UNKNOWN
+        ):
+            raise ValueError(
+                "vendor-attested source use requires known source version, revision and availability evidence"
+            )
     elif vintage.ingested_at > cutoff:
         raise ValueError("local source was ingested after the decision cutoff")
     expected = _digest(
