@@ -143,6 +143,10 @@ Optimizing financial accounting or native-engine behavior without a profiled bot
 
 The main-branch run [48092830089](https://github.com/GavinDu/reflexive-financial-analyst-public/actions/runs/48092830089) completed successfully on commit `ad880a5f54f1e7cb3f23f785314c3628b9b2f323`. All 12 jobs passed, including full pytest, Ruff, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, accounting, dependency audit, package build, compilation and exact-HEAD evidence archive. Ten qualification artifacts were retained for this exact SHA.
 
+## Latest documentation-commit exact-HEAD qualification
+
+The subsequent main-branch qualification run [48137706056](https://github.com/GavinDu/reflexive-financial-analyst-public/actions/runs/48137706056) passed all 12 required jobs on the documentation commit `cd65718d81e7022d376037f7d5ffc253fb2f6937`. All ten evidence artifacts were present and unexpired at verification time. This confirms that the corrected baseline report itself is included in a fully qualified main-branch HEAD.
+
 ## Controlled true cold-cache probe
 
 A separate branch-gated diagnostic disabled setup-python's pip cache entirely (not merely a different cache key). This avoids setup-python's restore-key fallback and provides a genuine no-cache installation sample.
