@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   cold-cache-probe:
-    if: github.head_ref == 'perf/epic36-cold-cache-probe'
+    if: startsWith(github.head_ref, 'perf/epic36-cold-cache-probe')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
