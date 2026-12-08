@@ -378,9 +378,26 @@ def run_daily(
         and not macro_df.empty
         and bool(macro_df.attrs.get("vendor_vintages_attested", False))
     )
+    # Live provider snapshots may have only local retrieval receipts, not
+    # historical vendor-vintage evidence. Preserve current-state reporting in
+    # that case, while the state builder marks the data unattested and omits
+    # unvintaged macro inputs. Synthetic/revisioned fixtures with complete
+    # receipts continue through strict point-in-time validation.
+    has_price_vintages = bool(close.attrs.get("source_vintage_records"))
+    has_macro_vintages = (
+        macro_df is None
+        or macro_df.empty
+        or bool(macro_df.attrs.get("source_vintage_records"))
+    )
+    require_point_in_time = has_price_vintages and has_macro_vintages
     state = _safe(
         "market_state",
-        lambda: build_state_from_frames(close, volume, macro=macro_df),
+        lambda: build_state_from_frames(
+            close,
+            volume,
+            macro=macro_df,
+            require_point_in_time=require_point_in_time,
+        ),
         errors,
     )
     if state is not None:
