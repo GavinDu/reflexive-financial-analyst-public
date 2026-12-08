@@ -537,6 +537,8 @@ def test_cost_sensitivity_requires_base_cost_and_sorted_unique_multipliers():
         spec(cost_sensitivity_multipliers=(0.5, 1.5, 2.0))
     with pytest.raises(ValidationError, match="unique, positive, sorted"):
         spec(cost_sensitivity_multipliers=(0.5, 1.0, 1.0, 2.0))
+    with pytest.raises(ValidationError, match="unique, positive, sorted"):
+        spec(cost_sensitivity_multipliers=(0.5, 1.0, 10.1))
 
 
 def test_final_holdout_rejects_receipt_not_recorded_in_supplied_ledger(tmp_path):
