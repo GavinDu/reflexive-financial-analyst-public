@@ -188,11 +188,15 @@ def test_kill_switch_reactivation_invalidates_existing_paper_permit(tmp_path):
 def test_kill_switch_ledger_detects_persisted_tampering(tmp_path):
     path = tmp_path / "kill-switch.sqlite3"
     ledger = _ledger(path)
-    with sqlite3.connect(path) as connection:
+    connection = sqlite3.connect(path)
+    try:
         connection.execute(
             "UPDATE kill_switch_transitions SET reason = ? WHERE generation = 2",
             ("forged recovery",),
         )
+        connection.commit()
+    finally:
+        connection.close()
     with pytest.raises(ValueError, match="checksum mismatch"):
         ledger.history()
 
