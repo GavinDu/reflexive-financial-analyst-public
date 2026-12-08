@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from pathlib import Path
-
 import os
 import sys
+from dataclasses import dataclass, field
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
