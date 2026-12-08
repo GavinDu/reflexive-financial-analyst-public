@@ -110,3 +110,30 @@ These are baseline timings, not evidence of a before/after hot-path optimization
 - Parent epic: [#36 — Accelerate offline E2E dependency provisioning and simulation throughput](https://github.com/GavinDu/reflexive-financial-analyst-public/issues/36).
 
 No dependency versions, native-engine versions, test selection, warning policy, offline isolation or live-data boundaries were changed to produce this baseline.
+
+## Native-engine and qualification timing
+
+The final qualification run also recorded the following job-level step durations. These are observed wall-clock step durations from the same GitHub-hosted runner family; they include the actual test/engine invocation but exclude job queue time.
+
+| Job phase | Dependency install | Actual engine/test phase |
+|---|---:|---:|
+| NautilusTrader 2.0.0rc10 | 34s | 10s |
+| VectorBT 1.2.1 | 58s | 19s |
+| Same-input cross-engine comparison | 64s | 26s |
+| Quant accounting/reconciliation | 62s | 2s |
+| Full pytest | 35s | 132s |
+| Core synthetic E2E | 46s | 6s |
+
+The dominant repeatable overhead in the independent matrix is per-job dependency installation (31–64 seconds), not the native engine test execution. The canonical backtest itself is approximately 61ms median for 2,520 sessions and three synthetic symbols.
+
+## Hot-path optimization decision
+
+No safe simulation hot-path code change is justified by this baseline:
+
+- The canonical backtest is already approximately 60.59ms median / 62.07ms p95 for the fixed 2,520-session workload.
+- Native VectorBT and NautilusTrader qualification invocations completed in 19s and 10s, respectively.
+- Cross-engine comparison completed in 26s.
+- The benchmark hashes remained stable across repetitions.
+
+Optimizing financial accounting or native-engine behavior without a profiled bottleneck would introduce correctness risk for negligible measured benefit. Retain the benchmark as a regression guard and revisit only if a representative production-scale workload or future CI trend identifies a hot path beyond the current noise band. Do not replace native engine execution with mocks or reduce test coverage to improve timings.
+
