@@ -593,10 +593,10 @@ def test_universe_stability_requires_positive_lift_cost_and_capacity_across_univ
 
 def test_universe_stability_fails_on_one_universe_negative_or_duplicate():
     positive = evaluate_matched_folds(
-        spec(assets=["GLD", "VOO"]), data(candidate=0.03, baseline=0.01)
+        spec(assets=("GLD", "VOO")), data(candidate=0.03, baseline=0.01)
     )
     negative = evaluate_matched_folds(
-        spec(assets=["TLT", "UUP"]), data(candidate=-0.02, baseline=0.01)
+        spec(assets=("TLT", "UUP")), data(candidate=-0.02, baseline=0.01)
     )
     result = evaluate_universe_stability([positive, negative])
     assert result["stability_verdict"] == "NOT_ROBUST_ACROSS_DECLARED_UNIVERSES"
