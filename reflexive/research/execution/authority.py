@@ -85,6 +85,15 @@ class KillSwitchReceipt(BaseModel):
             raise ValueError("kill-switch history must begin with a genesis activation")
         if self.generation > 1:
             _hash(self.previous_receipt_sha256, "previous kill-switch receipt")
+        if self.action == "ACTIVATE" and (
+            self.operator_approved
+            or self.risk_service_healthy
+            or self.portfolio_reconciled
+            or self.operator_approval_receipt_sha256 is not None
+            or self.risk_service_health_receipt_sha256 is not None
+            or self.portfolio_reconciliation_receipt_sha256 is not None
+        ):
+            raise ValueError("kill-switch activation cannot claim clearance evidence")
         if self.action == "CLEAR":
             if not (
                 self.operator_approved
