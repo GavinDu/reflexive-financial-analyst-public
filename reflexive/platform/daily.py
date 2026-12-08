@@ -70,6 +70,7 @@ _PROVENANCE_RECEIPT_FIELDS = {
     "attribution_required",
     "receipt_sha256",
     "source_receipt_sha256",
+    "use_receipt_sha256",
 }
 
 
