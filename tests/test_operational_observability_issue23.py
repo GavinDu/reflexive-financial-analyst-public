@@ -16,6 +16,7 @@ from rfa.operations.observability import (
 
 
 _HASH_A = "a" * 64
+_GIT_SHA = "a" * 40
 _HASH_B = "b" * 64
 _HASH_C = "c" * 64
 
@@ -23,7 +24,7 @@ _HASH_C = "c" * 64
 def _receipt(*, run_id="run-001", started="2026-12-01T14:00:00Z", finished="2026-12-01T14:01:00Z", status="SUCCEEDED"):
     return make_run_receipt(
         run_id=run_id,
-        source_sha=_HASH_A,
+        source_sha=_GIT_SHA,
         branch="feat/epic12-ops-observability-issue23",
         python_version="3.13.18",
         dependencies={"numpy": "2.5.5", "reflexive-financial-analyst": "0.1.0"},
