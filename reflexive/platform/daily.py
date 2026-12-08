@@ -522,7 +522,6 @@ def run_daily(
     md = render_briefing(result)
     outdir = Path(briefing_dir)
     outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / f"{day}.md").write_text(md)
 
     # Persist the complete receipt collection separately from the concise
     # Markdown summary. Every record is rehydrated and verified before it is
@@ -566,6 +565,7 @@ def run_daily(
     )
     result["provenance_artifact_path"] = str(provenance_path)
     result["provenance_artifact_sha256"] = provenance_artifact["artifact_sha256"]
+    (outdir / f"{day}.md").write_text(md)
     result["briefing_path"] = str(outdir / f"{day}.md")
     result["briefing_markdown"] = md
     return result
