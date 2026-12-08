@@ -378,6 +378,8 @@ def evaluate_matched_folds(
         reasons.append("trial_family_manifest_missing")
     else:
         reasons.append("declared_trial_family_not_independently_attested")
+    if capacity_breaches:
+        reasons.append("modeled_capacity_limit_exceeded")
     report["reason_codes"] = reasons
     report["report_sha256"] = _hash(report)
     return report
