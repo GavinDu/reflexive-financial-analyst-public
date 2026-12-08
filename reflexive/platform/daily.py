@@ -117,13 +117,27 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             if isinstance(receipt, dict)
         ]
         if not safe_receipts:
-            return {"count": 0, "sha256": None}
+            return {"count": 0, "sha256": None, "sources": []}
         encoded = json.dumps(
             safe_receipts, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")
+        source_pairs = sorted(
+            {
+                (
+                    receipt.get("source_id") or receipt.get("provider"),
+                    receipt.get("source_version"),
+                )
+                for receipt in safe_receipts
+                if receipt.get("source_id") or receipt.get("provider")
+            }
+        )
         return {
             "count": len(safe_receipts),
             "sha256": hashlib.sha256(encoded).hexdigest(),
+            "sources": [
+                {"source_id": source_id, "source_version": version}
+                for source_id, version in source_pairs
+            ],
         }
 
     price_uses = use_summary(provenance.get("price_source_use_receipts"))
@@ -134,6 +148,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             "source_receipt": receipt_summary(provenance.get("price_source_receipt")),
             "use_receipt_count": price_uses["count"],
             "use_receipts_sha256": price_uses["sha256"],
+            "sources": price_uses["sources"],
         },
         "macro": {
             "availability_policy": provenance.get("macro_availability_policy"),
@@ -143,6 +158,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             "source_receipt": receipt_summary(provenance.get("macro_source_receipt")),
             "use_receipt_count": macro_uses["count"],
             "use_receipts_sha256": macro_uses["sha256"],
+            "sources": macro_uses["sources"],
         },
     }
 
@@ -508,8 +524,15 @@ def render_briefing(r: dict) -> str:
     for label, key in (("Prices", "price"), ("Macro", "macro")):
         item = provenance.get(key) or {}
         receipt = item.get("source_receipt") or {}
-        source = receipt.get("source_id") or receipt.get("provider") or "unknown"
-        if receipt.get("source_version"):
+        source = receipt.get("source_id") or receipt.get("provider")
+        if not source and item.get("sources"):
+            source = ", ".join(
+                f"{entry['source_id']} v{entry['source_version'] or 'unknown'}"
+                for entry in item["sources"]
+            )
+        if not source:
+            source = "unknown"
+        elif receipt.get("source_version"):
             source = f"{source} v{receipt['source_version']}"
         status = (
             item.get("point_in_time_status")
