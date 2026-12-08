@@ -268,6 +268,7 @@ def select_asof_vintage(
         matching_source_ids.add(vintage.source_id)
         if (
             vintage.event_time > cutoff
+            or vintage.ingested_at > cutoff
             or (
                 vintage.source_published_at is not None
                 and vintage.source_published_at > cutoff
@@ -310,13 +311,17 @@ def select_asof_vintage(
             raise ValueError("source revision identity has conflicting receipts")
         revision_receipts[item.revision_id] = item.source_receipt_sha256
     latest_time = max(
-        item.first_available_at if item.vendor_first_available_attested else item.ingested_at
+        max(item.first_available_at, item.ingested_at)
+        if item.vendor_first_available_attested
+        else item.ingested_at
         for item in candidates
     )
     latest = [
         item for item in candidates
         if (
-            item.first_available_at if item.vendor_first_available_attested else item.ingested_at
+            max(item.first_available_at, item.ingested_at)
+            if item.vendor_first_available_attested
+            else item.ingested_at
         ) == latest_time
     ]
     if len(latest) != 1:
@@ -346,6 +351,7 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
     vintage = receipt.vintage
     if (
         vintage.event_time > cutoff
+        or vintage.ingested_at > cutoff
         or (
             vintage.source_published_at is not None
             and vintage.source_published_at > cutoff
