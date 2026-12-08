@@ -21,7 +21,11 @@ from rfa.e2e.qualification import (
     qualify_receipt,
     receipt_from_github,
 )
-from rfa.e2e.runner import _archive_evidence, _write_run_receipt
+from rfa.e2e.runner import (
+    _archive_evidence,
+    _write_operations_bundle,
+    _write_run_receipt,
+)
 from rfa.operations.observability import verify_run_receipt
 
 SHA = "a" * 40
@@ -480,6 +484,44 @@ def test_offline_e2e_writes_exact_head_versioned_run_receipt(
     assert receipt.fixture_seed == 20261206
     assert receipt.fixture_sha256 == "d" * 64
     verify_run_receipt(receipt)
+
+
+
+def test_operations_bundle_captures_failed_stage_and_redacted_incident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RFA_TESTED_SHA", "c" * 64)
+    monkeypatch.setenv("RFA_TESTED_BRANCH", "feat/epic12-ops-observability-issue23")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir(mode=0o700)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    receipt = _write_run_receipt(
+        evidence,
+        run_id="workflow-124-a1",
+        started_at="2026-12-01T14:00:00Z",
+        status="FAILED",
+        seed=20261206,
+        asof="2026-12-04T21:00:00Z",
+        fixture_sha256=None,
+    )
+    bundle = _write_operations_bundle(
+        workspace,
+        evidence,
+        receipt,
+        [{"id": "synthetic-fixture", "status": "failed", "rows": 0}],
+        failure={"error": "ValueError: synthetic fixture validation failed"},
+    )
+    assert [event["event_type"] for event in bundle["events"]] == [
+        "e2e.stage",
+        "incident",
+        "metric.snapshot",
+    ]
+    assert bundle["events"][0]["severity"] == "ERROR"
+    assert bundle["events"][1]["payload"]["error_type"] == "ValueError"
+    assert "operations-run-bundle.json" in {
+        path.name for path in evidence.iterdir()
+    }
 
 
 def test_diagnostic_archive_is_verified_when_qualification_fails(tmp_path: Path) -> None:
