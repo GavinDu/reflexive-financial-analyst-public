@@ -229,7 +229,7 @@ class HoldoutAccessLedger:
         return connection
 
     def history(self) -> list[HoldoutAccessReceipt]:
-        with self._connect() as connection:
+        with closing(self._connect()) as connection:
             rows = connection.execute(
                 "SELECT * FROM holdout_access ORDER BY sequence"
             ).fetchall()
