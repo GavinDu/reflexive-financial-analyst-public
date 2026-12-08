@@ -400,6 +400,7 @@ def evaluate_matched_folds(
     }
     report = {
         "schema": "rfa/matched-fold-evaluation/1",
+        "source_panel_sha256": spec.source_panel_sha256,
         "manifest_sha256": _hash(audit),
         "n_oos_folds": n,
         "best_ex_post_baseline": baseline,
@@ -573,7 +574,7 @@ def evaluate_universe_stability(reports: list[dict]) -> dict:
             {
                 "universe_id": universe_id,
                 "assets": assets,
-                "source_panel_sha256": report["manifest_sha256"],
+                "source_panel_sha256": report["source_panel_sha256"],
                 "paired_mean_lift_vs_baselines": base_lifts,
                 "positive_vs_all_baselines": positive_all_baselines,
                 "positive_across_cost_scenarios": cost_robust,
