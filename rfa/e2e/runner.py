@@ -223,8 +223,34 @@ def _run(
     )
 
 
-def _offline_env(guard: Path, root: Path) -> dict[str, str]:
+def _offline_env(
+    guard: Path, root: Path, *, isolated_home: Path | None = None
+) -> dict[str, str]:
     env = os.environ.copy()
+    sensitive_markers = (
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "CREDENTIAL",
+        "API_KEY",
+        "ACCESS_KEY",
+        "PRIVATE_KEY",
+        "AUTH",
+        "PROXY",
+        "INDEX_URL",
+        "NETRC",
+        "PIP_CONFIG",
+        "POETRY_HTTP_BASIC",
+        "DOCKER_CONFIG",
+    )
+    for name in tuple(env):
+        if any(marker in name.upper() for marker in sensitive_markers):
+            env.pop(name, None)
+    if isolated_home is not None:
+        isolated_home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        env["HOME"] = str(isolated_home)
+        env["XDG_CONFIG_HOME"] = str(isolated_home / ".config")
+        env["XDG_CACHE_HOME"] = str(isolated_home / ".cache")
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(guard), str(root), env.get("PYTHONPATH", "")) if part
     )
@@ -451,7 +477,7 @@ def run_e2e(
             "install_offline_network_guard()\n",
             encoding="utf-8",
         )
-        env = _offline_env(guard, root)
+        env = _offline_env(guard, root, isolated_home=workspace / "home")
         evidence = workspace / "evidence"
         evidence.mkdir()
         _write_json(evidence / "environment.json", _environment_receipt())
