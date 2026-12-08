@@ -7,9 +7,9 @@ from dataclasses import replace
 import pytest
 
 from rfa.operations.observability import (
-    OperationsLedger,
     evaluate_operational_alerts,
     make_run_receipt,
+    OperationsLedger,
     verify_run_bundle,
     verify_run_receipt,
 )
