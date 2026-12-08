@@ -12,17 +12,17 @@ from data_loader.macro_vintages import (
     make_synthetic_macro_vintage_records,
 )
 from data_loader.source_vintage import (
-    _vintage_payload,
     _digest,
+    _vintage_payload,
     make_source_vintage,
     make_synthetic_price_vintage_records,
     require_redistributable,
     select_asof_vintage,
     source_use_receipt_from_record,
     source_use_receipt_to_record,
+    validate_price_vintage_panel,
     verify_source_use_receipt,
     verify_source_vintage,
-    validate_price_vintage_panel,
 )
 
 
