@@ -241,7 +241,7 @@ class EngineLifecycle:
             self._resource_names.discard(name)
             try:
                 cleanup()
-            except Exception as exc: - attempt every cleanup
+            except Exception as exc:
                 errors.append(
                     LifecycleError(
                         f"resource cleanup failed: {name}: {type(exc).__name__}"
@@ -430,7 +430,7 @@ class EngineLifecycle:
             if callable(stop):
                 try:
                     stop()
-                except Exception as exc: - cleanup still runs
+                except Exception as exc:
                     errors.append(
                         LifecycleError(f"adapter stop failed: {type(exc).__name__}")
                     )
