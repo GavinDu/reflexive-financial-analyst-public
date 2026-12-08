@@ -57,6 +57,7 @@ The evaluator returns structured alerts and operator actions. It does not send r
 - Export and verify a run bundle before any operator-managed archival or storage rotation.
 - The ledger directory must have mode `0700`; the SQLite database must have mode `0600`. Symlinks, hard-linked database files and non-private directories are rejected.
 - Event payloads use a strict scalar allowlist. Secrets, account identifiers, free-form messages and raw provider responses must never be logged.
+- Offline E2E subprocesses receive a private temporary home and have token, secret, password, credential, key, broker/provider, account, proxy and URL-bearing environment variables stripped before execution.
 - GitHub artifacts must follow repository retention and access policies. This code does not configure remote artifact retention or WORM storage.
 
 ## Recovery and limitations
