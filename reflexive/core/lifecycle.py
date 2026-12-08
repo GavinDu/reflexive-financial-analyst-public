@@ -6,10 +6,10 @@ adapter declares its own capabilities and owns its engine-specific behavior.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import re
 from enum import StrEnum
 from threading import RLock
 from typing import Any, Protocol
