@@ -107,11 +107,15 @@ def test_holdout_ledger_detects_persisted_receipt_tampering(tmp_path):
         accessed_at="2026-01-05T12:00:00Z",
         purpose="final evaluation",
     )
-    with sqlite3.connect(path) as connection:
+    connection = sqlite3.connect(path)
+    try:
         connection.execute(
             "UPDATE holdout_access SET purpose = ? WHERE sequence = 1",
             ("tampered purpose",),
         )
+        connection.commit()
+    finally:
+        connection.close()
     with pytest.raises(ValueError, match="checksum mismatch"):
         ledger.history()
 
