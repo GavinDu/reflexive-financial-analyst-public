@@ -17,6 +17,8 @@ briefing, never silently dropped.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,6 +53,92 @@ from .portfolio import (
 BRIEFING_DIR = Path("portfolio/briefings")
 NEWS_DB_PATH = default_news_db()
 CORE_TICKERS = list(UNIVERSE) + ["BZ=F", "^VIX"]  # Brent + VIX for the watches
+
+
+
+_PROVENANCE_RECEIPT_FIELDS = {
+    "provider",
+    "source_id",
+    "source_version",
+    "instrument",
+    "retrieved_at",
+    "event_time",
+    "frequency",
+    "license_id",
+    "license_terms_sha256",
+    "redistribution_allowed",
+    "attribution_required",
+    "receipt_sha256",
+    "source_receipt_sha256",
+}
+
+
+def _summarize_data_provenance(provenance: dict) -> dict:
+    """Expose bounded source identities and aggregate use-receipt digests."""
+    if not isinstance(provenance, dict):
+        provenance = {}
+
+    def receipt_summary(receipt):
+        if not isinstance(receipt, dict):
+            return {}
+        return {
+            key: value
+            for key, value in receipt.items()
+            if key in _PROVENANCE_RECEIPT_FIELDS
+            and type(value) in (str, bool, int, float)
+        }
+
+    def use_summary(receipts):
+        if not isinstance(receipts, list):
+            receipts = []
+        safe_receipts = [
+            {
+                key: value
+                for key, value in receipt.items()
+                if key in _PROVENANCE_RECEIPT_FIELDS
+                or key in {
+                    "observation_id",
+                    "revision_id",
+                    "availability_basis",
+                    "release_time",
+                    "first_available_at",
+                    "ingested_at",
+                    "content_sha256",
+                }
+                and type(value) in (str, bool, int, float)
+            }
+            for receipt in receipts
+            if isinstance(receipt, dict)
+        ]
+        if not safe_receipts:
+            return {"count": 0, "sha256": None}
+        encoded = json.dumps(
+            safe_receipts, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        return {
+            "count": len(safe_receipts),
+            "sha256": hashlib.sha256(encoded).hexdigest(),
+        }
+
+    price_uses = use_summary(provenance.get("price_source_use_receipts"))
+    macro_uses = use_summary(provenance.get("macro_source_use_receipts"))
+    return {
+        "price": {
+            "point_in_time_status": provenance.get("price_point_in_time_status"),
+            "source_receipt": receipt_summary(provenance.get("price_source_receipt")),
+            "use_receipt_count": price_uses["count"],
+            "use_receipts_sha256": price_uses["sha256"],
+        },
+        "macro": {
+            "availability_policy": provenance.get("macro_availability_policy"),
+            "point_in_time_attested": bool(
+                provenance.get("macro_point_in_time_attested", False)
+            ),
+            "source_receipt": receipt_summary(provenance.get("macro_source_receipt")),
+            "use_receipt_count": macro_uses["count"],
+            "use_receipts_sha256": macro_uses["sha256"],
+        },
+    }
 
 
 def _safe(section: str, fn, errors: list):
@@ -387,6 +475,9 @@ def run_daily(
         ),
         "news_events": news_events if news_events else [],
         "live_features": live_features if live_features is not None else [],
+        "data_provenance": _summarize_data_provenance(
+            state.data_provenance if state is not None else {}
+        ),
         "errors": errors,
     }
     md = render_briefing(result)
@@ -405,6 +496,24 @@ def render_briefing(r: dict) -> str:
     ]
     if r["errors"]:
         L += ["", "## Data issues"] + [f"- {e}" for e in r["errors"]]
+
+    provenance = r.get("data_provenance") or {}
+    L += ["", "## Data provenance"]
+    for label, key in (("Prices", "price"), ("Macro", "macro")):
+        item = provenance.get(key) or {}
+        receipt = item.get("source_receipt") or {}
+        source = receipt.get("source_id") or receipt.get("provider") or "unknown"
+        status = (
+            item.get("point_in_time_status")
+            or item.get("availability_policy")
+            or "unattested"
+        )
+        digest = item.get("use_receipts_sha256") or "none"
+        L.append(
+            f"- {label}: source **{source}**; PIT **{status}**; "
+            f"use receipts {item.get('use_receipt_count', 0)}; "
+            f"use-receipt SHA-256 **{digest}**"
+        )
 
     s = r["holdings_summary"] or {}
     L += [
