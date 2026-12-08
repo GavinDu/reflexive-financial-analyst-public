@@ -11,6 +11,8 @@ from data_loader.source_vintage import (
     make_source_vintage,
     require_redistributable,
     select_asof_vintage,
+    source_use_receipt_from_record,
+    source_use_receipt_to_record,
     verify_source_use_receipt,
     verify_source_vintage,
 )
@@ -462,3 +464,24 @@ def test_local_first_observed_does_not_require_vendor_publication_or_availabilit
     assert selected.vintage.source_published_at is None
     assert selected.availability_basis == "local_first_observed"
     verify_source_use_receipt(selected)
+
+
+def test_source_use_receipt_record_round_trips_and_rejects_tampering():
+    receipt = select_asof_vintage(
+        [_vintage("durable-receipt")],
+        observation_id="SPY|2026-01-01",
+        decision_asof="2026-01-03T16:00:00Z",
+    )
+    record = source_use_receipt_to_record(receipt)
+    restored = source_use_receipt_from_record(record)
+    assert restored == receipt
+
+    tampered = {
+        **record,
+        "vintage": {
+            **record["vintage"],
+            "availability_evidence_sha256": _hash("different evidence"),
+        },
+    }
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        source_use_receipt_from_record(tampered)
