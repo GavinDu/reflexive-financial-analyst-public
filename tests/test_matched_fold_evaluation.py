@@ -14,6 +14,7 @@ from reflexive.research.research_splits import (
 from reflexive.research.matched_fold_evaluation import (
     MatchedFoldExperiment,
     evaluate_matched_folds,
+    evaluate_universe_stability,
     matched_fold_protocol_sha256,
 )
 
@@ -571,3 +572,33 @@ def test_final_holdout_rejects_receipt_not_recorded_in_supplied_ledger(tmp_path)
             holdout_access_receipt=receipt,
             holdout_access_ledger=empty_ledger,
         )
+
+
+def test_universe_stability_requires_positive_lift_cost_and_capacity_across_universes():
+    first = evaluate_matched_folds(
+        spec(assets=["GLD", "VOO"]),
+        data(candidate=0.03, baseline=0.01, turnover=0.1),
+    )
+    second = evaluate_matched_folds(
+        spec(assets=["TLT", "UUP"]),
+        data(candidate=0.03, baseline=0.01, turnover=0.1),
+    )
+    result = evaluate_universe_stability([first, second])
+    assert result["universe_count"] == 2
+    assert result["stability_verdict"] == "POSITIVE_ACROSS_DECLARED_UNIVERSES"
+    assert result["performance_verdict"] == "INCONCLUSIVE"
+    assert result["promotion_authorized"] is False
+    assert result["broker_execution_allowed"] is False
+
+
+def test_universe_stability_fails_on_one_universe_negative_or_duplicate():
+    positive = evaluate_matched_folds(
+        spec(assets=["GLD", "VOO"]), data(candidate=0.03, baseline=0.01)
+    )
+    negative = evaluate_matched_folds(
+        spec(assets=["TLT", "UUP"]), data(candidate=-0.02, baseline=0.01)
+    )
+    result = evaluate_universe_stability([positive, negative])
+    assert result["stability_verdict"] == "NOT_ROBUST_ACROSS_DECLARED_UNIVERSES"
+    with pytest.raises(ValueError, match="duplicate universe"):
+        evaluate_universe_stability([positive, positive])
