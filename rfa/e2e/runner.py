@@ -442,7 +442,6 @@ def run_e2e(
         else f"local-{uuid.uuid4().hex}"
     )
     run_receipt: RunReceipt | None = None
-    operations_bundle_written = False
     qualification_passed: bool | None = None
     with tempfile.TemporaryDirectory(prefix="rfa-e2e-") as temporary:
         workspace = Path(temporary)
@@ -808,7 +807,6 @@ def run_e2e(
             _write_operations_bundle(
                 workspace, evidence, run_receipt, stages, failure=archive_failure
             )
-            operations_bundle_written = True
             result = _archive_evidence(
                 evidence,
                 output_dir,
@@ -844,7 +842,6 @@ def run_e2e(
                     _write_operations_bundle(
                         workspace, evidence, run_receipt, stages, failure=failure
                     )
-                    operations_bundle_written = True
                 except Exception as diagnostic_exc:
                     failure["diagnostic_bundle_error_type"] = type(diagnostic_exc).__name__
                     _write_json(output_dir / "e2e-failure.json", failure)
