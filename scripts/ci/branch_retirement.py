@@ -213,8 +213,10 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             "head_sha": sha,
             "protected": branch.get("protected"),
             "ancestry": (
-                "unrelated" if comparison is None and name not in ("main", "master")
-                else comparison.get("status") if comparison else "not-compared"
+                comparison.get("status") if comparison
+                else "unrelated" if "unrelated history" in reason
+                else "merged-pr" if "merged PR" in reason
+                else "not-compared"
             ),
             "ahead_by": comparison.get("ahead_by") if comparison else None,
             "behind_by": comparison.get("behind_by") if comparison else None,
