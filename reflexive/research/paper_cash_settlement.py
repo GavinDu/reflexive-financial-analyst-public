@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from itertools import pairwise
 
+from .decimal_context import decimal_context
 from .paper_order_ledger import (
     ModeledFill,
     ModelOnlySnapshot,
@@ -42,7 +43,7 @@ def _validate_pending_settlement_snapshot(
     if modeled_cash < 0 or available_cash < 0 or total_due < 0:
         raise ValueError("invalid negative modeled settlement cash")
     seen = set()
-    with localcontext() as ctx:
+    with decimal_context() as ctx:
         ctx.prec = 128
         total = Decimal(0)
         for entry in pending:
@@ -56,7 +57,7 @@ def _validate_pending_settlement_snapshot(
             seen.add(fill_id)
             total += amount
         if total != total_due:
-            raise ValueError("pending settlement cash total does not reconcile")
+            raise ValueError("inconsistent pending settlement cash total")
         if available_cash + total_due > modeled_cash:
             raise ValueError("pending settlement cash creates an impossible available-cash view")
     if type(account.filled_event_count) is not int or account.filled_event_count < len(pending):
@@ -136,7 +137,7 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
         self._unsettled: dict[str, tuple[datetime, Decimal]] = {}
 
     def _available_cash(self) -> Decimal:
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             old_available = super()._available_cash()
             unsettled = sum((amount for _, amount in self._unsettled.values()),
@@ -163,7 +164,7 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
             if due_pos >= len(self._source_sessions):
                 raise ValueError("modeled SELL has no complete future settlement source row")
             due = self._source_sessions[due_pos]
-            with localcontext() as ctx:
+            with decimal_context() as ctx:
                 ctx.prec = 128
                 net = execution.qty * execution.px - execution.fee
                 if net > 0:
@@ -194,7 +195,7 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
         return self._record(receipt)
 
     def settlement_view(self) -> SettlementModelView:
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             pending = tuple(sorted((fid, due, amount)
                                    for fid, (due, amount) in self._unsettled.items()))

@@ -10,7 +10,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal
+
+from .decimal_context import decimal_context
 
 _CAP = Decimal("1e30")
 _ID = re.compile(r"[A-Za-z0-9._:-]{1,96}\Z")
@@ -189,7 +191,7 @@ class PaperOrderReservationLedger:
         self._fills = 0
 
     def _available_cash(self) -> Decimal:
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             reserved = sum((s.fee_left +
                             (s.request.limit_px * s.remaining if s.request.side == "BUY" else Decimal(0))
@@ -198,7 +200,7 @@ class PaperOrderReservationLedger:
             return self._cash - reserved
 
     def _available_position(self, asset: str) -> Decimal:
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             reserved = sum((s.remaining for s in self._orders.values()
                             if s.status in ("ACCEPTED", "PARTIAL")
@@ -206,7 +208,7 @@ class PaperOrderReservationLedger:
             return self._positions.get(asset, Decimal(0)) - reserved
 
     def snapshot(self) -> ModelOnlySnapshot:
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             assets = set(self._positions)
             assets.update(s.request.asset for s in self._orders.values())
@@ -250,7 +252,7 @@ class PaperOrderReservationLedger:
             raise ValueError("order identity already submitted or terminal")
         if sum(s.status in ("ACCEPTED", "PARTIAL") for s in self._orders.values()) >= _MAX_OPEN_ORDERS:
             raise ValueError("bounded modeled open-order budget exhausted")
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             required_cash = intent.fee_cap + (
                 intent.qty * intent.limit_px if intent.side == "BUY" else Decimal(0))
@@ -273,7 +275,7 @@ class PaperOrderReservationLedger:
         state = self._orders.get(execution.order_id)
         if state is None or state.status not in ("ACCEPTED", "PARTIAL"):
             raise ValueError("modeled fill references unknown or terminal order")
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             order = state.request
             if (_clock(execution.at) < _clock(order.at)
@@ -325,7 +327,7 @@ class PaperOrderReservationLedger:
             old.request.asset, old.request.side, replacement.remaining_qty,
             replacement.new_limit_px, replacement.new_fee_cap, replacement.at,
         )
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 128
             old_cash_reserved = old.fee_left + (
                 old.request.limit_px * old.remaining
