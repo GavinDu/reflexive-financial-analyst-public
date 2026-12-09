@@ -1,0 +1,259 @@
+{
+  "schema": "rfa/branch-retirement-manifest/1",
+  "repository": "GavinDu/reflexive-financial-analyst-public",
+  "audited_main_sha": "30043a3b4c6a0f9a9f0f6d2c5e4b3a2918171615",
+  "expected_main_sha": "dc69922fccc268777d0ebc47dd3181decdc3cec3",
+  "source_audit_run_id": 48218929177,
+  "source_audit_artifact_id": 16243483785,
+  "candidate_count": 31,
+  "candidates": [
+    {
+      "branch": "chore/epic36-cold-cache-probe-fix",
+      "head_sha": "ea08dffb1c35ea222fab50ee1b65f92d369fc24a",
+      "tree_sha": "d6b591573333e3d02f6348d0d9878e2e378fde76",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "chore/python-3135-only",
+      "head_sha": "fef9494179cca13fb0d67427f075a0e9da1bcc1d",
+      "tree_sha": "452e73ba713348cb8ee58edca184d9f408e725c6",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "feat/epic2-latent-pca-identifiability-371",
+      "reason": "exact duplicate file tree of feat/epic2-latent-pca-identifiability-371; canonical ref retained"
+    },
+    {
+      "branch": "docs/epic36-cold-cache-baseline",
+      "head_sha": "a16cbf54e91b2a488c716265c889488b06d58004",
+      "tree_sha": "f53bac8c7b4d4204a1b068bf448fc509780e2e84",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "docs/epic36-native-engine-performance-baseline",
+      "head_sha": "f994ce86767b4268464d37e56b529fc56dc318a9",
+      "tree_sha": "f9f9629f747f78c95b348baa1a82f2771202c77c",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "docs/epic36-performance-baseline",
+      "head_sha": "82c0e6a19f9e446783b5d33b333987f5818ba336",
+      "tree_sha": "812799afbc15db7504218324fc6e35c3b85fba57",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "e2e/epic2-offline-qualification",
+      "head_sha": "bd4867c0c6cb8cbd5f5600487cf3c206bbdfc8b4",
+      "tree_sha": "eb3399c9c8cf28ed21cc8c293e280d95d15098f1",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "epic2/branch-audit-provenance",
+      "head_sha": "50ca13552cf7b881af1750fdfa881c4b5c756a71",
+      "tree_sha": "83ad37f37f150316feb12f86a72c1f9456298dfe",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "epic-2/14-news-append-only-revisions",
+      "head_sha": "b9b36d3fe74323e01b20f0e9158540a2bc6d5086",
+      "tree_sha": "03982aabbe7f76a505199143f95aa6c18567341d",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "epic-2/18-deterministic-manifest-archive-replay",
+      "reason": "exact duplicate file tree of epic-2/18-deterministic-manifest-archive-replay; canonical ref retained"
+    },
+    {
+      "branch": "epic-2/21-nautilus-native-order-clock",
+      "head_sha": "0326d8c2b1a3cd3762a0ca691581d5906a07e03c",
+      "tree_sha": "bb196cc8137503199dc956d5fdc514734deb381e",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "epic-2/22-tri-engine-model-divergence",
+      "reason": "exact duplicate file tree of epic-2/22-tri-engine-model-divergence; canonical ref retained"
+    },
+    {
+      "branch": "feat/epic2-event-record-car-320",
+      "head_sha": "ffc4b9ba3db57bf79b7c217e6752159235de5e58",
+      "tree_sha": "fc2e34bfcd92c6b08f4b6f32efecd8f21de4dbcb",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "feat/epic2-local-research-audit-chain-360",
+      "reason": "exact duplicate file tree of feat/epic2-local-research-audit-chain-360; canonical ref retained"
+    },
+    {
+      "branch": "feat/epic12-execution-authority-issue22",
+      "head_sha": "8f7033de8893cabc651bfddf5e72fdcefd58f148",
+      "tree_sha": "e1d6738375b2be9a3918f342ca614ba77afcc625",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/epic12-native-multifill-settlement-issue13",
+      "head_sha": "23bca205390652ac866cf00bec189df716078d00",
+      "tree_sha": "0bd6303790f1a70f7bf02e8a9624bc0274cf14be",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/epic12-oos-qualification-issue21",
+      "head_sha": "7ea43f2fc3b3bcbe05b928ba8bcc112dfa2260fa",
+      "tree_sha": "069e3b877c883f0955eeb13fcddae84c5454d38f",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/epic12-ops-observability-issue23",
+      "head_sha": "576ca2bd7eaac9a920f210c304f3cbdb42f949e3",
+      "tree_sha": "e9981e96ba167109ad2185b28796bdd02e8b64d4",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/epic12-research-integrity-issue14",
+      "head_sha": "eb6e6e8fc3dee4d6fe3112994e55c5bc162d1f40",
+      "tree_sha": "a73165584541201ceb1dde62ebf5bd6bfaa4b16b",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/epic36-ci-performance-instrumentation",
+      "head_sha": "722f67ad6da666b6043d5fe92dd7080ba0522155",
+      "tree_sha": "d80a449e286dfe42b447a22f7bb8397461735e89",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/issue35-engine-lifecycle-final",
+      "head_sha": "3d2b6474d0909204234e88bba9d76e17b20f9603",
+      "tree_sha": "bb2550d9bf5919e27e09fd8a6f4f3f40b59f52df",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "feat/issue-35-engine-lifecycle-state-machine",
+      "head_sha": "f46f18e67e204e1757ce350f8cf42b1a8e9cbcf1",
+      "tree_sha": "003ac47d101924fd03a15663b4586bff121b9c0f",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "feat/issue35-engine-lifecycle-qualified",
+      "reason": "exact duplicate file tree of feat/issue35-engine-lifecycle-qualified; canonical ref retained"
+    },
+    {
+      "branch": "feature/drive-news-plugin-rfa-tools",
+      "head_sha": "af66c02b081f65b89e13dc208fced8e221389522",
+      "tree_sha": "4c4ea88803a5c5670c202c9e48f284c72825d6b4",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "master",
+      "reason": "exact duplicate file tree of master; canonical ref retained"
+    },
+    {
+      "branch": "fix/ci-pipeline-cpython313",
+      "head_sha": "cc5a7e996dd964e0773f5b775fcf86f6d35c3304",
+      "tree_sha": "ee3ea0000cad39e0ac0463b2688f8548e6dead2e",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "fix/epic2-base-cash-tax-funding-229",
+      "head_sha": "ed780fff413734605b6fe744435815fd707458eb",
+      "tree_sha": "538adfa2c2d1cfe0a2dd3520009796ec69c91194",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "fix/epic2-cvar-sell-tax-lp-direction-231",
+      "reason": "exact duplicate file tree of fix/epic2-cvar-sell-tax-lp-direction-231; canonical ref retained"
+    },
+    {
+      "branch": "fix/epic2-hidden-pca-identifiability-215",
+      "head_sha": "bcdcc2d5416d0b4ac123bef198e73a87e4ba37f4",
+      "tree_sha": "130bbded4cb3311f69c3869fd8418ca7ebac6112",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "feat/epic2-frozen-asof-pca-259",
+      "reason": "exact duplicate file tree of feat/epic2-frozen-asof-pca-259; canonical ref retained"
+    },
+    {
+      "branch": "fix/epic2-latent-state-comparability-249",
+      "head_sha": "90db92b847f757b39dee06486cc680af8f2690f9",
+      "tree_sha": "add103b9fd00221cc0cb9cd9516d24290e1e7eea",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "feat/epic2-raw-price-h5-325",
+      "reason": "exact duplicate file tree of feat/epic2-raw-price-h5-325; canonical ref retained"
+    },
+    {
+      "branch": "fix/epic2-tax-cost-reconcile-211",
+      "head_sha": "7382ad501838b7ec2c719dfe97589dd8a8349226",
+      "tree_sha": "ec0b6e502624dd480f676edb1a7efa09fe99fa4c",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "fix/epic2-tax-evaluator-source-contract-217",
+      "reason": "exact duplicate file tree of fix/epic2-tax-evaluator-source-contract-217; canonical ref retained"
+    },
+    {
+      "branch": "fix/issue-34-cancel-superseded-ci-runs",
+      "head_sha": "fb461cca59a5b27fa985efc601db06b21b4ffac2",
+      "tree_sha": "9a7260ca11704632be23b2f25d0eac079eda6be3",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "perf/epic36-cold-cache-probe",
+      "head_sha": "f9e7a8fc28681d5ab340f8575cfdcfc93dac22e4",
+      "tree_sha": "a8acd37bf03f610994c8de3cad7fc7c5a968158d",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "qualification/767-warning-numpy",
+      "head_sha": "c8100616567be4e4a57bdef362fda46acb7e4c91",
+      "tree_sha": "eeddfcd7141ed42a2fd7f95cb9616b40d886d76f",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "qualification/767-warning-vectorbt",
+      "reason": "exact duplicate file tree of qualification/767-warning-vectorbt; canonical ref retained"
+    },
+    {
+      "branch": "qualification/767-warning-requests-experimental",
+      "head_sha": "c8100616567be4e4a57bdef362fda46acb7e4c91",
+      "tree_sha": "eeddfcd7141ed42a2fd7f95cb9616b40d886d76f",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "qualification/767-warning-vectorbt",
+      "reason": "exact duplicate file tree of qualification/767-warning-vectorbt; canonical ref retained"
+    },
+    {
+      "branch": "qualification/767-warning-torch",
+      "head_sha": "c8100616567be4e4a57bdef362fda46acb7e4c91",
+      "tree_sha": "eeddfcd7141ed42a2fd7f95cb9616b40d886d76f",
+      "provenance": "duplicate_tree",
+      "duplicate_tree_canonical": "qualification/767-warning-vectorbt",
+      "reason": "exact duplicate file tree of qualification/767-warning-vectorbt; canonical ref retained"
+    },
+    {
+      "branch": "perf/epic36-cold-cache-probe-run",
+      "head_sha": "b4c7f33c0a8e9bd9efea3d4b77d7d8f8d90d9c12",
+      "tree_sha": "9c1fbc9b5e8a1d5f9d7e6c5b4a39281716151413",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "unchanged head of merged PR directly into main"
+    },
+    {
+      "branch": "ops/branch-retirement-automation-20261209",
+      "head_sha": "3fe61c99cedff0ce40c061cdcffd3af23252396c",
+      "tree_sha": "fe8b23e0759e3963ce8624084fb80bb9d35a288a",
+      "provenance": "merged_pr",
+      "duplicate_tree_canonical": null,
+      "reason": "head of merged PR #60"
+    }
+  ]
+}
