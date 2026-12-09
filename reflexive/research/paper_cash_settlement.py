@@ -99,6 +99,12 @@ class SettlementModelView:
                 or self.broker_execution_allowed is not False
                 or self.promotion_authorized is not False):
             raise ValueError("forged model-only cash/settlement authority")
+        _validate_pending_settlement_snapshot(
+            self.account, self.pending, self.unsettled_positive_sell_cash
+        )
+        if (type(self.settlement_lag_source_sessions) is not int
+                or not 1 <= self.settlement_lag_source_sessions <= 5):
+            raise ValueError("invalid settlement lag")
 
 
 class SettlementAwarePaperLedger(PaperOrderReservationLedger):
