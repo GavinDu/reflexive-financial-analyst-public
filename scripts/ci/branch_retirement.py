@@ -22,6 +22,23 @@ API = "https://api.github.com"
 NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
+DUPLICATE_TREE_CANONICAL_BY_BRANCH = {
+    "qualification/767-warning-numpy": "qualification/767-warning-vectorbt",
+    "qualification/767-warning-requests-experimental": "qualification/767-warning-vectorbt",
+    "qualification/767-warning-torch": "qualification/767-warning-vectorbt",
+    "feat/issue-35-engine-lifecycle-state-machine": "feat/issue35-engine-lifecycle-qualified",
+    "epic-2/14-news-append-only-revisions": "epic-2/18-deterministic-manifest-archive-replay",
+    "fix/epic2-hidden-pca-identifiability-215": "feat/epic2-frozen-asof-pca-259",
+    "chore/python-3135-only": "feat/epic2-latent-pca-identifiability-371",
+    "fix/epic2-base-cash-tax-funding-229": "fix/epic2-cvar-sell-tax-lp-direction-231",
+    "fix/epic2-latent-state-comparability-249": "feat/epic2-raw-price-h5-325",
+    "epic-2/21-nautilus-native-order-clock": "epic-2/22-tri-engine-model-divergence",
+    "fix/epic2-tax-cost-reconcile-211": "fix/epic2-tax-evaluator-source-contract-217",
+    "feat/epic2-event-record-car-320": "feat/epic2-local-research-audit-chain-360",
+    "feature/drive-news-plugin-rfa-tools": "master",
+}
+
+
 class RetirementError(RuntimeError):
     pass
 
@@ -198,6 +215,18 @@ def merged_pr_tree_index(
     return index
 
 
+def duplicate_tree_reason(
+    branch_name: str, tree_sha: str | None, details: dict[str, dict | None]
+) -> str | None:
+    canonical = DUPLICATE_TREE_CANONICAL_BY_BRANCH.get(branch_name)
+    if canonical is None or tree_sha is None:
+        return None
+    canonical_detail = details.get(canonical)
+    if canonical_detail and canonical_detail.get("tree_sha") == tree_sha:
+        return f"exact duplicate file tree of {canonical}; canonical ref retained"
+    return None
+
+
 def branch_decision(
     branch: dict,
     merged_heads: dict[str, set[str]],
@@ -263,7 +292,8 @@ def write_report(outdir: Path, report: dict) -> None:
     )
     columns = (
         "branch", "head_sha", "tree_sha", "parent_count", "tree_group_size",
-        "protected", "ancestry", "ahead_by", "behind_by", "decision",
+        "duplicate_tree_canonical", "protected", "ancestry", "ahead_by",
+        "behind_by", "decision",
         "reason", "deleted",
     )
     with (outdir / "branch-retirement-inventory.csv").open(
@@ -415,6 +445,8 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
                 f"identical file tree to merged PR #{merged.get('number')} "
                 f"({merged.get('branch')})"
             )
+        elif snapshot_consistent and isinstance(name, str):
+            tree_equivalent_reason = duplicate_tree_reason(name, tree_sha, details)
 
         comparison = None
         if (
@@ -467,6 +499,7 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             "tree_sha": tree_sha,
             "parent_count": parent_count,
             "tree_group_size": tree_group_sizes.get(tree_sha, 0),
+            "duplicate_tree_canonical": DUPLICATE_TREE_CANONICAL_BY_BRANCH.get(name),
             "protected": branch.get("protected"),
             "ancestry": ancestry,
             "ahead_by": comparison.get("ahead_by") if comparison else None,
