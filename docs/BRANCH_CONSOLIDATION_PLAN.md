@@ -108,3 +108,12 @@ The engine staging run on the previous head isolated 63 failures into five missi
 - Engine staging PR #68 now includes `backtest.py` from `feat/epic2-canonical-eod-clock-365`, and `vectorbt_engine.py` plus `vectorbt_order_records.py` from `feat/epic2-vectorbt-source-schedule-binding-369`. The canonical EOD and VectorBT tests remain with the engine category.
 - This is a selective source-file port, not a wholesale merge of any historical branch. The source branches remain intact.
 - Updated staging heads: research `5839d5c4ff3b4d88481a4368813480d6b34a1b33`; engine `0a6457d7059bf6642978dc3e94f5f090ab578ea1`. New exact-head workflows are required; earlier results do not qualify these updated heads.
+
+
+## Category boundary verification and CI lint correction
+
+- Recomputed GitHub comparisons for all five staging branches against main. Current changed-file counts: research 171, engine 18, source governance 24, CI/performance 4, cross-cutting 1. All are ahead-only (zero behind) and have **zero overlapping changed paths** between categories.
+- Engine PR #68's previous exact-head run had 63 failures; the five implementation owners were identified and their fixes ported. The updated head `0a6457d` has all non-pytest gates passing; full pytest is running.
+- Source-governance PR #69 has all non-pytest gates passing; full pytest is running.
+- CI/performance PR #70 passed full pytest and all other gates except one Ruff `PERF402` finding in `scripts/ci/branch_tree_reconciliation.py`; changed the result collection to `list(pool.map(...))`. A new exact-head qualification run is required.
+- Research PR #66 is queued on the latest head after category boundary cleanup. No category PR has been merged.
