@@ -5,6 +5,7 @@ from scripts.ci.branch_retirement import (
     branch_decision,
     merged_head_index,
     merged_pr_heads,
+    merged_pr_tree_index,
     open_pr_refs,
 )
 
@@ -215,3 +216,65 @@ def test_delete_with_lease_aborts_when_open_pr_appears():
         else:
             raise AssertionError("new open PR must halt deletion")
     git_command.assert_not_called()
+
+
+
+def test_tree_identical_to_main_is_safe_even_with_unrelated_root_history():
+    action, reason = branch_decision(
+        branch("legacy/root-snapshot"),
+        {},
+        set(),
+        None,
+        tree_equivalent_reason="identical file tree to main despite ancestry difference",
+        root_commit=True,
+    )
+    assert action == "delete"
+    assert "identical file tree to main" in reason
+
+
+def test_unrelated_root_snapshot_with_different_tree_is_preserved():
+    action, reason = branch_decision(
+        branch("legacy/unique-root-snapshot"),
+        {},
+        set(),
+        None,
+        root_commit=True,
+    )
+    assert action == "preserve"
+    assert "root snapshot" in reason
+
+
+def test_tree_identical_to_merged_pr_head_is_safe():
+    action, reason = branch_decision(
+        branch("legacy/merged-snapshot"),
+        {},
+        set(),
+        None,
+        tree_equivalent_reason="identical file tree to merged PR #59 (feat/source-vintage)",
+        root_commit=True,
+    )
+    assert action == "delete"
+    assert "merged PR #59" in reason
+
+
+def test_tree_equivalence_does_not_override_open_pr_or_protection():
+    for item, active in (
+        (branch("legacy/open-pr"), {"legacy/open-pr"}),
+        (branch("legacy/protected", protected=True), set()),
+    ):
+        action, _ = branch_decision(
+            item,
+            {},
+            active,
+            None,
+            tree_equivalent_reason="identical file tree to main",
+            root_commit=True,
+        )
+        assert action == "preserve"
+
+
+def test_merged_pr_tree_index_uses_matching_branch_fingerprint():
+    merged = {"number": 59, "branch": "feat/merged", "sha": SHA_A}
+    details = {"feat/merged": {"sha": SHA_A, "tree_sha": "tree-sha-a"}}
+    index = merged_pr_tree_index(REPO, [merged], details, "token")
+    assert index == {"tree-sha-a": merged}
