@@ -11,6 +11,7 @@ import csv
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -179,6 +180,57 @@ def write_report(outdir: Path, report: dict) -> None:
     )
 
 
+def git(*args: str) -> str:
+    result = subprocess.run(
+        ["git", *args], capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        raise RetirementError(f"Git command failed: {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def verify_remote(repo: str) -> None:
+    remote = git("remote", "get-url", "origin")
+    allowed = {
+        f"https://github.com/{repo}",
+        f"https://github.com/{repo}.git",
+        f"git@github.com:{repo}",
+        f"git@github.com:{repo}.git",
+        f"ssh://git@github.com/{repo}.git",
+    }
+    if remote not in allowed:
+        raise RetirementError(f"Refusing unexpected origin URL: {remote}")
+
+
+def delete_with_lease(repo: str, row: dict, main_sha: str, token: str) -> None:
+    current_main, _ = api_json("GET", branch_url(repo, "main"), token)
+    if not current_main or current_main["commit"]["sha"] != main_sha:
+        raise RetirementError("main moved during cleanup; stop and re-audit")
+    current, _ = api_json("GET", branch_url(repo, row["branch"]), token)
+    if not current:
+        row["deleted"] = True
+        row["reason"] += "; already absent before lease"
+        return
+    if (
+        current["commit"]["sha"] != row["head_sha"]
+        or current.get("protected") is not False
+    ):
+        raise RetirementError(f"Branch changed or protected during cleanup: {row['branch']}")
+    latest_pulls = paginate(endpoint(repo, "pulls?state=open&per_page=100"), token)
+    if row["branch"] in open_pr_refs(latest_pulls):
+        raise RetirementError(f"An open PR now references {row['branch']}; stop")
+    ref = f"refs/heads/{row['branch']}"
+    # The explicit lease makes GitHub reject deletion if the ref moved after
+    # the API recheck; this is safer than an unconditional REST DELETE.
+    git(
+        "push",
+        f"--force-with-lease={ref}:{row['head_sha']}",
+        "origin",
+        f":{ref}",
+    )
+    row["deleted"] = True
+
+
 def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
     branches = paginate(endpoint(repo, "branches?per_page=100"), token)
     pulls = paginate(endpoint(repo, "pulls?state=all&per_page=100"), token)
@@ -248,27 +300,12 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
         print(f"{'DELETE' if apply else 'DRY-RUN'} {row['branch']} {row['head_sha']} — {row['reason']}")
 
     if apply:
+        verify_remote(repo)
         for row in candidates:
-            current_main, _ = api_json("GET", branch_url(repo, "main"), token)
-            if not current_main or current_main["commit"]["sha"] != main_sha:
-                raise RetirementError("main moved during cleanup; stop and re-audit")
-            current, _ = api_json("GET", branch_url(repo, row["branch"]), token)
-            if not current:
-                row["deleted"] = True
-                continue
-            if (
-                current["commit"]["sha"] != row["head_sha"]
-                or current.get("protected") is not False
-            ):
-                raise RetirementError(f"Branch changed or protected during cleanup: {row['branch']}")
-            latest_pulls = paginate(endpoint(repo, "pulls?state=open&per_page=100"), token)
-            if row["branch"] in open_pr_refs(latest_pulls):
-                raise RetirementError(f"An open PR now references {row['branch']}; stop")
-            ref = endpoint(repo, f"git/refs/heads/{quote(row['branch'], safe='')}")
-            api_json("DELETE", ref, token)
-            row["deleted"] = True
-            report["summary"]["deleted"] += 1
-            print(f"DELETED {row['branch']}")
+            delete_with_lease(repo, row, main_sha, token)
+            if row["deleted"]:
+                report["summary"]["deleted"] += 1
+                print(f"DELETED {row['branch']}")
             write_report(outdir, report)
 
     write_report(outdir, report)
