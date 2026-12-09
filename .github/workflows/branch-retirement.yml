@@ -4,10 +4,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     branches: [main]
-    paths:
-      - ".github/workflows/branch-retirement.yml"
-      - "scripts/ci/branch_retirement.py"
-      - "tests/test_branch_retirement.py"
 
 concurrency:
   group: rfa-branch-retirement-main
@@ -15,7 +11,7 @@ concurrency:
 
 jobs:
   audit:
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && github.event.pull_request.head.ref == 'ops/branch-retirement-automation-20261209'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
