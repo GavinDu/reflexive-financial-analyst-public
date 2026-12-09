@@ -117,3 +117,11 @@ The engine staging run on the previous head isolated 63 failures into five missi
 - Source-governance PR #69 has all non-pytest gates passing; full pytest is running.
 - CI/performance PR #70 passed full pytest and all other gates except one Ruff `PERF402` finding in `scripts/ci/branch_tree_reconciliation.py`; changed the result collection to `list(pool.map(...))`. A new exact-head qualification run is required.
 - Research PR #66 is queued on the latest head after category boundary cleanup. No category PR has been merged.
+
+
+## Engine category qualification result
+
+- Updated engine head `0a6457d7059bf6642978dc3e94f5f090ab578ea1` passed the full original pytest suite: **2,513 passed, 11 skipped**.
+- On that same head, Ruff, Python compilation, dependency security, package build/clean install, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, and quant accounting/reconciliation all passed.
+- Exact-HEAD qualification/evidence archive job was still running at this update. Do not mark PR #68 fully qualified until that final job succeeds.
+- PR #70 latest head `dc4d7a6` has the Ruff PERF402 fix; its new qualification run is in progress.
