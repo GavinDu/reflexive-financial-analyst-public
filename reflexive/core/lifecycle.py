@@ -514,7 +514,8 @@ class EngineLifecycle:
             if callable(stop):
                 try:
                     stop(timeout_seconds=self.shutdown_timeout_seconds)
-                except Exception as exc:
+                # Continue cleanup even when adapter hooks raise arbitrary exceptions.
+                except Exception as exc:  # noqa: BLE001
                     errors.append(
                         LifecycleError(f"adapter stop failed: {type(exc).__name__}")
                     )
