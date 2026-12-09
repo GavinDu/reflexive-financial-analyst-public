@@ -99,11 +99,53 @@ def merged_head_index(pulls: list[dict], repo: str) -> dict[str, set[str]]:
     return index
 
 
+def merged_pr_heads(pulls: list[dict], repo: str) -> list[dict]:
+    heads = []
+    for pr in pulls:
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        head_repo = head.get("repo") or {}
+        if (
+            pr.get("merged_at")
+            and base.get("ref") == "main"
+            and head_repo.get("full_name") == repo
+            and isinstance(head.get("ref"), str)
+            and isinstance(head.get("sha"), str)
+        ):
+            heads.append({
+                "number": pr.get("number"),
+                "branch": head["ref"],
+                "sha": head["sha"],
+            })
+    return heads
+
+
+def merged_pr_ancestor(
+    repo: str, branch_sha: str, merged_heads: list[dict], token: str
+) -> dict | None:
+    for merged in merged_heads:
+        if branch_sha == merged["sha"]:
+            return merged
+        url = endpoint(
+            repo,
+            f"compare/{quote(branch_sha, safe='')}...{quote(merged['sha'], safe='')}",
+        )
+        comparison, _ = api_json("GET", url, token)
+        if (
+            isinstance(comparison, dict)
+            and comparison.get("behind_by") == 0
+            and isinstance(comparison.get("ahead_by"), int)
+        ):
+            return merged
+    return None
+
+
 def branch_decision(
     branch: dict,
     merged_heads: dict[str, set[str]],
     active_refs: set[str],
     comparison: dict | None,
+    merged_ancestor: dict | None = None,
 ) -> tuple[str, str]:
     name = branch.get("name")
     sha = (branch.get("commit") or {}).get("sha")
@@ -117,6 +159,11 @@ def branch_decision(
         return "preserve", "referenced by an open pull request"
     if sha in merged_heads.get(name, set()):
         return "delete", "unchanged head of a merged PR directly into main"
+    if merged_ancestor is not None:
+        return "delete", (
+            f"branch is an ancestor of merged PR #{merged_ancestor.get('number')} "
+            f"({merged_ancestor.get('branch')})"
+        )
     if comparison is None:
         return "preserve", "unrelated history or comparison unavailable"
     ahead = comparison.get("ahead_by")
@@ -236,6 +283,7 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
     pulls = paginate(endpoint(repo, "pulls?state=all&per_page=100"), token)
     active_refs = open_pr_refs(pulls)
     merged_heads = merged_head_index(pulls, repo)
+    merged_heads_for_ancestry = merged_pr_heads(pulls, repo)
     main_rows = [b for b in branches if b.get("name") == "main"]
     if len(main_rows) != 1:
         raise RetirementError("Expected exactly one main branch")
@@ -257,8 +305,18 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             and sha not in merged_heads.get(name, set())
         ):
             comparison = compare_branch(repo, name, token)
+        ancestor = None
+        if (
+            comparison is not None
+            and isinstance(comparison.get("ahead_by"), int)
+            and comparison["ahead_by"] > 0
+            and isinstance(sha, str)
+        ):
+            ancestor = merged_pr_ancestor(
+                repo, sha, merged_heads_for_ancestry, token
+            )
         decision, reason = branch_decision(
-            branch, merged_heads, active_refs, comparison
+            branch, merged_heads, active_refs, comparison, ancestor
         )
         row = {
             "branch": name,
