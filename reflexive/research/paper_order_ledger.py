@@ -8,7 +8,7 @@ For actual capital see independent human release + PIT and broker gates.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from decimal import Decimal, localcontext
 
@@ -33,7 +33,7 @@ def _clock(value: object) -> datetime:
 
 def _money(value: object, what: str, *, positive: bool) -> Decimal:
     if (type(value) is not Decimal or not value.is_finite()
-            or abs(value) >= _CAP
+            or value.copy_abs() >= _CAP
             or (value <= 0 if positive else value < 0)
             or len(value.as_tuple().digits) > 80
             or value.as_tuple().exponent < -18):
@@ -243,6 +243,7 @@ class PaperOrderReservationLedger:
     def submit(self, intent: OrderIntent) -> ModelOnlySnapshot:
         if type(intent) is not OrderIntent:
             raise ValueError("untyped paper order intent")
+        intent.__post_init__()
         if self._preflight(intent):
             return self.snapshot()
         if intent.order_id in self._orders:
@@ -257,12 +258,16 @@ class PaperOrderReservationLedger:
                 raise ValueError("insufficient unreserved modeled cash")
             if intent.side == "SELL" and intent.qty > self._available_position(intent.asset):
                 raise ValueError("insufficient unreserved modeled inventory")
-            self._orders[intent.order_id] = _OrderState(intent, intent.qty, intent.fee_cap)
+            accepted = replace(intent)
+            self._orders[accepted.order_id] = _OrderState(
+                accepted, accepted.qty, accepted.fee_cap
+            )
             return self._record(intent)
 
     def fill(self, execution: ModeledFill) -> ModelOnlySnapshot:
         if type(execution) is not ModeledFill:
             raise ValueError("untyped modeled execution receipt")
+        execution.__post_init__()
         if self._preflight(execution):
             return self.snapshot()
         state = self._orders.get(execution.order_id)
@@ -303,6 +308,7 @@ class PaperOrderReservationLedger:
         """
         if type(replacement) is not ReplaceIntent:
             raise ValueError("untyped modeled replacement intent")
+        replacement.__post_init__()
         if self._preflight(replacement):
             return self.snapshot()
         old = self._orders.get(replacement.old_order_id)
@@ -341,6 +347,7 @@ class PaperOrderReservationLedger:
     def cancel(self, cancel: CancelIntent) -> ModelOnlySnapshot:
         if type(cancel) is not CancelIntent:
             raise ValueError("untyped modeled cancel intent")
+        cancel.__post_init__()
         if self._preflight(cancel):
             return self.snapshot()
         state = self._orders.get(cancel.order_id)
