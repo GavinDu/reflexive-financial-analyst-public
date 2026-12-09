@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import logging
 
+from hashlib import sha256
+import json
+
 import numpy as np
 import pandas as pd
 from scipy.stats import gaussian_kde
@@ -108,6 +111,115 @@ def _validate_walk_forward_source(
 def _forward_returns(close: pd.Series, horizon: int) -> pd.Series:
     return close.shift(-horizon) / close - 1
 
+
+def _frozen_fold_audit_identity(fold, returns: pd.DataFrame, *,
+                                decision_asof: pd.Timestamp,
+                                assets: list[str], n_factors: int,
+                                horizon: int) -> dict:
+    """Require the model's *local* training basis to match this exact fold.
+
+    Local digests are research artifacts, not vendor first-known attestations.
+    Reject mixed factor coordinates/heldout dates before recording any scored
+    or insufficient-event fold as an apparently reproducible experiment.
+    """
+    required_cols = [f"LF{i + 1}" for i in range(n_factors)]
+    train = returns.iloc[:-horizon]
+    heldout = returns.iloc[-horizon:]
+    model = getattr(fold, "model", None)
+    digest = getattr(model, "training_digest_sha256", None)
+    valid_digest = (type(digest) is str and len(digest) == 64 and
+                    all(c in "0123456789abcdef" for c in digest))
+    # Recompute the *canonical original pit_factors v1 source digest*, not
+    # merely trust a caller-provided SHA-looking string. A source edit after
+    # fitting cannot reuse a prior fold model witness in the audit.
+    header = json.dumps({
+        "schema": "rfa/frozen-latent-pca/1", "assets": list(returns.columns),
+        "cutoff": train.index[-1].tz_convert("UTC").isoformat(),
+        "sessions": train.index.tz_convert("UTC").asi8.tolist(),
+        "n_factors": n_factors,
+    }, sort_keys=True, separators=(",", ":"))
+    data = np.ascontiguousarray(train.to_numpy(dtype=np.float64).astype("<f8", copy=False))
+    expected_digest = sha256(header.encode("utf-8") + b"\x00" + data.tobytes()).hexdigest()
+    components = getattr(model, "components", None)
+    scales = getattr(model, "factor_scales", None)
+    means = getattr(model, "means", None)
+    asset_scales = getattr(model, "asset_scales", None)
+    def clock(value, expected):
+        return (isinstance(value, pd.Timestamp) and not pd.isna(value)
+                and value.tz is not None and
+                value.tz_convert("UTC") == expected.tz_convert("UTC"))
+    if (not valid_digest or digest != expected_digest
+            or not isinstance(components, tuple) or len(components) != n_factors
+            or any(not isinstance(row, tuple) or len(row) != len(assets)
+                   for row in components)
+            or not isinstance(scales, tuple) or len(scales) != n_factors
+            or not isinstance(means, tuple) or len(means) != len(assets)
+            or not isinstance(asset_scales, tuple) or len(asset_scales) != len(assets)
+            or getattr(fold, "schema", None) != "rfa/frozen-fold-projection/1"
+            or getattr(model, "schema", None) != "rfa/frozen-latent-pca/1"
+            or getattr(model, "assets", None) != tuple(assets)
+            or type(getattr(model, "n_train_sessions", None)) is not int
+            or model.n_train_sessions != len(train)
+            or not clock(getattr(model, "training_cutoff", None), train.index[-1])
+            or not clock(getattr(model, "last_train_bar", None), train.index[-1])
+            or not clock(getattr(fold, "last_label_mature_train_bar", None), train.index[-1])
+            or not clock(getattr(fold, "decision_asof", None), decision_asof)
+            or getattr(fold, "label_horizon_sessions", None) != horizon
+            or getattr(model, "source_first_known_attested", None) is not False
+            or getattr(model, "broker_execution_allowed", None) is not False
+            or getattr(fold, "original_source_first_known_attested", None) is not False
+            or getattr(fold, "broker_execution_allowed", None) is not False
+            or getattr(fold, "promotion_authorized", None) is not False):
+        raise ValueError("audited frozen fold model/source identity mismatch")
+    train_scores = getattr(fold, "train_scores", None)
+    heldout_scores = getattr(fold, "heldout_scores", None)
+    scores = getattr(fold, "scores", None)
+    if (not isinstance(train_scores, pd.DataFrame)
+            or not isinstance(heldout_scores, pd.DataFrame)
+            or not isinstance(scores, pd.DataFrame)
+            or not train_scores.index.equals(train.index)
+            or not heldout_scores.index.equals(heldout.index)
+            or not scores.index.equals(returns.index)
+            or list(train_scores.columns) != required_cols
+            or list(heldout_scores.columns) != required_cols
+            or list(scores.columns) != required_cols
+            or not np.isfinite(scores.to_numpy(dtype=float)).all()
+            or not scores.equals(pd.concat([train_scores, heldout_scores]))):
+        raise ValueError("audited frozen fold score index/basis mismatch")
+    # Validate that the *same* frozen means, scales and loadings numerically
+    # generate all train AND heldout scores. Matching digests/labels alone
+    # cannot prevent a different basis from being silently mixed into events.
+    try:
+        m = np.asarray(means, dtype=float)
+        a = np.asarray(asset_scales, dtype=float)
+        c = np.asarray(components, dtype=float)
+        f = np.asarray(scales, dtype=float)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("audited frozen fold model parameter basis mismatch") from exc
+    if (m.shape != (len(assets),) or a.shape != (len(assets),)
+            or c.shape != (n_factors, len(assets)) or f.shape != (n_factors,)
+            or not np.isfinite(m).all() or not np.isfinite(a).all()
+            or not np.isfinite(c).all() or not np.isfinite(f).all()
+            or (a <= 0).any() or (f <= 0).any()):
+        raise ValueError("audited frozen fold model parameter basis mismatch")
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        projected = ((returns.to_numpy(dtype=float) - m) / a) @ c.T / f
+    if (not np.isfinite(projected).all()
+            or not np.allclose(scores.to_numpy(dtype=float), projected,
+                               atol=1e-12, rtol=1e-12)):
+        raise ValueError("audited frozen fold projected scores mismatch")
+    return {
+        "fold_model_schema": model.schema,
+        "fold_training_sha256": digest,
+        "fold_train_end": train.index[-1].isoformat(),
+        "fold_heldout_start": heldout.index[0].isoformat(),
+        "fold_heldout_end": heldout.index[-1].isoformat(),
+        "fold_model_assets": list(model.assets),
+        "fold_factor_columns": required_cols,
+        # Independently re-fitted PCA factors cannot be compared across
+        # folds by identical LF numbers without an approved alignment map.
+        "fold_basis_comparable_across_folds": False,
+    }
 
 def walk_forward_event_score(
     close: pd.DataFrame,
