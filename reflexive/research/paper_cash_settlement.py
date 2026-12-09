@@ -146,6 +146,7 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
     def fill(self, execution: ModeledFill) -> ModelOnlySnapshot:
         if type(execution) is not ModeledFill:
             raise ValueError("untyped modeled settlement fill")
+        execution.__post_init__()
         # Already accepted retry cannot create a second unsettled credit.
         # The parent validates the exact original typed action signature.
         if execution.action_id in self._actions:
@@ -178,6 +179,7 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
     def settle(self, receipt: SettlementIntent) -> ModelOnlySnapshot:
         if type(receipt) is not SettlementIntent:
             raise ValueError("untyped modeled settlement receipt")
+        receipt.__post_init__()
         if self._preflight(receipt):
             return self.snapshot()
         now = _clock(receipt.at)
