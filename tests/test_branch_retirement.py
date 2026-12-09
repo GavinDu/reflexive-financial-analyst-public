@@ -1,4 +1,12 @@
-from scripts.ci.branch_retirement import branch_decision, merged_head_index, open_pr_refs
+from unittest.mock import patch
+
+from scripts.ci import branch_retirement
+from scripts.ci.branch_retirement import (
+    branch_decision,
+    merged_head_index,
+    merged_pr_heads,
+    open_pr_refs,
+)
 
 
 REPO = "GavinDu/reflexive-financial-analyst-public"
@@ -83,3 +91,52 @@ def test_open_pr_refs_include_both_head_and_base():
         pull(head="another", base="feature/base", state="open", merged=None),
     ])
     assert refs == {"feature/head", "main", "another", "feature/base"}
+
+
+
+def test_ancestor_of_merged_pr_head_is_safe_to_delete():
+    action, reason = branch_decision(
+        branch("feat/issue20-old"),
+        {},
+        set(),
+        {"ahead_by": 9, "behind_by": 1},
+        {"number": 59, "branch": "feat/issue20-new"},
+    )
+    assert action == "delete"
+    assert "ancestor of merged PR #59" in reason
+
+
+def test_merged_pr_heads_only_include_same_repo_merged_main():
+    heads = merged_pr_heads(
+        [
+            pull(number=59, head="feat/merged"),
+            pull(number=60, head="other-base", base="release"),
+            pull(number=61, head="foreign", own=False),
+            pull(number=62, head="unmerged", merged=None),
+        ],
+        REPO,
+    )
+    assert heads == [{"number": 59, "branch": "feat/merged", "sha": SHA_A}]
+
+
+def test_merged_pr_ancestor_requires_zero_behind_count():
+    merged = {"number": 59, "branch": "feat/issue20-v5", "sha": SHA_B}
+    with patch.object(
+        branch_retirement,
+        "api_json",
+        return_value=({"ahead_by": 4, "behind_by": 0}, {}),
+    ) as request:
+        result = branch_retirement.merged_pr_ancestor(REPO, SHA_A, [merged], "token")
+    assert result == merged
+    assert request.call_args.args[0] == "GET"
+
+
+def test_diverged_branch_is_not_a_merged_pr_ancestor():
+    merged = {"number": 59, "branch": "feat/issue20-v5", "sha": SHA_B}
+    with patch.object(
+        branch_retirement,
+        "api_json",
+        return_value=({"ahead_by": 4, "behind_by": 2}, {}),
+    ):
+        result = branch_retirement.merged_pr_ancestor(REPO, SHA_A, [merged], "token")
+    assert result is None
