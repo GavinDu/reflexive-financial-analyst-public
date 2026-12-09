@@ -38,3 +38,12 @@ Do not treat this category as qualified or merge it into main until the full off
 The first full pytest run on `b3b8967` completed with 690 failures, 3,349 passes, 10 skips, and 75 errors. A large failure cluster (including typed fold replay, fold audit, frozen news ingress, and OOS replay tests) shared one root cause: the staged `walk_forward_event_score` API did not yet accept `factor_basis` and the typed response-family contract. The source of that contract was identified as `feat/epic2-typed-frozen-local-replay-358`.
 
 Ported the branch's complete `reflexive/research/hidden/walkforward.py` implementation and the missing `reflexive/research/local_replay.py` module into this staging branch, preserving the other current main files. This is a targeted API/implementation port; the full source branch was not merged. New exact-head qualification run is queued/running for commit `1a81cf47363284ad51f4b7849358e4f0c31844ce`. No merge approval until this rerun completes and remaining failures are triaged.
+
+## Final Ruff cleanup after initial lint run
+
+- Sorted standard-library imports in `local_replay.py` and normalized import-section spacing in the final-target regression test.
+- Corrected the latent-PCA test's intentionally unused loading binding while preserving the finite-loading assertion in the separate test.
+- Bound the per-iteration audit record in the nested walk-forward callback to avoid late-binding closure behavior.
+- Combined the nested cumulative-gain validation conditional and normalized local import ordering.
+
+A fresh exact-head qualification is required for these changes; previous Ruff results are not transferable.
