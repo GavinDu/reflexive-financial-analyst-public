@@ -3,6 +3,7 @@ from unittest.mock import patch
 from scripts.ci import branch_retirement
 from scripts.ci.branch_retirement import (
     branch_decision,
+    duplicate_tree_reason,
     merged_head_index,
     merged_pr_heads,
     merged_pr_tree_index,
@@ -278,3 +279,21 @@ def test_merged_pr_tree_index_uses_matching_branch_fingerprint():
     details = {"feat/merged": {"sha": SHA_A, "tree_sha": "tree-sha-a"}}
     index = merged_pr_tree_index(REPO, [merged], details, "token")
     assert index == {"tree-sha-a": merged}
+
+
+
+def test_duplicate_snapshot_is_retired_only_when_canonical_tree_matches():
+    details = {"qualification/767-warning-vectorbt": {"tree_sha": "same-tree"}}
+    reason = duplicate_tree_reason(
+        "qualification/767-warning-numpy", "same-tree", details
+    )
+    assert reason == (
+        "exact duplicate file tree of qualification/767-warning-vectorbt; "
+        "canonical ref retained"
+    )
+    assert duplicate_tree_reason(
+        "qualification/767-warning-numpy", "different-tree", details
+    ) is None
+    assert duplicate_tree_reason(
+        "qualification/767-warning-numpy", None, details
+    ) is None
