@@ -15,7 +15,6 @@ from reflexive.research.final_target_risk import (
     assess_final_target,
 )
 
-
 UTC = '2026-11-12T12:00:00Z'
 
 
