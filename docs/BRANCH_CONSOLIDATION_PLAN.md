@@ -98,3 +98,13 @@ All five were created from `main`. Three now contain source work as described ab
 - PR #69 — source-vintage governance consolidation, head `d1f018e9bd52a0f3d3934549b435d5478f09659e`; qualification queued.
 - PR #70 — CI/performance and branch audit tooling, head `e4f04abb402aa6aed810a269eac56d2475f3a849`; qualification queued. Retirement manifest is stale and must be regenerated after final category merges.
 - None of these PRs is merged. Main remains at `6f6bb4898a51a2c885cb361f247a14398b5ad975`.
+
+
+## Follow-up: implementation owners ported from Epic 2 snapshots
+
+The engine staging run on the previous head isolated 63 failures into five missing implementation groups. The tests were not weakened; ownership was traced and the source implementations were ported into the appropriate category:
+
+- Research staging PR #66 now includes `final_target_risk.py` from `feat/epic2-final-target-scaled-cvar-subnormal-362` and `hidden/factors.py` from `feat/epic2-latent-pca-identifiability-371`, plus their owning tests.
+- Engine staging PR #68 now includes `backtest.py` from `feat/epic2-canonical-eod-clock-365`, and `vectorbt_engine.py` plus `vectorbt_order_records.py` from `feat/epic2-vectorbt-source-schedule-binding-369`. The canonical EOD and VectorBT tests remain with the engine category.
+- This is a selective source-file port, not a wholesale merge of any historical branch. The source branches remain intact.
+- Updated staging heads: research `5839d5c4ff3b4d88481a4368813480d6b34a1b33`; engine `0a6457d7059bf6642978dc3e94f5f090ab578ea1`. New exact-head workflows are required; earlier results do not qualify these updated heads.
