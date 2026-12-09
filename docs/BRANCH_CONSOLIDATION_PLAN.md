@@ -81,3 +81,11 @@ All five were created from `main`. Three now contain source work as described ab
 - PR #66 is the active qualification PR for `consolidation/research-data-risk`: https://github.com/GavinDu/reflexive-financial-analyst-public/pull/66.
 - Latest research branch head is `b3b8967a63c5e1ec3a127fe112474ca271054719`. The prior run on `8b5a9c4` passed Ruff, Python compilation, package build, and dependency metadata validation, but the broader pytest/E2E/native-engine jobs were cancelled when the branch was updated. A run for the latest head is queued; therefore no full-suite pass is claimed.
 - Do not merge PR #66 or delete source branches until the latest-head run completes successfully and all five category trees have been reconciled together.
+
+
+## Update — typed walk-forward API reconciliation
+
+- Exact-head qualification at research head `b3b8967` produced 690 failed, 3,349 passed, 10 skipped, and 75 errors. The dominant shared failure was a missing `factor_basis` keyword on the staged `walk_forward_event_score` API.
+- Identified the owning source as `feat/epic2-typed-frozen-local-replay-358` and ported only its `reflexive/research/hidden/walkforward.py` implementation plus missing `reflexive/research/local_replay.py` into the research staging branch. No full historical branch merge was performed.
+- The research staging head is now `a21bbc4cb5c0b61a3955c8462a9ed56845fd00d7`. PR #66 remains a qualification PR, not approved for merge. Exact-head run #48293102666 is pending at this update; the earlier run was cancelled as the branch advanced.
+- Branch deletion: the available GitHub connector exposes branch search/create/update but no branch/ref delete operation. No source branches have been deleted; do not attempt deletion through the GET-only fetch action.
