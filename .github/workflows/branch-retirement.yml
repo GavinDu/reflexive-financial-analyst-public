@@ -1,0 +1,51 @@
+name: Retire only proven redundant branches
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+    paths:
+      - ".github/workflows/branch-retirement.yml"
+      - "scripts/ci/branch_retirement.py"
+      - "tests/test_branch_retirement.py"
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: rfa-branch-retirement-main
+  cancel-in-progress: false
+
+jobs:
+  retire:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+
+      - name: Test fail-closed branch selection
+        run: python -m pytest -q -W error tests/test_branch_retirement.py
+
+      - name: Retire only proven redundant refs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/ci/branch_retirement.py --apply --output-dir artifacts/branch-retirement
+
+      - name: Upload full branch retirement report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: branch-retirement-${{ github.run_id }}
+          path: artifacts/branch-retirement/
+          if-no-files-found: warn
+          retention-days: 30
