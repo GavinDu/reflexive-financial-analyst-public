@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from scripts.ci import branch_retirement
@@ -393,3 +394,60 @@ def test_remote_ref_sha_parses_exact_remote_ref():
         assert branch_retirement.remote_ref_sha("refs/heads/main") == SHA_A
     with patch.object(branch_retirement, "git", return_value=""):
         assert branch_retirement.remote_ref_sha("refs/heads/missing") is None
+
+
+
+def test_manifest_application_rejects_unexpected_merge_base(tmp_path, monkeypatch):
+    manifest = {
+        "schema": "rfa/branch-retirement-manifest/1",
+        "repository": REPO,
+        "expected_main_sha": SHA_A,
+        "candidate_count": 0,
+        "candidates": [],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    event = {
+        "pull_request": {
+            "number": 61,
+            "merged": True,
+            "merge_commit_sha": SHA_B,
+            "base": {"ref": "main", "sha": "c" * 40},
+            "head": {
+                "ref": "ops/branch-retirement-batch-test",
+                "sha": SHA_A,
+                "repo": {"full_name": REPO},
+            },
+        }
+    }
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps(event), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    try:
+        branch_retirement.run_manifest(
+            REPO, "token", manifest_path, tmp_path / "out"
+        )
+    except branch_retirement.RetirementError as exc:
+        assert "does not match" in str(exc)
+    else:
+        raise AssertionError("unexpected merge base must halt manifest application")
+
+
+def test_manifest_application_rejects_candidate_count_mismatch(tmp_path):
+    manifest = {
+        "schema": "rfa/branch-retirement-manifest/1",
+        "repository": REPO,
+        "expected_main_sha": SHA_A,
+        "candidate_count": 1,
+        "candidates": [],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    try:
+        branch_retirement.run_manifest(
+            REPO, "token", manifest_path, tmp_path / "out"
+        )
+    except branch_retirement.RetirementError as exc:
+        assert "Invalid branch-retirement manifest" in str(exc)
+    else:
+        raise AssertionError("candidate count mismatch must halt manifest application")
