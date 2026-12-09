@@ -315,17 +315,24 @@ def test_duplicate_snapshot_is_retired_only_when_canonical_tree_matches():
 
 
 def test_delete_with_lease_rechecks_canonical_tree_for_duplicate_ref():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     canonical = {"commit": {"commit": {"tree": {"sha": "same-tree"}}}}
     with (
         patch.object(
             branch_retirement,
             "api_json",
-            side_effect=[(main, {}), (current, {}), (canonical, {})],
+            side_effect=[(current, {}), (canonical, {})],
         ),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/legacy/duplicate",
+                "",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "legacy/duplicate",
@@ -337,21 +344,27 @@ def test_delete_with_lease_rechecks_canonical_tree_for_duplicate_ref():
         }
         branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
     assert row["deleted"] is True
-    git_command.assert_called_once()
+    assert git_command.call_args_list[-1].args[0] == "push"
 
 
 def test_delete_with_lease_aborts_if_canonical_tree_changes():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     canonical = {"commit": {"commit": {"tree": {"sha": "different-tree"}}}}
     with (
         patch.object(
             branch_retirement,
             "api_json",
-            side_effect=[(main, {}), (current, {}), (canonical, {})],
+            side_effect=[(current, {}), (canonical, {})],
         ),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/legacy/duplicate",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "legacy/duplicate",
@@ -367,4 +380,4 @@ def test_delete_with_lease_aborts_if_canonical_tree_changes():
             pass
         else:
             raise AssertionError("changed canonical tree must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
