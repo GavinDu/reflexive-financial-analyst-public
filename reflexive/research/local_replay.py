@@ -8,10 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from typing import Callable, Mapping
 
 
 class ReplayError(ValueError):
@@ -55,9 +55,7 @@ def _aware_iso(value: object) -> datetime:
     if type(value) is not str:
         raise ReplayError("INVALID_SPEC", "decision and split clocks require aware ISO strings")
     try:
-        if "Z" in value[:-1]:
-            raise ValueError("invalid ISO timestamp: embedded Z")
-        instant = datetime.fromisoformat(value)
+        instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise ReplayError("INVALID_SPEC", "invalid source-clock date") from exc
     if instant.utcoffset() is None:
