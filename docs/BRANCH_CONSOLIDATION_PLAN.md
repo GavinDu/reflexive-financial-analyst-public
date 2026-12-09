@@ -73,3 +73,11 @@ All five were created from `main`. Three now contain source work as described ab
 - Draft PR #65 was opened solely as a qualification container. It is not merge-ready. The repository workflow did not start for the draft PR (zero workflow runs reported for the branch), so no new qualification result exists yet.
 - Latest category comparisons against main: research 5 commits / 170 files; engine 2 commits / 19 files; source governance 2 commits / 24 files; CI/performance 6 commits / 4 files; cross-cutting 3 commits / 1 file. All are ahead-only and main remains unchanged.
 - Source branch deletion remains blocked pending content-level reconciliation, passing qualification, successful merge, and an available supported branch-delete action.
+
+
+## Qualification PR correction
+
+- Draft PR #65 was closed after the initial import/lint-fix iteration.
+- PR #66 is the active qualification PR for `consolidation/research-data-risk`: https://github.com/GavinDu/reflexive-financial-analyst-public/pull/66.
+- Latest research branch head is `b3b8967a63c5e1ec3a127fe112474ca271054719`. The prior run on `8b5a9c4` passed Ruff, Python compilation, package build, and dependency metadata validation, but the broader pytest/E2E/native-engine jobs were cancelled when the branch was updated. A run for the latest head is queued; therefore no full-suite pass is claimed.
+- Do not merge PR #66 or delete source branches until the latest-head run completes successfully and all five category trees have been reconciled together.
