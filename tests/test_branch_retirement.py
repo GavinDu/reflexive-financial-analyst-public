@@ -8,7 +8,6 @@ from scripts.ci.branch_retirement import (
     open_pr_refs,
 )
 
-
 REPO = "GavinDu/reflexive-financial-analyst-public"
 SHA_A = "a" * 40
 SHA_B = "b" * 40
