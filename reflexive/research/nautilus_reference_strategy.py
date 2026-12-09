@@ -121,7 +121,7 @@ def make_reference_strategy(*, bar_types, sessions, symbols, marks, targets_ppm,
                     quantity=Quantity.from_int(abs(intent.signed_quantity)),
                 )
                 witness = self._witness()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - fail closed at the native adapter boundary
                 try:
                     sequence.reject('submission preparation failed')
                 except ValueError as error:
@@ -129,7 +129,7 @@ def make_reference_strategy(*, bar_types, sessions, symbols, marks, targets_ppm,
             sequence.register_submission(str(order.client_order_id), **witness)
             try:
                 self.submit_order(order)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - fail closed at the native adapter boundary
                 try:
                     sequence.reject('native submission failed')
                 except ValueError as error:
@@ -189,7 +189,7 @@ def make_reference_strategy(*, bar_types, sessions, symbols, marks, targets_ppm,
         def finish_reference(self):
             try:
                 witness = self._witness()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - fail closed at the native adapter boundary
                 try:
                     sequence.reject("invalid final account witness")
                 except ValueError as error:

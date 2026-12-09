@@ -1,0 +1,33 @@
+name: Temporary Ruff safe autofix
+on:
+  push:
+    branches:
+      - "reconcile/qualification-767-core-20261209"
+permissions:
+  contents: write
+jobs:
+  autofix:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.18"
+      - name: Install pinned Ruff
+        run: python -m pip install "ruff==0.17.6"
+      - name: Apply safe Ruff fixes
+        run: ruff check --fix . || true
+      - name: Commit safe fixes to this integration branch
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git commit -m "style: apply safe Ruff autofixes"
+            git push origin "HEAD:${BRANCH}"
+          fi
