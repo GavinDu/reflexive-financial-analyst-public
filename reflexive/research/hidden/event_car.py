@@ -14,6 +14,27 @@ import pandas as pd
 _CAR_SCHEMA = "rfa/event-response/arithmetic-residual-car/v1"
 
 
+def _require_one_source_session_per_utc_day(source_sessions: pd.DatetimeIndex) -> None:
+    """Refuse repeated intraday bars masquerading as distinct EOD sessions.
+
+    This checks the supplied source *shape*, not original vendor first-known
+    arrival or a venue holiday/half-day calendar. It must be applied before
+    any ordinal H=1/H=5 response maturity or event-attribution lookup.
+    """
+    if (not isinstance(source_sessions, pd.DatetimeIndex)
+            or source_sessions.tz is None or source_sessions.hasnans
+            or not source_sessions.is_unique
+            or not source_sessions.is_monotonic_increasing):
+        raise ValueError("event CAR requires ordered aware source sessions")
+    # UTC day, not local date, matches the RFA daily EOD-source contract.
+    # A New York 16:00 bar crosses DST but remains one observed UTC day.
+    try:
+        days = source_sessions.tz_convert("UTC").normalize()
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("event CAR cannot normalize UTC source days") from exc
+    if not days.is_unique:
+        raise ValueError("event CAR requires one observed source session per UTC day")
+
 @dataclass(frozen=True, slots=True, init=False)
 class ArithmeticResidualCAR:
     """Snapshot of a research-only event response, not executable PnL.
