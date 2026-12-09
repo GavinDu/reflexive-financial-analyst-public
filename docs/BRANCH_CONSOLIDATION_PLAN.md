@@ -89,3 +89,12 @@ All five were created from `main`. Three now contain source work as described ab
 - Identified the owning source as `feat/epic2-typed-frozen-local-replay-358` and ported only its `reflexive/research/hidden/walkforward.py` implementation plus missing `reflexive/research/local_replay.py` into the research staging branch. No full historical branch merge was performed.
 - The research staging head is now `a21bbc4cb5c0b61a3955c8462a9ed56845fd00d7`. PR #66 remains a qualification PR, not approved for merge. Exact-head run #48293102666 is pending at this update; the earlier run was cancelled as the branch advanced.
 - Branch deletion: the available GitHub connector exposes branch search/create/update but no branch/ref delete operation. No source branches have been deleted; do not attempt deletion through the GET-only fetch action.
+
+
+## Category qualification PRs
+
+- PR #66 — research/data/risk consolidation, head `a21bbc4cb5c0b61a3955c8462a9ed56845fd00d7`; latest-head workflow queued while the prior code-head run is being finalized.
+- PR #68 — engine/paper-execution consolidation, head `2b04654c3edab5916a52d3ad655194dc38082bf9`; offline E2E, Ruff, compilation, dependency audit, packaging, accounting, VectorBT, and NautilusTrader checks passed; full pytest still running.
+- PR #69 — source-vintage governance consolidation, head `d1f018e9bd52a0f3d3934549b435d5478f09659e`; qualification queued.
+- PR #70 — CI/performance and branch audit tooling, head `e4f04abb402aa6aed810a269eac56d2475f3a849`; qualification queued. Retirement manifest is stale and must be regenerated after final category merges.
+- None of these PRs is merged. Main remains at `6f6bb4898a51a2c885cb361f247a14398b5ad975`.
