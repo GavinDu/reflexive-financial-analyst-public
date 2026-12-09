@@ -2,7 +2,7 @@
 
 Inventory date: 2026-12-09
 Default branch: `main`
-Inventory size: 348 refs: 346 non-default refs plus `main` and historical `master`.
+Inventory size at audit: 348 refs: 346 non-default refs plus `main` and historical `master`.
 
 ## Classification
 
@@ -18,7 +18,7 @@ The 346 non-default refs have been assigned once to the following first-pass wor
 | Manual triage | **1** | `consolidation/cross-cutting` |
 | **Total non-default refs** | **346** | **5 staging branches** |
 
-Additional family-level facts:
+Family-level counts:
 - 257 `fix/*` refs: 182 `fix/epic2-*`, 67 `fix/epic538-*`, and 8 other fixes.
 - 59 `feat/*` refs: 49 `feat/epic2-*`, 7 `feat/issue20-*`, and 3 other feature refs.
 - 12 `epic-2/*` refs.
@@ -30,16 +30,27 @@ Additional family-level facts:
 2. For each source ref, compare its tree against `main` and against other refs in its category. The audit found 331 root-snapshot refs with no Git parents; these cannot be safely reconciled by commit ancestry.
 3. Group identical file/blob content, identify shared-path conflicts, and distinguish additions, modifications, and deletions. A changed-path-only report is insufficient to establish equivalence.
 4. Port unique, still-valid features into the matching staging branch. Do not copy stale snapshots wholesale or overwrite newer implementations.
-5. Preserve cross-category dependencies. In particular, research/data contracts feed engine and paper-execution code; lifecycle and source-vintage rules affect both.
+5. Preserve cross-category dependencies. Research/data contracts feed engine and paper-execution code; lifecycle and source-vintage rules affect both.
 6. Run targeted tests after each logical port. Then run full offline simulated-data qualification on each completed category branch.
 7. Only after consolidation, reconcile each category branch with current `main`, open a focused PR, qualify the exact PR head, and merge.
 8. Delete original source branches only after their unique changes are demonstrably represented in a staging branch or `main`, and after checking open PRs, protection, and references. Do not delete the five staging branches until their consolidated work has been merged or otherwise safely preserved.
 
-## Known blockers
+## Work completed in this pass
 
-- PR #62 (paper execution / VectorBT) currently has 63 pytest failures. Do not treat it as qualified.
-- PR #64 has 15 collection ImportErrors and depends on shared modules from PR #62. Settle the shared contract before porting both.
-- PR #59 (source-vintage governance) lacks passing full-suite qualification on its current head; previous successful E2E evidence was for a different SHA.
+- `consolidation/engine-paper-execution`: ported 18 additive files from PR #62 (four implementation modules, one merge-plan script, and 13 tests) using source blob identities. The original branch diverged from `main` by 11 commits, so only the 18-file additive set was ported; the original branch remains necessary until non-additive changes are ruled out.
+- `consolidation/source-governance`: fast-forwarded the one-commit-ahead source-vintage PR #59 branch into this staging branch.
+- `consolidation/ci-performance`: fast-forwarded the five-commit-ahead branch-retirement audit PR #63 into this staging branch.
+- `consolidation/research-data-risk`: awaiting PR #64 because it contains cross-category paper/engine dependencies and has collection failures. It will be ported after the shared engine contract is settled.
+- `consolidation/cross-cutting`: holds this classification and consolidation plan.
+
+Each of the three populated staging branches has a consolidation log under `docs/branch-consolidation/`. These are consolidation steps, not approvals to merge to `main`.
+
+## Known qualification blockers
+
+- PR #62 (paper execution / VectorBT): 63 pytest failures (2,515 passed, 11 skipped) on the audited exact head.
+- PR #64 (research/execution qualification): 15 collection ImportErrors; imports include a helper absent from current `main` and VectorBT modules supplied by PR #62.
+- PR #59 (source-vintage governance): full-suite qualification failed on its current head; earlier successful E2E evidence referenced a different SHA.
+- PR #63 (branch-retirement audit): audit artifacts were generated, but the overall PR qualification did not establish a pass.
 - The branch audit found 0 branches identical to `main`, 0 duplicate-tree groups, and 0 automated safe-retirement candidates. The 330 root snapshots compared in the tree audit require content-level reconciliation; no bulk deletion is safe yet.
 
 ## Staging branches
@@ -50,4 +61,4 @@ Additional family-level facts:
 - `consolidation/ci-performance`
 - `consolidation/cross-cutting`
 
-All five were created from `main`. Their initial commits are clean staging points; no source feature code has yet been consolidated into them.
+All five were created from `main`. Three now contain source work as described above; research/data/risk remains unpopulated pending dependency analysis. No original source branches have been deleted. The available GitHub connector supports branch creation and ref updates but does not expose a branch-delete action; deletion must wait for an authorized supported route. No DELETE request has been attempted.
