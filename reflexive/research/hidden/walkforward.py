@@ -13,10 +13,9 @@ event structure carries information.
 
 from __future__ import annotations
 
-import logging
-
-from hashlib import sha256
 import json
+import logging
+from hashlib import sha256
 
 import numpy as np
 import pandas as pd
