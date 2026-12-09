@@ -100,7 +100,7 @@ class LifecycleEvent:
         if not isinstance(run_id, str) or not _SAFE_ID.fullmatch(run_id):
             raise ValueError("run_id must be a bounded non-sensitive identifier")
         event_identity = (
-            f"{run_id}:{self.engine_id}:{self.sequence}".encode("utf-8")
+            f"{run_id}:{self.engine_id}:{self.sequence}".encode()
         )
         selected_event_id = event_id or (
             "engine-lifecycle-" + hashlib.sha256(event_identity).hexdigest()[:32]
@@ -316,7 +316,8 @@ class EngineLifecycle:
             self._resource_names.discard(name)
             try:
                 cleanup()
-            except Exception as exc:
+            # Adapter and cleanup failures must be caught so remaining resources still close.
+            except Exception as exc:  # noqa: BLE001
                 errors.append(
                     LifecycleError(
                         f"resource cleanup failed: {name}: {type(exc).__name__}"
