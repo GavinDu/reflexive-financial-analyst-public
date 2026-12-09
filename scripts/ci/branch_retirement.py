@@ -466,9 +466,20 @@ def run_manifest(
         or manifest.get("schema") != "rfa/branch-retirement-manifest/1"
         or manifest.get("repository") != repo
         or not isinstance(manifest.get("expected_main_sha"), str)
+        or len(manifest.get("expected_main_sha", "")) != 40
         or not isinstance(manifest.get("candidates"), list)
+        or manifest.get("candidate_count") != len(manifest.get("candidates", []))
     ):
         raise RetirementError("Invalid branch-retirement manifest schema or repository")
+    candidate_names = [
+        item.get("branch") for item in manifest["candidates"] if isinstance(item, dict)
+    ]
+    if (
+        len(candidate_names) != len(manifest["candidates"])
+        or len(set(candidate_names)) != len(candidate_names)
+        or any(name in ("main", "master") for name in candidate_names)
+    ):
+        raise RetirementError("Manifest candidates must be unique non-default branches")
 
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     if not event_path:
