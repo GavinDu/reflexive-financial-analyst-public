@@ -323,17 +323,28 @@ def build_state_from_frames(
 
     profile_mark("macro_vintage_alignment")
     fincond = factor_financial_conditions(macro)
+    profile_mark("factor_financial_conditions")
     fund = factor_fundamentals(macro)
+    profile_mark("factor_fundamentals")
     val = factor_valuation(close, fincond)
+    profile_mark("factor_valuation")
     exp = factor_expectations(macro)
-
+    profile_mark("factor_expectations")
+    trend = factor_trend(close)
+    profile_mark("factor_trend")
+    flow = factor_positioning_flow(close, volume)
+    profile_mark("factor_positioning_flow")
+    liquidity = factor_liquidity(close, volume, ohlc)
+    profile_mark("factor_liquidity")
+    volatility = factor_volatility(close, ohlc)
+    profile_mark("factor_volatility")
     factors = {
         "fundamental": fund,
         "valuation": val,
-        "trend": factor_trend(close),
+        "trend": trend,
         "expectations": exp,
-        "flow": factor_positioning_flow(close, volume),
-        "liquidity": factor_liquidity(close, volume, ohlc),
+        "flow": flow,
+        "liquidity": liquidity,
         "credit": fincond[
             [
                 c
@@ -342,12 +353,13 @@ def build_state_from_frames(
             ]
         ],
         "fincond": fincond,
-        "volatility": factor_volatility(close, ohlc),
-        "fragility": None,  # filled below (needs volatility)
+        "volatility": volatility,
+        "fragility": None,
     }
     factors["fragility"] = factor_fragility(
         close, factors["volatility"], factors["liquidity"]
     )
+    profile_mark("factor_fragility")
     profile_mark("factor_calculation")
     state = MarketState(
         close=close, volume=volume, ohlc=ohlc or {}, macro=macro, factors=factors
