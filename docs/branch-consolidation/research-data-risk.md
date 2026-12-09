@@ -25,3 +25,10 @@ Do not treat this category as qualified or merge it into main until the full off
 - No main ref was changed.
 - No source branch was deleted.
 - This log records a staged content port only; branch retirement remains blocked until qualification and a supported deletion action are available.
+
+## Latest qualification attempt
+
+- Qualification PR #66: https://github.com/GavinDu/reflexive-financial-analyst-public/pull/66 (open; not approved for merge).
+- Initial run identified five Ruff I001 import-order findings: one in `walkforward.py` and four in newly ported paper tests. All five were corrected.
+- Latest run for head `8b5a9c4aecb726388087e5373edb1e8a15ed6a15` has passed Ruff, Python compilation, and package build/isolated installation.
+- Full pytest, offline E2E, native engine comparisons, accounting, and dependency audit were still running at the time of this update. This category remains unqualified until all required jobs finish successfully.
