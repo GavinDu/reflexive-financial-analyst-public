@@ -88,6 +88,29 @@ def branch_url(repo: str, name: str) -> str:
     return endpoint(repo, f"branches/{quote(name, safe='')}")
 
 
+def fetch_tree_blob_map(repo: str, tree_sha: str, token: str) -> dict[str, str]:
+    """Fetch a complete immutable path-to-blob map for a Git tree."""
+    payload, _ = api_json(
+        "GET", endpoint(repo, f"git/trees/{tree_sha}?recursive=1"), token
+    )
+    entries = (payload or {}).get("tree")
+    if (
+        not isinstance(payload, dict)
+        or payload.get("truncated") is True
+        or not isinstance(entries, list)
+    ):
+        raise RetirementError(f"Cannot verify complete Git tree {tree_sha}")
+    blobs = {}
+    for entry in entries:
+        if entry.get("type") != "blob":
+            continue
+        name, sha = entry.get("path"), entry.get("sha")
+        if not isinstance(name, str) or not isinstance(sha, str) or len(sha) != 40:
+            raise RetirementError(f"Invalid blob entry in Git tree {tree_sha}")
+        blobs[name] = sha
+    return blobs
+
+
 def fetch_branch_details(repo: str, branches: list[dict], token: str) -> dict[str, dict | None]:
     """Fetch immutable commit/tree fingerprints for every listed branch head."""
     def fetch_one(branch: dict) -> tuple[str, dict | None]:
