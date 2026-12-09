@@ -145,12 +145,19 @@ def test_diverged_branch_is_not_a_merged_pr_ancestor():
 
 
 def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (current, {})]),
+        patch.object(branch_retirement, "api_json", return_value=(current, {})),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/feature/a",
+                "",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "feature/a",
@@ -160,7 +167,7 @@ def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
         }
         branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
     assert row["deleted"] is True
-    git_command.assert_called_once_with(
+    assert git_command.call_args_list[-1].args == (
         "push",
         f"--force-with-lease=refs/heads/feature/a:{SHA_A}",
         "origin",
@@ -169,13 +176,14 @@ def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
 
 
 def test_delete_with_lease_aborts_when_branch_sha_changes():
-    main = {"commit": {"sha": SHA_B}}
-    changed = {"commit": {"sha": "c" * 40}, "protected": False}
-    with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (changed, {})]),
-        patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
-    ):
+    with patch.object(
+        branch_retirement,
+        "git",
+        side_effect=[
+            f"{SHA_B}\trefs/heads/main",
+            f"{'c' * 40}\trefs/heads/feature/a",
+        ],
+    ) as git_command:
         row = {
             "branch": "feature/a",
             "head_sha": SHA_A,
@@ -188,11 +196,10 @@ def test_delete_with_lease_aborts_when_branch_sha_changes():
             pass
         else:
             raise AssertionError("changed branch SHA must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
 
 
 def test_delete_with_lease_aborts_when_open_pr_appears():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     open_pr = {
         "state": "open",
@@ -200,9 +207,16 @@ def test_delete_with_lease_aborts_when_open_pr_appears():
         "base": {"ref": "main"},
     }
     with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (current, {})]),
+        patch.object(branch_retirement, "api_json", return_value=(current, {})),
         patch.object(branch_retirement, "paginate", return_value=[open_pr]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/feature/a",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "feature/a",
@@ -216,7 +230,7 @@ def test_delete_with_lease_aborts_when_open_pr_appears():
             pass
         else:
             raise AssertionError("new open PR must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
 
 
 
