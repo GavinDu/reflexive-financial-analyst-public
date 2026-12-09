@@ -60,7 +60,7 @@ def test_pure_in_bounds_but_unscheduled_native_idx_rejected(session):
 
 
 def test_source_session_must_match_actual_source_index_not_date_only():
-    _ix, schedule = scheduled_source()
+    __, schedule = scheduled_source()
     altered = schedule.copy()
     altered.index = altered.index + pd.Timedelta(hours=1)
     with pytest.raises(ValueError,match='aligned float64 target mask'):
@@ -70,7 +70,7 @@ def test_source_session_must_match_actual_source_index_not_date_only():
 
 
 def test_one_utc_source_day_cannot_contain_two_simulated_eod_marks():
-    ix, schedule = scheduled_source()
+    _, schedule = scheduled_source()
     altered = list(ix)
     altered[1] = altered[0] + pd.Timedelta(hours=2)
     same_utc_day = pd.DatetimeIndex(altered)
@@ -134,7 +134,7 @@ def test_empty_schema_compliant_native_report_still_validates_source_clock():
     records=native_report().iloc[:0]
     idx,*_rest=validate(records)
     assert len(idx)==0
-    _ix,schedule=scheduled_source()
+    __, schedule = scheduled_source()
     bad=schedule.copy()
     bad.iloc[0,0]=np.inf
     with pytest.raises(ValueError,match='invalid long-only target'):

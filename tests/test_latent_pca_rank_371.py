@@ -135,7 +135,7 @@ def test_extreme_large_finite_returns_fail_closed_or_return_finite_outputs():
 
 def test_tiny_but_identifiable_returns_are_not_rejected_by_absolute_threshold():
     panel=clean(160)*1e-120
-    fac,loads,expl=extract_latent_factors(panel,2)
+    fac,_loads,expl=extract_latent_factors(panel,2)
     assert np.isfinite(fac).all().all()
     assert expl.sum()>0
 
