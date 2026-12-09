@@ -1,3 +1,6 @@
+"""Focused offline merge-plan validation for the reconciled Epic 2 snapshot.
+
+This tool uses synthetic inputs only and never contacts GitHub or Replit.
 """Fail-closed, read-only dependency planner for open Epic #2 pull requests.
 
 This is a planning aid, NOT an E2E gate, GitHub client, or merge authorization.
