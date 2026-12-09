@@ -84,7 +84,7 @@ def _local_provider_receipt(
     ).hexdigest()
     receipt["receipt_sha256"] = receipt_sha256(
         kind="provider-panel",
-        identity=f"{source_id}:{identity}",
+        identity=[str(source_id), str(identity)],
         recorded_at=ingested_at.isoformat(),
         payload_sha256=bound_payload_sha,
     )
@@ -103,7 +103,7 @@ def verify_local_provider_receipt(receipt):
     ).hexdigest()
     expected = receipt_sha256(
         kind="provider-panel",
-        identity=f"{receipt.get('source_id')}:{receipt.get('identity')}",
+        identity=[str(receipt.get("source_id")), str(receipt.get("identity"))],
         recorded_at=receipt.get("ingested_at"),
         payload_sha256=bound_payload_sha,
     )
