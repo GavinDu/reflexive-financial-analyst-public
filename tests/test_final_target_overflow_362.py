@@ -3,14 +3,16 @@
 Exercises the actual wired assess_final_target numeric entry point, not a
 separate unchecked helper; no broker/source permission or fabricated PIT.
 """
+import math
 from copy import deepcopy
 from decimal import Decimal, localcontext
-import math
 
 import pytest
 
 from reflexive.research.final_target_risk import (
-    FinalTargetRiskPolicy, _tail_cvar, assess_final_target,
+    FinalTargetRiskPolicy,
+    _tail_cvar,
+    assess_final_target,
 )
 
 
