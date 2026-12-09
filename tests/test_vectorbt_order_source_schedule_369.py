@@ -60,7 +60,7 @@ def test_pure_in_bounds_but_unscheduled_native_idx_rejected(session):
 
 
 def test_source_session_must_match_actual_source_index_not_date_only():
-    ix, schedule = scheduled_source()
+    _ix, schedule = scheduled_source()
     altered = schedule.copy()
     altered.index = altered.index + pd.Timedelta(hours=1)
     with pytest.raises(ValueError,match='aligned float64 target mask'):
@@ -134,7 +134,7 @@ def test_empty_schema_compliant_native_report_still_validates_source_clock():
     records=native_report().iloc[:0]
     idx,*_rest=validate(records)
     assert len(idx)==0
-    ix,schedule=scheduled_source()
+    _ix,schedule=scheduled_source()
     bad=schedule.copy()
     bad.iloc[0,0]=np.inf
     with pytest.raises(ValueError,match='invalid long-only target'):
