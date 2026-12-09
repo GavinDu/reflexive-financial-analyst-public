@@ -348,6 +348,16 @@ def git(*args: str) -> str:
     return result.stdout.strip()
 
 
+def remote_ref_sha(ref: str) -> str | None:
+    output = git("ls-remote", "origin", ref)
+    if not output:
+        return None
+    fields = output.split()
+    if len(fields) != 2 or fields[1] != ref:
+        raise RetirementError(f"Unexpected ls-remote response for {ref}")
+    return fields[0]
+
+
 def verify_remote(repo: str) -> None:
     remote = git("remote", "get-url", "origin")
     allowed = {
@@ -362,16 +372,21 @@ def verify_remote(repo: str) -> None:
 
 
 def delete_with_lease(repo: str, row: dict, main_sha: str, token: str) -> None:
-    current_main, _ = api_json("GET", branch_url(repo, "main"), token)
-    if not current_main or current_main["commit"]["sha"] != main_sha:
+    current_main_sha = remote_ref_sha("refs/heads/main")
+    if current_main_sha != main_sha:
         raise RetirementError("main moved during cleanup; stop and re-audit")
-    current, _ = api_json("GET", branch_url(repo, row["branch"]), token)
-    if not current:
+    ref = f"refs/heads/{row['branch']}"
+    current_sha = remote_ref_sha(ref)
+    if current_sha is None:
         row["deleted"] = True
         row["reason"] += "; already absent before lease"
         return
+    if current_sha != row["head_sha"]:
+        raise RetirementError(f"Branch SHA changed during cleanup: {row['branch']}")
+    current, _ = api_json("GET", branch_url(repo, row["branch"]), token)
     if (
-        current["commit"]["sha"] != row["head_sha"]
+        not current
+        or current["commit"]["sha"] != row["head_sha"]
         or current.get("protected") is not False
     ):
         raise RetirementError(f"Branch changed or protected during cleanup: {row['branch']}")
@@ -391,9 +406,8 @@ def delete_with_lease(repo: str, row: dict, main_sha: str, token: str) -> None:
     latest_pulls = paginate(endpoint(repo, "pulls?state=open&per_page=100"), token)
     if row["branch"] in open_pr_refs(latest_pulls):
         raise RetirementError(f"An open PR now references {row['branch']}; stop")
-    ref = f"refs/heads/{row['branch']}"
     # The explicit lease makes GitHub reject deletion if the ref moved after
-    # the API recheck; this is safer than an unconditional REST DELETE.
+    # the ls-remote/API rechecks; no unconditional REST DELETE is used.
     git(
         "push",
         f"--force-with-lease={ref}:{row['head_sha']}",
@@ -401,6 +415,176 @@ def delete_with_lease(repo: str, row: dict, main_sha: str, token: str) -> None:
         f":{ref}",
     )
     row["deleted"] = True
+
+
+def write_manifest_report(outdir: Path, report: dict) -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "branch-retirement-apply.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    columns = (
+        "branch", "head_sha", "tree_sha", "duplicate_tree_canonical",
+        "provenance", "decision", "reason", "deleted",
+    )
+    with (outdir / "branch-retirement-apply.csv").open(
+        "w", newline="", encoding="utf-8"
+    ) as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows({key: row.get(key) for key in columns} for row in report["branches"])
+    lines = [
+        "# Branch retirement manifest application",
+        "",
+        f"- Repository: `{report['repository']}`",
+        f"- Main SHA: `{report['main_sha']}`",
+        f"- Manifest candidates: **{report['summary']['manifest_candidates']}**",
+        f"- Batch PR branch candidates: **{report['summary']['batch_branch_candidates']}**",
+        f"- Deleted or already absent: **{report['summary']['deleted']}**",
+        "",
+        "| Branch | Provenance | Decision | Deleted | Reason |",
+        "|---|---|---|---:|---|",
+    ]
+    for row in report["branches"]:
+        lines.append(
+            f"| `{row['branch']}` | {row['provenance']} | {row['decision']} | "
+            f"{row['deleted']} | {row['reason']} |"
+        )
+    (outdir / "branch-retirement-apply.md").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
+def run_manifest(
+    repo: str, token: str, manifest_path: Path, outdir: Path
+) -> dict:
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RetirementError(f"Cannot read retirement manifest: {exc}") from None
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("schema") != "rfa/branch-retirement-manifest/1"
+        or manifest.get("repository") != repo
+        or not isinstance(manifest.get("expected_main_sha"), str)
+        or len(manifest.get("expected_main_sha", "")) != 40
+        or not isinstance(manifest.get("candidates"), list)
+        or manifest.get("candidate_count") != len(manifest.get("candidates", []))
+    ):
+        raise RetirementError("Invalid branch-retirement manifest schema or repository")
+    candidate_names = [
+        item.get("branch") for item in manifest["candidates"] if isinstance(item, dict)
+    ]
+    if (
+        len(candidate_names) != len(manifest["candidates"])
+        or len(set(candidate_names)) != len(candidate_names)
+        or any(name in ("main", "master") for name in candidate_names)
+    ):
+        raise RetirementError("Manifest candidates must be unique non-default branches")
+
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        raise RetirementError("GITHUB_EVENT_PATH is required for manifest application")
+    try:
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RetirementError(f"Cannot read merged-PR event payload: {exc}") from None
+    pr = event.get("pull_request") or {}
+    base = pr.get("base") or {}
+    head = pr.get("head") or {}
+    head_repo = head.get("repo") or {}
+    if (
+        pr.get("merged") is not True
+        or base.get("ref") != "main"
+        or base.get("sha") != manifest["expected_main_sha"]
+        or not isinstance(head.get("ref"), str)
+        or not head["ref"].startswith("ops/branch-retirement-batch-")
+        or head_repo.get("full_name") != repo
+    ):
+        raise RetirementError("Merged PR event does not match the approved retirement batch")
+    main_sha = pr.get("merge_commit_sha")
+    if not isinstance(main_sha, str) or len(main_sha) != 40:
+        raise RetirementError("Merged PR event has no valid merge commit SHA")
+
+    verify_remote(repo)
+    if remote_ref_sha("refs/heads/main") != main_sha:
+        raise RetirementError("main does not point to the retirement batch merge commit")
+
+    pulls = paginate(endpoint(repo, "pulls?state=all&per_page=100"), token)
+    merged_heads = merged_head_index(pulls, repo)
+    candidates = list(manifest["candidates"])
+    candidates.append({
+        "branch": head["ref"],
+        "head_sha": head.get("sha"),
+        "tree_sha": None,
+        "provenance": "batch_pr",
+        "duplicate_tree_canonical": None,
+        "reason": f"branch for merged retirement batch PR #{pr.get('number')}",
+    })
+    report = {
+        "schema": "rfa/branch-retirement-apply-report/1",
+        "repository": repo,
+        "main_sha": main_sha,
+        "manifest": str(manifest_path),
+        "summary": {
+            "manifest_candidates": len(manifest["candidates"]),
+            "batch_branch_candidates": 1,
+            "candidates": len(candidates),
+            "deleted": 0,
+        },
+        "branches": [],
+    }
+    write_manifest_report(outdir, report)
+
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            raise RetirementError("Manifest contains a malformed candidate")
+        name = candidate.get("branch")
+        sha = candidate.get("head_sha")
+        provenance = candidate.get("provenance")
+        if (
+            not isinstance(name, str)
+            or not isinstance(sha, str)
+            or len(sha) != 40
+            or provenance not in ("merged_pr", "duplicate_tree", "batch_pr")
+        ):
+            raise RetirementError("Manifest candidate has invalid identity or provenance")
+        if provenance == "merged_pr" and sha not in merged_heads.get(name, set()):
+            raise RetirementError(
+                f"Manifest provenance no longer matches a merged main PR: {name}"
+            )
+        if provenance == "duplicate_tree" and (
+            not isinstance(candidate.get("duplicate_tree_canonical"), str)
+            or not isinstance(candidate.get("tree_sha"), str)
+        ):
+            raise RetirementError(f"Duplicate candidate lacks canonical tree proof: {name}")
+        if provenance == "batch_pr" and (
+            name != head.get("ref") or sha != head.get("sha")
+        ):
+            raise RetirementError("Batch branch candidate does not match merged PR head")
+
+        row = {
+            "branch": name,
+            "head_sha": sha,
+            "tree_sha": candidate.get("tree_sha"),
+            "parent_count": candidate.get("parent_count"),
+            "tree_group_size": candidate.get("tree_group_size", 0),
+            "duplicate_tree_canonical": candidate.get("duplicate_tree_canonical"),
+            "provenance": provenance,
+            "protected": False,
+            "ancestry": provenance,
+            "ahead_by": None,
+            "behind_by": None,
+            "decision": "delete",
+            "reason": candidate.get("reason", "approved by retirement manifest"),
+            "deleted": False,
+        }
+        delete_with_lease(repo, row, main_sha, token)
+        report["branches"].append(row)
+        if row["deleted"]:
+            report["summary"]["deleted"] += 1
+        write_manifest_report(outdir, report)
+        print(f"{'DELETED' if row['deleted'] else 'PRESERVED'} {name}: {row['reason']}")
+    return report
 
 
 def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
@@ -585,6 +769,7 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="Delete only proven redundant branch refs")
+    parser.add_argument("--apply-manifest", type=Path, help="Apply a reviewed, SHA-pinned retirement manifest")
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/branch-retirement"))
     args = parser.parse_args()
     repo = os.environ.get("GITHUB_REPOSITORY", "")
@@ -593,7 +778,10 @@ def main() -> int:
         raise RetirementError("GITHUB_REPOSITORY is missing or invalid")
     if not token:
         raise RetirementError("GITHUB_TOKEN is required")
-    run(repo, token, apply=args.apply, outdir=args.output_dir)
+    if args.apply_manifest:
+        run_manifest(repo, token, args.apply_manifest, args.output_dir)
+    else:
+        run(repo, token, apply=args.apply, outdir=args.output_dir)
     return 0
 
 

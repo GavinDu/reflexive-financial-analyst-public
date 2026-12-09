@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from scripts.ci import branch_retirement
@@ -145,12 +146,19 @@ def test_diverged_branch_is_not_a_merged_pr_ancestor():
 
 
 def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (current, {})]),
+        patch.object(branch_retirement, "api_json", return_value=(current, {})),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/feature/a",
+                "",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "feature/a",
@@ -160,7 +168,7 @@ def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
         }
         branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
     assert row["deleted"] is True
-    git_command.assert_called_once_with(
+    assert git_command.call_args_list[-1].args == (
         "push",
         f"--force-with-lease=refs/heads/feature/a:{SHA_A}",
         "origin",
@@ -169,13 +177,14 @@ def test_delete_with_lease_pins_exact_branch_sha_and_rechecks_open_prs():
 
 
 def test_delete_with_lease_aborts_when_branch_sha_changes():
-    main = {"commit": {"sha": SHA_B}}
-    changed = {"commit": {"sha": "c" * 40}, "protected": False}
-    with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (changed, {})]),
-        patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
-    ):
+    with patch.object(
+        branch_retirement,
+        "git",
+        side_effect=[
+            f"{SHA_B}\trefs/heads/main",
+            f"{'c' * 40}\trefs/heads/feature/a",
+        ],
+    ) as git_command:
         row = {
             "branch": "feature/a",
             "head_sha": SHA_A,
@@ -188,11 +197,10 @@ def test_delete_with_lease_aborts_when_branch_sha_changes():
             pass
         else:
             raise AssertionError("changed branch SHA must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
 
 
 def test_delete_with_lease_aborts_when_open_pr_appears():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     open_pr = {
         "state": "open",
@@ -200,9 +208,16 @@ def test_delete_with_lease_aborts_when_open_pr_appears():
         "base": {"ref": "main"},
     }
     with (
-        patch.object(branch_retirement, "api_json", side_effect=[(main, {}), (current, {})]),
+        patch.object(branch_retirement, "api_json", return_value=(current, {})),
         patch.object(branch_retirement, "paginate", return_value=[open_pr]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/feature/a",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "feature/a",
@@ -216,7 +231,7 @@ def test_delete_with_lease_aborts_when_open_pr_appears():
             pass
         else:
             raise AssertionError("new open PR must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
 
 
 
@@ -301,17 +316,24 @@ def test_duplicate_snapshot_is_retired_only_when_canonical_tree_matches():
 
 
 def test_delete_with_lease_rechecks_canonical_tree_for_duplicate_ref():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     canonical = {"commit": {"commit": {"tree": {"sha": "same-tree"}}}}
     with (
         patch.object(
             branch_retirement,
             "api_json",
-            side_effect=[(main, {}), (current, {}), (canonical, {})],
+            side_effect=[(current, {}), (canonical, {})],
         ),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/legacy/duplicate",
+                "",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "legacy/duplicate",
@@ -323,21 +345,27 @@ def test_delete_with_lease_rechecks_canonical_tree_for_duplicate_ref():
         }
         branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
     assert row["deleted"] is True
-    git_command.assert_called_once()
+    assert git_command.call_args_list[-1].args[0] == "push"
 
 
 def test_delete_with_lease_aborts_if_canonical_tree_changes():
-    main = {"commit": {"sha": SHA_B}}
     current = {"commit": {"sha": SHA_A}, "protected": False}
     canonical = {"commit": {"commit": {"tree": {"sha": "different-tree"}}}}
     with (
         patch.object(
             branch_retirement,
             "api_json",
-            side_effect=[(main, {}), (current, {}), (canonical, {})],
+            side_effect=[(current, {}), (canonical, {})],
         ),
         patch.object(branch_retirement, "paginate", return_value=[]),
-        patch.object(branch_retirement, "git") as git_command,
+        patch.object(
+            branch_retirement,
+            "git",
+            side_effect=[
+                f"{SHA_B}\trefs/heads/main",
+                f"{SHA_A}\trefs/heads/legacy/duplicate",
+            ],
+        ) as git_command,
     ):
         row = {
             "branch": "legacy/duplicate",
@@ -353,4 +381,73 @@ def test_delete_with_lease_aborts_if_canonical_tree_changes():
             pass
         else:
             raise AssertionError("changed canonical tree must halt deletion")
-    git_command.assert_not_called()
+    assert git_command.call_count == 2
+
+
+
+def test_remote_ref_sha_parses_exact_remote_ref():
+    with patch.object(
+        branch_retirement,
+        "git",
+        return_value=f"{SHA_A}\trefs/heads/main",
+    ):
+        assert branch_retirement.remote_ref_sha("refs/heads/main") == SHA_A
+    with patch.object(branch_retirement, "git", return_value=""):
+        assert branch_retirement.remote_ref_sha("refs/heads/missing") is None
+
+
+
+def test_manifest_application_rejects_unexpected_merge_base(tmp_path, monkeypatch):
+    manifest = {
+        "schema": "rfa/branch-retirement-manifest/1",
+        "repository": REPO,
+        "expected_main_sha": SHA_A,
+        "candidate_count": 0,
+        "candidates": [],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    event = {
+        "pull_request": {
+            "number": 61,
+            "merged": True,
+            "merge_commit_sha": SHA_B,
+            "base": {"ref": "main", "sha": "c" * 40},
+            "head": {
+                "ref": "ops/branch-retirement-batch-test",
+                "sha": SHA_A,
+                "repo": {"full_name": REPO},
+            },
+        }
+    }
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps(event), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+    try:
+        branch_retirement.run_manifest(
+            REPO, "token", manifest_path, tmp_path / "out"
+        )
+    except branch_retirement.RetirementError as exc:
+        assert "does not match" in str(exc)
+    else:
+        raise AssertionError("unexpected merge base must halt manifest application")
+
+
+def test_manifest_application_rejects_candidate_count_mismatch(tmp_path):
+    manifest = {
+        "schema": "rfa/branch-retirement-manifest/1",
+        "repository": REPO,
+        "expected_main_sha": SHA_A,
+        "candidate_count": 1,
+        "candidates": [],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    try:
+        branch_retirement.run_manifest(
+            REPO, "token", manifest_path, tmp_path / "out"
+        )
+    except branch_retirement.RetirementError as exc:
+        assert "Invalid branch-retirement manifest" in str(exc)
+    else:
+        raise AssertionError("candidate count mismatch must halt manifest application")

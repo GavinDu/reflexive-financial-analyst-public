@@ -506,7 +506,7 @@ jobs:
           mkdir -p artifacts/qualification
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" > artifacts/qualification/workflow-run.json
           gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/tests.yml" > artifacts/qualification/workflow-definition.json
-          for attempt in $(seq 1 18); do
+          for attempt in $(seq 1 6); do
             gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" > artifacts/qualification/workflow-job-pages.json
             if python - <<'PY'
           import json, os, subprocess, sys
@@ -588,11 +588,11 @@ jobs:
               echo "Captured complete exact-HEAD job receipts on attempt ${attempt}"
               break
             fi
-            if [[ "${attempt}" -eq 18 ]]; then
+            if [[ "${attempt}" -eq 6 ]]; then
               echo "GitHub job-step receipt data did not converge after 90 seconds" >&2
               exit 1
             fi
-            sleep 5
+            sleep 15
           done
       - name: Validate exact-HEAD workflow and job receipts
         if: always()

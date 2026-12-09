@@ -49,7 +49,7 @@ jobs:
           retention-days: 30
 
   retire:
-    if: github.event.action == 'closed' && github.event.pull_request.merged == true
+    if: github.event.action == 'closed' && github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'ops/branch-retirement-batch-')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -75,7 +75,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python scripts/ci/branch_retirement.py --apply --output-dir artifacts/branch-retirement
+        run: python scripts/ci/branch_retirement.py --apply-manifest docs/branch-retirement-manifest-20261209.json --output-dir artifacts/branch-retirement
 
       - name: Upload full branch retirement report
         if: always()
