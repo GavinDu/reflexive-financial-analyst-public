@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import pairwise
 from decimal import Decimal, localcontext
+from itertools import pairwise
 
 from .paper_order_ledger import (
     ModeledFill,
