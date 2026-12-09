@@ -72,7 +72,7 @@ def test_near_dependent_assets_refused_at_documented_relative_rank_threshold():
 def test_one_factor_on_rank_one_source_remains_statistically_identifiable():
     panel=clean()[['GLD']].rename(columns={'GLD':'A'})
     panel['B']=panel['A']
-    fac,loadings,expl=extract_latent_factors(panel,1)
+    fac,_loadings,expl=extract_latent_factors(panel,1)
     assert fac.shape==(len(panel),1)
     assert np.isfinite(fac).all().all()
     assert expl.iloc[0]==pytest.approx(1.0,rel=1e-8)
@@ -124,7 +124,7 @@ def test_extreme_large_finite_returns_fail_closed_or_return_finite_outputs():
     panel.iloc[0,:]=1e308
     panel.iloc[1,:]=-1e308
     try:
-        fac,loads,expl=extract_latent_factors(panel,2)
+        fac,_loads,expl=extract_latent_factors(panel,2)
     except ValueError as exc:
         assert 'finite' in str(exc) or 'identifiable' in str(exc)
     else:
