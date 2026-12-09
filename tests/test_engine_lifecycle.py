@@ -7,11 +7,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from rfa.operations.observability import (
-    OperationsLedger,
-    make_run_receipt,
-    verify_run_bundle,
-)
 from reflexive.core.lifecycle import (
     CapabilityError,
     EngineLifecycle,
@@ -19,6 +14,11 @@ from reflexive.core.lifecycle import (
     EngineState,
     InvalidTransitionError,
     LifecycleError,
+)
+from rfa.operations.observability import (
+    OperationsLedger,
+    make_run_receipt,
+    verify_run_bundle,
 )
 
 
