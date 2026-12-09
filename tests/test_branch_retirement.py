@@ -297,3 +297,60 @@ def test_duplicate_snapshot_is_retired_only_when_canonical_tree_matches():
     assert duplicate_tree_reason(
         "qualification/767-warning-numpy", None, details
     ) is None
+
+
+
+def test_delete_with_lease_rechecks_canonical_tree_for_duplicate_ref():
+    main = {"commit": {"sha": SHA_B}}
+    current = {"commit": {"sha": SHA_A}, "protected": False}
+    canonical = {"commit": {"commit": {"tree": {"sha": "same-tree"}}}}
+    with (
+        patch.object(
+            branch_retirement,
+            "api_json",
+            side_effect=[(main, {}), (current, {}), (canonical, {})],
+        ),
+        patch.object(branch_retirement, "paginate", return_value=[]),
+        patch.object(branch_retirement, "git") as git_command,
+    ):
+        row = {
+            "branch": "legacy/duplicate",
+            "head_sha": SHA_A,
+            "tree_sha": "same-tree",
+            "duplicate_tree_canonical": "canonical/kept",
+            "deleted": False,
+            "reason": "exact duplicate",
+        }
+        branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
+    assert row["deleted"] is True
+    git_command.assert_called_once()
+
+
+def test_delete_with_lease_aborts_if_canonical_tree_changes():
+    main = {"commit": {"sha": SHA_B}}
+    current = {"commit": {"sha": SHA_A}, "protected": False}
+    canonical = {"commit": {"commit": {"tree": {"sha": "different-tree"}}}}
+    with (
+        patch.object(
+            branch_retirement,
+            "api_json",
+            side_effect=[(main, {}), (current, {}), (canonical, {})],
+        ),
+        patch.object(branch_retirement, "paginate", return_value=[]),
+        patch.object(branch_retirement, "git") as git_command,
+    ):
+        row = {
+            "branch": "legacy/duplicate",
+            "head_sha": SHA_A,
+            "tree_sha": "same-tree",
+            "duplicate_tree_canonical": "canonical/kept",
+            "deleted": False,
+            "reason": "exact duplicate",
+        }
+        try:
+            branch_retirement.delete_with_lease(REPO, row, SHA_B, "token")
+        except branch_retirement.RetirementError:
+            pass
+        else:
+            raise AssertionError("changed canonical tree must halt deletion")
+    git_command.assert_not_called()
