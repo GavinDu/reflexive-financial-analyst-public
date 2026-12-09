@@ -126,13 +126,13 @@ def test_native_sell_to_zero_target_is_permitted_but_not_broker_attested():
     changed.loc[changed.index[1],'GLD']=0.0
     report=native_report()
     report.at[1,'side']=1
-    idx,*rest=validate(report,changed)
+    idx,*_rest=validate(report,changed)
     assert idx.tolist()==[1,1]
 
 
 def test_empty_schema_compliant_native_report_still_validates_source_clock():
     records=native_report().iloc[:0]
-    idx,*rest=validate(records)
+    idx,*_rest=validate(records)
     assert len(idx)==0
     ix,schedule=scheduled_source()
     bad=schedule.copy()

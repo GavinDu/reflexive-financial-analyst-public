@@ -16,11 +16,20 @@ spec.loader.exec_module(module)
 
 
 def row(n, head, base, *, draft=True, sha=None):
-    return dict(number=n, state='open', draft=draft,
-                head={'ref': head, 'sha': sha or f'{n:040x}',
-                      'repo': {'full_name': 'Synthetic-RFA/reflexive-financial-analyst'}},
-                base={'ref': base,
-                      'repo': {'full_name': 'Synthetic-RFA/reflexive-financial-analyst'}})
+    return {
+        "number": n,
+        "state": "open",
+        "draft": draft,
+        "head": {
+            "ref": head,
+            "sha": sha or f"{n:040x}",
+            "repo": {"full_name": "Synthetic-RFA/reflexive-financial-analyst"},
+        },
+        "base": {
+            "ref": base,
+            "repo": {"full_name": "Synthetic-RFA/reflexive-financial-analyst"},
+        },
+    }
 
 
 def valid():
@@ -102,7 +111,7 @@ def test_real_cli_json_offline_only(tmp_path):
 def test_invalid_json_cli_does_not_pass(tmp_path):
     inp = tmp_path/'pulls.json'
     inp.write_text('{', encoding='utf-8')
-    r = subprocess.run([sys.executable, str(PATH), str(inp)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(PATH), str(inp)], capture_output=True, text=True, check=False)
     assert r.returncode == 2 and not json.loads(r.stdout)['merge_authorized']
 
 
@@ -111,5 +120,5 @@ def test_symlink_cli_refused(tmp_path):
     real.write_text(json.dumps(valid()), encoding='utf-8')
     link = tmp_path/'link.json'
     link.symlink_to(real)
-    r = subprocess.run([sys.executable, str(PATH), str(link)], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, str(PATH), str(link)], capture_output=True, text=True, check=False)
     assert r.returncode == 2 and not json.loads(r.stdout)['merge_authorized']

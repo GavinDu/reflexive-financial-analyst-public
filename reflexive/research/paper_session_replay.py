@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from decimal import Decimal, localcontext
 
 from .paper_order_ledger import (
@@ -103,7 +104,7 @@ class SourceSessionPaperReplay:
                 or any(type(s) is not datetime for s in source_sessions)):
             raise ValueError('EOD replay requires bounded aware source session tuple')
         sessions = tuple(_clock(s) for s in source_sessions)
-        if (any(left >= right for left, right in zip(sessions, sessions[1:]))
+        if (any(left >= right for left, right in pairwise(sessions))
                 or len({s.date() for s in sessions}) != len(sessions)):
             raise ValueError('EOD replay requires one ordered source observation per UTC date')
         self._sessions = sessions

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import pairwise
 from decimal import Decimal, localcontext
 
 from .paper_order_ledger import (
@@ -82,8 +83,8 @@ class SettlementAwarePaperLedger(PaperOrderReservationLedger):
                 or any(type(s) is not datetime for s in source_sessions)):
             raise ValueError("settlement requires bounded exact source-session clocks")
         sessions = tuple(_clock(s) for s in source_sessions)
-        if (any(left >= right for left, right in zip(sessions, sessions[1:]))
-                or len(set(s.date() for s in sessions)) != len(sessions)):
+        if (any(left >= right for left, right in pairwise(sessions))
+                or len({s.date() for s in sessions}) != len(sessions)):
             raise ValueError("settlement source rows must be unique increasing EOD sessions")
         super().__init__(cash, positions)
         self._source_sessions = sessions
