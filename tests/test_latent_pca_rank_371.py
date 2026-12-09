@@ -124,7 +124,7 @@ def test_extreme_large_finite_returns_fail_closed_or_return_finite_outputs():
     panel.iloc[0,:]=1e308
     panel.iloc[1,:]=-1e308
     try:
-        fac,_loads,expl=extract_latent_factors(panel,2)
+        fac,loads,expl=extract_latent_factors(panel,2)
     except ValueError as exc:
         assert 'finite' in str(exc) or 'identifiable' in str(exc)
     else:
