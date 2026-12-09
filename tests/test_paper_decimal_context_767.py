@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal, Inexact, Overflow, Rounded, localcontext
 
 import pytest
+
 from reflexive.research.paper_cash_settlement import SettlementIntent
 from reflexive.research.paper_order_ledger import (
     CancelIntent,
