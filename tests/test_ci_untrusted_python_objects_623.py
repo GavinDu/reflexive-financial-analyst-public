@@ -4,6 +4,7 @@ These are deliberately synthetic in-process values, not claims about the
 actual GitHub JSON API or signed runner logs.
 """
 from copy import deepcopy
+
 import pytest
 
 from rfa.ci_job_evidence import JOBS, inspect_exact_head_ci

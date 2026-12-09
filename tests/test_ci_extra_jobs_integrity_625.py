@@ -4,9 +4,10 @@ Extra jobs are genuine run evidence, not an opportunity to omit unsuccessful
 runs while the 3 required jobs report success. No native E2E is claimed.
 """
 from copy import deepcopy
-import pytest
 
-from test_ci_job_identity_617 import _good, HEAD
+import pytest
+from test_ci_job_identity_617 import HEAD, _good
+
 from rfa.ci_job_evidence import inspect_exact_head_ci
 
 

@@ -11,8 +11,15 @@ from datetime import datetime
 from decimal import Decimal, localcontext
 
 from .paper_order_ledger import (
-    CancelIntent, ModelOnlySnapshot, ModeledFill, OrderIntent,
-    PaperOrderReservationLedger, ReplaceIntent, _clock, _id, _signature,
+    CancelIntent,
+    ModeledFill,
+    ModelOnlySnapshot,
+    OrderIntent,
+    PaperOrderReservationLedger,
+    ReplaceIntent,
+    _clock,
+    _id,
+    _signature,
 )
 
 

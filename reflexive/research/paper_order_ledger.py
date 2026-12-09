@@ -7,10 +7,10 @@ For actual capital see independent human release + PIT and broker gates.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
-from datetime import datetime, timezone
-from decimal import Decimal, localcontext
 import re
+from dataclasses import dataclass, fields
+from datetime import UTC, datetime
+from decimal import Decimal, localcontext
 
 _CAP = Decimal("1e30")
 _ID = re.compile(r"[A-Za-z0-9._:-]{1,96}\Z")
@@ -28,7 +28,7 @@ def _clock(value: object) -> datetime:
     if (type(value) is not datetime or value.tzinfo is None
             or value.utcoffset() is None):
         raise ValueError("modeled lifecycle needs an exact aware event clock")
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 def _money(value: object, what: str, *, positive: bool) -> Decimal:

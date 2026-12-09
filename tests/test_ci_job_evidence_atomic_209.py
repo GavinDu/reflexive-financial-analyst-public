@@ -1,9 +1,9 @@
 """#209: exact-head actual-runner CI metadata, never inferred CI success."""
 from __future__ import annotations
 
-from copy import deepcopy
 import json
 import os
+from copy import deepcopy
 
 import pytest
 

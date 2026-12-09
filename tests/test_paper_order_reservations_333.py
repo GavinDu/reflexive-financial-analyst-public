@@ -1,17 +1,19 @@
 """Independent model-only paper intent reservations; no engine or broker needed."""
 from dataclasses import FrozenInstanceError, replace
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 
 import pytest
 
 from reflexive.research.paper_order_ledger import (
-    CancelIntent, ModeledFill, OrderIntent,
+    CancelIntent,
+    ModeledFill,
+    OrderIntent,
     PaperOrderReservationLedger,
 )
 
 D=Decimal
-T=datetime(2026,11,17,15,30,tzinfo=timezone.utc)
+T=datetime(2026,11,17,15,30,tzinfo=UTC)
 
 
 def order(aid='submit-1', oid='order-1', side='BUY', qty='2', px='100', fee='4', when=T, asset='SPY'):
@@ -203,7 +205,7 @@ def test_same_event_in_another_aware_utc_offset_is_handled_by_instant():
     e=fill(when=(T+timedelta(seconds=2)).astimezone(offset))
     r=b.fill(e)
     assert r.last_modeled_event_at == T+timedelta(seconds=2)
-    assert r.last_modeled_event_at.tzinfo==timezone.utc
+    assert r.last_modeled_event_at.tzinfo==UTC
 
 
 def test_available_shares_after_partial_sell_are_not_rehypothecated():

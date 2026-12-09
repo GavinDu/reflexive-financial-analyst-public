@@ -1,17 +1,20 @@
 """Independent model-only cancel/replace atomicity after partial fills."""
-from datetime import datetime, timezone, timedelta
 from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
 
 import pytest
 
 from reflexive.research.paper_order_ledger import (
-    PaperOrderReservationLedger, OrderIntent, ModeledFill,
-    CancelIntent, ReplaceIntent,
+    CancelIntent,
+    ModeledFill,
+    OrderIntent,
+    PaperOrderReservationLedger,
+    ReplaceIntent,
 )
 
 D=Decimal
-T=datetime(2026,11,17,15,30,tzinfo=timezone.utc)
+T=datetime(2026,11,17,15,30,tzinfo=UTC)
 
 
 def buy(qty='2',price='100',fee='4',*,aid='submit',oid='old',when=T):

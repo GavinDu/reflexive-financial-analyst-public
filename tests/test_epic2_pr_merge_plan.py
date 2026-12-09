@@ -1,10 +1,10 @@
 """Fail closed on malformed, missing, cyclic, or stale-like PR graph inputs."""
-from copy import deepcopy
 import importlib.util
-from pathlib import Path
 import json
 import subprocess
 import sys
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 

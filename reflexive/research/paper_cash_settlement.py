@@ -16,8 +16,12 @@ from datetime import datetime
 from decimal import Decimal, localcontext
 
 from .paper_order_ledger import (
-    ModelOnlySnapshot, ModeledFill, PaperOrderReservationLedger,
-    _clock, _id, _money,
+    ModeledFill,
+    ModelOnlySnapshot,
+    PaperOrderReservationLedger,
+    _clock,
+    _id,
+    _money,
 )
 
 

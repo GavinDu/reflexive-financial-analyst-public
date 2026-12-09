@@ -1,24 +1,28 @@
 """#343 exact modeled source-session decision->order->fill chronology."""
 from dataclasses import FrozenInstanceError, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 
 from reflexive.research.paper_order_ledger import (
-    CancelIntent, ModeledFill, OrderIntent, ReplaceIntent,
+    CancelIntent,
+    ModeledFill,
+    OrderIntent,
+    ReplaceIntent,
 )
 from reflexive.research.paper_session_replay import (
-    SignalOrderIntent, SourceSessionPaperReplay,
+    SignalOrderIntent,
+    SourceSessionPaperReplay,
 )
 
 D = Decimal
 BARS = (
-    datetime(2026, 11, 13, 16, tzinfo=timezone.utc),
-    datetime(2026, 11, 16, 16, tzinfo=timezone.utc),
-    datetime(2026, 11, 17, 16, tzinfo=timezone.utc),
-    datetime(2026, 11, 18, 16, tzinfo=timezone.utc),
-    datetime(2026, 11, 19, 16, tzinfo=timezone.utc),
+    datetime(2026, 11, 13, 16, tzinfo=UTC),
+    datetime(2026, 11, 16, 16, tzinfo=UTC),
+    datetime(2026, 11, 17, 16, tzinfo=UTC),
+    datetime(2026, 11, 18, 16, tzinfo=UTC),
+    datetime(2026, 11, 19, 16, tzinfo=UTC),
 )
 
 

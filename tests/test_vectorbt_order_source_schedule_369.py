@@ -6,12 +6,14 @@ vectorbt 1.2.1 and actual broker executions are not installed/attested.
 import numpy as np
 import pandas as pd
 import pytest
+from test_vectorbt_adapter_boundary_port_367 import (
+    native_report,
+    panel,
+    run_adapter_with_simulated_native,
+)
 
 from reflexive.research import vectorbt_engine as engine
 from reflexive.research import vectorbt_order_records as record_validation
-from test_vectorbt_adapter_boundary_port_367 import (
-    panel, native_report, run_adapter_with_simulated_native,
-)
 
 
 def test_real_rfa_adapter_rejects_native_fee_on_source_row_without_a_target(monkeypatch):

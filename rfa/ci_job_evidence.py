@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from rfa.source_files import read_regular_source
 from rfa.ci_step_order import required_steps_in_order
+from rfa.source_files import read_regular_source
 
 # Require metadata for the *version verification steps*, not merely an
 # installation that could silently resolve a different Python/engine build.

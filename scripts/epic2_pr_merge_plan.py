@@ -6,10 +6,10 @@ Never invoke git, network, subprocess, or broker operations from this module.
 from __future__ import annotations
 
 import argparse
-from heapq import heappop, heappush
 import json
-from pathlib import Path
 import re
+from heapq import heappop, heappush
+from pathlib import Path
 from typing import Any
 
 SHA = re.compile(r"[0-9a-f]{40}\Z")

@@ -3,9 +3,9 @@
 These tests confirm the real RFA adapter consumes the checked order records;
 never classify this fake portfolio as genuine installed vectorbt v1.2.1 fills.
 """
+import sys
 from copy import deepcopy
 from types import ModuleType, SimpleNamespace
-import sys
 
 import numpy as np
 import pandas as pd

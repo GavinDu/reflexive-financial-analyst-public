@@ -8,7 +8,9 @@ import math
 import pytest
 
 from reflexive.research.final_target_risk import (
-    FinalTargetRiskPolicy, _tail_cvar, assess_final_target,
+    FinalTargetRiskPolicy,
+    _tail_cvar,
+    assess_final_target,
 )
 
 MIN = float.fromhex('0x0.0000000000001p-1022')

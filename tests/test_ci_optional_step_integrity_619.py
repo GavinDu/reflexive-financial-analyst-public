@@ -2,8 +2,8 @@
 from copy import deepcopy
 
 import pytest
+from test_ci_job_identity_617 import HEAD, _good
 
-from test_ci_job_identity_617 import _good, HEAD
 from rfa.ci_job_evidence import inspect_exact_head_ci
 
 

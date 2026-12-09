@@ -4,26 +4,31 @@ This tests arithmetic/lifecycle invariants, not native Nautilus, vectorbt,
 market receipt provenance, real T+1, broker custody or execution approval.
 """
 from dataclasses import FrozenInstanceError, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 
 import pytest
 
-from reflexive.research.paper_order_ledger import (
-    CancelIntent, ModeledFill, OrderIntent, PaperOrderReservationLedger,
-    ReplaceIntent,
-)
 from reflexive.research.paper_cash_settlement import (
-    SettlementAwarePaperLedger, SettlementIntent, SettlementModelView,
+    SettlementAwarePaperLedger,
+    SettlementIntent,
+    SettlementModelView,
+)
+from reflexive.research.paper_order_ledger import (
+    CancelIntent,
+    ModeledFill,
+    OrderIntent,
+    PaperOrderReservationLedger,
+    ReplaceIntent,
 )
 
 D = Decimal
 BARS = (
-    datetime(2026, 11, 13, 16, tzinfo=timezone.utc),  # Friday
-    datetime(2026, 11, 16, 16, tzinfo=timezone.utc),  # Monday
-    datetime(2026, 11, 17, 16, tzinfo=timezone.utc),  # Tuesday
-    datetime(2026, 11, 18, 16, tzinfo=timezone.utc),
-    datetime(2026, 11, 19, 16, tzinfo=timezone.utc),
+    datetime(2026, 11, 13, 16, tzinfo=UTC),  # Friday
+    datetime(2026, 11, 16, 16, tzinfo=UTC),  # Monday
+    datetime(2026, 11, 17, 16, tzinfo=UTC),  # Tuesday
+    datetime(2026, 11, 18, 16, tzinfo=UTC),
+    datetime(2026, 11, 19, 16, tzinfo=UTC),
 )
 
 
