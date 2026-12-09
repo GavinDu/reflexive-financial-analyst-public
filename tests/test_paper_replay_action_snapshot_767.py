@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
+
 from reflexive.research.paper_cash_settlement import SettlementIntent
 from reflexive.research.paper_order_ledger import (
     CancelIntent,
