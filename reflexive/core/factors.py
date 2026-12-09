@@ -56,7 +56,6 @@ def factor_volatility(close, ohlc=None):
                 np.sqrt(log_hl.pow(2).rolling(21).mean() / np.log(2))
                 * np.sqrt(252)
             )
-            )
             out[(tkr, "vol_parkinson")] = park
     df = pd.DataFrame(out)
     df.columns = pd.MultiIndex.from_tuples(df.columns, names=["ticker", "metric"])
