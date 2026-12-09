@@ -92,11 +92,11 @@ def fetch_tree_blob_map(repo: str, tree_sha: str, token: str) -> dict[str, str]:
     """Fetch a complete immutable path-to-blob map for a Git tree."""
     payload, _ = api_json(
         "GET", endpoint(repo, f"git/trees/{tree_sha}?recursive=1"), token
+    )
     if not isinstance(payload, dict):
         raise RetirementError(f"Cannot verify complete Git tree {tree_sha}")
     entries = payload.get("tree")
     if payload.get("truncated") is True or not isinstance(entries, list):
-        raise RetirementError(f"Cannot verify complete Git tree {tree_sha}")
         raise RetirementError(f"Cannot verify complete Git tree {tree_sha}")
     blobs = {}
     for entry in entries:
@@ -104,6 +104,7 @@ def fetch_tree_blob_map(repo: str, tree_sha: str, token: str) -> dict[str, str]:
             raise RetirementError(f"Invalid entry in Git tree {tree_sha}")
         if entry.get("type") != "blob":
             continue
+        name, sha = entry.get("path"), entry.get("sha")
         if not isinstance(name, str) or not isinstance(sha, str) or len(sha) != 40:
             raise RetirementError(f"Invalid blob entry in Git tree {tree_sha}")
         blobs[name] = sha
