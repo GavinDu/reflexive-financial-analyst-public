@@ -76,6 +76,20 @@ jobs:
               )
           PY
 
+      - name: Compare root-snapshot trees with main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/ci/branch_tree_reconciliation.py
+
+      - name: Upload root-snapshot tree reconciliation
+        uses: actions/upload-artifact@v6
+        with:
+          name: branch-tree-reconciliation-${{ github.run_id }}
+          path: artifacts/branch-tree-reconciliation/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload read-only branch retirement report
         if: always()
         uses: actions/upload-artifact@v6
