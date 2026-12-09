@@ -1,4 +1,5 @@
 name: Temporary Ruff safe autofix
+# Temporary branch-only automation; removed after autofix.
 on:
   push:
     branches:
