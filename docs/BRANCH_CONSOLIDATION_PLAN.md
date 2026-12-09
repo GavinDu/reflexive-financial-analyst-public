@@ -139,3 +139,28 @@ The engine staging run on the previous head isolated 63 failures into five missi
 - PR #70 exact head `dc4d7a63fb721f58dd9a20ff9a5f2657cafda383` completed workflow run #48294756737 successfully.
 - Full pytest, Ruff, compilation, package build/installation, security audit, offline E2E, native VectorBT, native NautilusTrader, cross-engine comparison, quant accounting, and exact-HEAD evidence archive all passed.
 - PR #70 remains unmerged pending qualification of all other categories. Its retirement manifest is intentionally not executable yet; it must be regenerated against the final main SHA after category merges.
+
+
+## Updated category boundaries after engine/research split
+
+The five staging branches have been compared against the unchanged main branch again. Their changed-path sets are disjoint (zero overlapping paths), and all are ahead-only:
+
+| Category branch | Changed paths vs main | Ahead commits | Behind |
+|---|---:|---:|---:|
+| `consolidation/research-data-risk` | 163 | 33 | 0 |
+| `consolidation/engine-paper-execution` | 26 | 22 | 0 |
+| `consolidation/source-governance` | 26 | 11 | 0 |
+| `consolidation/ci-performance` | 6 | 12 | 0 |
+| `consolidation/cross-cutting` | 1 | 12 | 0 |
+
+The VectorBT account/reference adapters and their qualification tests were moved from research into engine because they import the engine-owned `vectorbt_order_records` contract. Four paper snapshot qualification tests and their three paper ledger/replay/settlement modules also remain together in engine. The resulting category path sets have no overlap.
+
+## Latest qualification state
+
+- CI/performance PR #70 exact head `3468a8175a47959f4d391f673efa85d7fea3765f`: all qualification jobs and exact-head evidence archive passed. It now includes path/blob-proven `content_reconciled` branch-retirement support and positive/negative tests.
+- Research PR #66: latest head moves VectorBT-specific adapters/tests out to engine; fresh qualification is pending.
+- Engine PR #68: latest head includes the expanded paper snapshot and VectorBT tests plus boundary revalidation, Decimal-context independence, and settlement snapshot invariants; fresh qualification is pending.
+- Source-governance PR #69: latest head includes fail-closed source revision/receipt fixes, float-typed macro vintage output, vectorized Parkinson volatility, and regression tests; fresh qualification is pending.
+- Cross-cutting PR #71 remains documentation-only; it is intended to become the final integration branch after the four code categories are stable.
+
+No category PR has been merged into main. No source branches have been deleted.
