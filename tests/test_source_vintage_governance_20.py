@@ -597,3 +597,19 @@ def test_macro_vintage_observation_identity_binds_series_and_event_time():
             decision_asof_index=macro.index + pd.Timedelta(days=1),
             allow_unattested_synthetic=True,
         )
+
+
+def test_macro_vintage_alignment_returns_float_columns():
+    source_index = pd.date_range("2026-01-01", periods=3, freq="MS")
+    macro = pd.DataFrame({"CPIAUCSL": [100.0, 101.0, 102.0]}, index=source_index)
+    vintages = make_synthetic_macro_vintage_records(macro)
+    decisions = pd.date_range(
+        pd.Timestamp.now(tz="UTC").normalize() + pd.Timedelta(days=2),
+        periods=3,
+        freq="B",
+    )
+
+    aligned = align_macro_vintages_to_daily(vintages, decisions)
+
+    assert pd.api.types.is_float_dtype(aligned["CPIAUCSL"].dtype)
+    assert aligned["CPIAUCSL"].notna().any()
