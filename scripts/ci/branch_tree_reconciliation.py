@@ -80,10 +80,8 @@ def main() -> int:
             "removed_paths": removed,
         }
 
-    results = []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for result in pool.map(inspect, snapshots):
-            results.append(result)
+        results = list(pool.map(inspect, snapshots))
     results.sort(key=lambda row: row["branch"])
 
     add_frequency = Counter(path for row in results for path in row["added_paths"])
