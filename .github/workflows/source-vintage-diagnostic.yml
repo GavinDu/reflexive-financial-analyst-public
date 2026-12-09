@@ -1,4 +1,4 @@
-name: Temporary source-vintage test isolation # factor-level profile run
+name: Temporary source-vintage dtype/performance profile
 on:
   push:
     branches:
@@ -8,7 +8,7 @@ permissions:
 jobs:
   isolate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 6
     env:
       RFA_OFFLINE: "1"
       RFA_ALLOW_NETWORK: "0"
@@ -29,13 +29,9 @@ jobs:
           set +e
           for test_file in \
             tests/test_daily_wiring.py \
-            tests/test_data_loader.py \
-            tests/test_source_vintage_governance_20.py \
-            tests/test_state_source_vintage_20.py \
-            tests/test_news_source_license_20.py \
-            tests/test_market_calendar_atomic.py; do
+            tests/test_data_loader.py; do
             echo "===== BEGIN $test_file ====="
-            timeout 90s python -m pytest -vv -s "$test_file"
+            timeout 120s python -m pytest -vv -s "$test_file"
             code=$?
             echo "===== END $test_file exit=$code ====="
             if [ "$code" -eq 124 ]; then
