@@ -280,7 +280,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
         events_from_newsdb,
         make_events,
     )
-    from .factors import (estimate_betas, extract_latent_factors, factor_neutral_returns)
+    from .factors import estimate_betas, extract_latent_factors, factor_neutral_returns
     from .synthetic import synthetic_event
 
     assets = [c for c in close.columns if c != "^VIX"]
@@ -386,8 +386,8 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                 news_db, hist[assets], available_asof=cutoff.to_pydatetime())
         joint = None
         if event_response_family == "typed_car_h5":
-            from .joint_h5_eligibility import select_joint_mature_car_and_raw_h5
             from .beta_ready_source import select_beta_ready_source_cohort
+            from .joint_h5_eligibility import select_joint_mature_car_and_raw_h5
             beta_cohort = None
             try:
                 beta_cohort = select_beta_ready_source_cohort(
@@ -597,14 +597,13 @@ def summarize_walk_forward(df: pd.DataFrame) -> dict:
             # All three logged components are rounded to four decimals
             # separately by the scorer: their arithmetic may differ 0.0001.
             raise ValueError("hidden OOS log gain cannot reconcile with component scores")
-        if "cum_ll_gain" in df.columns:
-            if (getattr(df["cum_ll_gain"].dtype, "kind", "") not in "iuf"
-                    or not np.isfinite(df["cum_ll_gain"].to_numpy(dtype=float)).all()
-                    or not np.allclose(df["cum_ll_gain"].to_numpy(dtype=float),
-                                       np.round(np.cumsum(measured), 4), rtol=0,
-                                       atol=0.00001)):
-                raise ValueError("hidden OOS cumulative log gain does not reconcile")
-    elif "cum_ll_gain" in df.columns and not present and len(df):
+        if ("cum_ll_gain" in df.columns
+                and (getattr(df["cum_ll_gain"].dtype, "kind", "") not in "iuf"
+                     or not np.isfinite(df["cum_ll_gain"].to_numpy(dtype=float)).all()
+                     or not np.allclose(df["cum_ll_gain"].to_numpy(dtype=float),
+                                        np.round(np.cumsum(measured), 4), rtol=0,
+                                        atol=0.00001))):
+            raise ValueError("hidden OOS cumulative log gain does not reconcile")
         raise ValueError("hidden OOS summary requires complete score components")
     result = {
         "n_folds": len(measured),
