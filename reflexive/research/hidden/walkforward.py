@@ -12,8 +12,8 @@ event structure carries information.
 """
 from __future__ import annotations
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 
 import numpy as np
 import pandas as pd
@@ -275,10 +275,12 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
         shrink_k=shrink_k,
     )
     from .events import (
-        complete_response, detect_price_shocks, events_from_newsdb, make_events,
+        complete_response,
+        detect_price_shocks,
+        events_from_newsdb,
+        make_events,
     )
-    from .factors import (estimate_betas, extract_latent_factors,
-                          factor_neutral_returns)
+    from .factors import (estimate_betas, extract_latent_factors, factor_neutral_returns)
     from .synthetic import synthetic_event
 
     assets = [c for c in close.columns if c != "^VIX"]
@@ -319,11 +321,12 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
             fold_audit.append(audit_record)
 
         def audit_status(status: str, *, events: int = 0,
-                         conditional: int = 0, baseline: int = 0) -> None:
-            if audit_record is not None:
-                audit_record.update(status=status, eligible_events=int(events),
-                                    conditional_samples=int(conditional),
-                                    baseline_samples=int(baseline))
+                         conditional: int = 0, baseline: int = 0,
+                         _record=audit_record) -> None:
+            if _record is not None:
+                _record.update(status=status, eligible_events=int(events),
+                               conditional_samples=int(conditional),
+                               baseline_samples=int(baseline))
 
         hist = close.loc[:t]
         if len(hist) < 300:
