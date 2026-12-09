@@ -43,3 +43,7 @@ The audit is read-only. Any further deletion requires a separately reviewed, SHA
 ## Initial post-batch count
 
 A paginated GitHub branch API snapshot after PR #61 reported 346 refs. This is a preliminary count; the refreshed audit artifact is the authoritative inventory.
+
+## Audit artifact
+
+The read-only audit workflow publishes JSON, CSV and Markdown inventory artifacts. It also emits preserved-branch identities and duplicate-tree groups into the workflow log for review.
