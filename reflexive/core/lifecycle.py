@@ -524,7 +524,8 @@ class EngineLifecycle:
             if callable(close):
                 try:
                     close()
-                except Exception as exc:
+                # Always attempt final close after stop and resource cleanup.
+                except Exception as exc:  # noqa: BLE001
                     errors.append(
                         LifecycleError(f"adapter close failed: {type(exc).__name__}")
                     )
