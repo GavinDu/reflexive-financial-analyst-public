@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -67,6 +68,39 @@ def endpoint(repo: str, path: str) -> str:
 
 def branch_url(repo: str, name: str) -> str:
     return endpoint(repo, f"branches/{quote(name, safe='')}")
+
+
+def fetch_branch_details(repo: str, branches: list[dict], token: str) -> dict[str, dict | None]:
+    """Fetch immutable commit/tree fingerprints for every listed branch head."""
+    def fetch_one(branch: dict) -> tuple[str, dict | None]:
+        name = branch.get("name")
+        if not isinstance(name, str):
+            raise RetirementError("Branch inventory contains an invalid name")
+        payload, _ = api_json("GET", branch_url(repo, name), token)
+        if payload is None:
+            return name, None
+        commit = payload.get("commit") or {}
+        commit_data = commit.get("commit") or {}
+        tree = commit_data.get("tree") or {}
+        parents = commit.get("parents")
+        if (
+            not isinstance(commit.get("sha"), str)
+            or not isinstance(tree.get("sha"), str)
+            or not isinstance(parents, list)
+        ):
+            raise RetirementError(f"Invalid commit/tree metadata for {name}")
+        return name, {
+            "sha": commit["sha"],
+            "tree_sha": tree["sha"],
+            "parent_count": len(parents),
+            "protected": payload.get("protected"),
+        }
+
+    details = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for name, detail in pool.map(fetch_one, branches):
+            details[name] = detail
+    return details
 
 
 def open_pr_refs(pulls: list[dict]) -> set[str]:
@@ -140,12 +174,39 @@ def merged_pr_ancestor(
     return None
 
 
+def merged_pr_tree_index(
+    repo: str, merged_heads: list[dict], details: dict[str, dict | None], token: str
+) -> dict[str, dict]:
+    """Map exact file-tree fingerprints of PR heads already merged into main."""
+    index: dict[str, dict] = {}
+    for merged in merged_heads:
+        detail = details.get(merged["branch"])
+        tree_sha = (
+            detail.get("tree_sha")
+            if detail and detail.get("sha") == merged["sha"]
+            else None
+        )
+        if tree_sha is None:
+            payload, _ = api_json(
+                "GET",
+                endpoint(repo, f"git/commits/{quote(merged['sha'], safe='')}"),
+                token,
+            )
+            tree_sha = (payload or {}).get("tree", {}).get("sha")
+        if isinstance(tree_sha, str):
+            index.setdefault(tree_sha, merged)
+    return index
+
+
 def branch_decision(
     branch: dict,
     merged_heads: dict[str, set[str]],
     active_refs: set[str],
     comparison: dict | None,
     merged_ancestor: dict | None = None,
+    tree_equivalent_reason: str | None = None,
+    root_commit: bool = False,
+    snapshot_consistent: bool = True,
 ) -> tuple[str, str]:
     name = branch.get("name")
     sha = (branch.get("commit") or {}).get("sha")
@@ -157,6 +218,8 @@ def branch_decision(
         return "preserve", "protected or protection status unknown"
     if name in active_refs:
         return "preserve", "referenced by an open pull request"
+    if not snapshot_consistent:
+        return "preserve", "branch moved or disappeared during inventory"
     if sha in merged_heads.get(name, set()):
         return "delete", "unchanged head of a merged PR directly into main"
     if merged_ancestor is not None:
@@ -164,6 +227,10 @@ def branch_decision(
             f"branch is an ancestor of merged PR #{merged_ancestor.get('number')} "
             f"({merged_ancestor.get('branch')})"
         )
+    if tree_equivalent_reason:
+        return "delete", tree_equivalent_reason
+    if root_commit and comparison is None:
+        return "preserve", "root snapshot with no Git parents; tree-level reconciliation required"
     if comparison is None:
         return "preserve", "unrelated history or comparison unavailable"
     ahead = comparison.get("ahead_by")
@@ -195,8 +262,9 @@ def write_report(outdir: Path, report: dict) -> None:
         encoding="utf-8",
     )
     columns = (
-        "branch", "head_sha", "protected", "ancestry", "ahead_by",
-        "behind_by", "decision", "reason", "deleted",
+        "branch", "head_sha", "tree_sha", "parent_count", "tree_group_size",
+        "protected", "ancestry", "ahead_by", "behind_by", "decision",
+        "reason", "deleted",
     )
     with (outdir / "branch-retirement-inventory.csv").open(
         "w", encoding="utf-8", newline=""
@@ -212,16 +280,29 @@ def write_report(outdir: Path, report: dict) -> None:
         f"- Branches inspected: **{report['summary']['branches_inspected']}**",
         f"- Proven deletion candidates: **{report['summary']['candidates']}**",
         f"- Branches deleted: **{report['summary']['deleted']}**",
+        f"- Root snapshots: **{report['summary']['root_snapshots']}**",
+        f"- Unique file trees: **{report['summary']['unique_tree_count']}**",
+        f"- Duplicate tree groups: **{report['summary']['duplicate_tree_groups']}**",
         "",
-        "| Branch | Decision | Ahead | Behind | Reason |",
-        "|---|---|---:|---:|---|",
+        "| Branch | Tree SHA | Parents | Decision | Ahead | Behind | Reason |",
+        "|---|---|---:|---|---:|---:|---|",
     ]
     for row in report["branches"]:
         ahead = row["ahead_by"] if row["ahead_by"] is not None else "—"
         behind = row["behind_by"] if row["behind_by"] is not None else "—"
+        tree_prefix = (row["tree_sha"] or "—")[:12]
+        parents = row["parent_count"] if row["parent_count"] is not None else "—"
         lines.append(
-            f"| `{row['branch']}` | {row['decision']} | {ahead} | {behind} | {row['reason']} |"
+            f"| `{row['branch']}` | `{tree_prefix}` | {parents} | "
+            f"{row['decision']} | {ahead} | {behind} | {row['reason']} |"
         )
+    if report["tree_groups"]:
+        lines.extend(["", "## Duplicate file-tree groups", ""])
+        for group in report["tree_groups"]:
+            lines.append(
+                f"- `{group['tree_sha']}` ({group['count']} refs): "
+                + ", ".join(f"`{name}`" for name in group["branches"])
+            )
     (outdir / "branch-retirement-inventory.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
@@ -284,27 +365,70 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
     active_refs = open_pr_refs(pulls)
     merged_heads = merged_head_index(pulls, repo)
     merged_heads_for_ancestry = merged_pr_heads(pulls, repo)
+    details = fetch_branch_details(repo, branches, token)
     main_rows = [b for b in branches if b.get("name") == "main"]
     if len(main_rows) != 1:
         raise RetirementError("Expected exactly one main branch")
     main_sha = (main_rows[0].get("commit") or {}).get("sha")
-    if not isinstance(main_sha, str) or len(main_sha) != 40:
-        raise RetirementError("Invalid main SHA")
+    main_detail = details.get("main")
+    if (
+        not isinstance(main_sha, str)
+        or len(main_sha) != 40
+        or not main_detail
+        or main_detail.get("sha") != main_sha
+    ):
+        raise RetirementError("main moved or has invalid tree metadata during inventory")
+    main_tree_sha = main_detail["tree_sha"]
+    merged_trees = merged_pr_tree_index(
+        repo, merged_heads_for_ancestry, details, token
+    )
+
+    tree_members: dict[str, list[str]] = {}
+    for name, detail in details.items():
+        if detail and isinstance(detail.get("tree_sha"), str):
+            tree_members.setdefault(detail["tree_sha"], []).append(name)
+    tree_groups = [
+        {"tree_sha": tree_sha, "count": len(names), "branches": sorted(names)}
+        for tree_sha, names in tree_members.items()
+        if len(names) > 1
+    ]
+    tree_groups.sort(key=lambda group: (-group["count"], group["tree_sha"]))
+    tree_group_sizes = {
+        tree_sha: len(names) for tree_sha, names in tree_members.items()
+    }
 
     rows: list[dict] = []
     candidates: list[dict] = []
     for branch in branches:
         name = branch.get("name")
         sha = (branch.get("commit") or {}).get("sha")
+        detail = details.get(name) if isinstance(name, str) else None
+        snapshot_consistent = bool(detail and detail.get("sha") == sha)
+        tree_sha = detail.get("tree_sha") if detail else None
+        parent_count = detail.get("parent_count") if detail else None
+        tree_equivalent_reason = None
+        if snapshot_consistent and tree_sha == main_tree_sha and name not in ("main", "master"):
+            tree_equivalent_reason = "identical file tree to main despite ancestry difference"
+        elif snapshot_consistent and tree_sha in merged_trees:
+            merged = merged_trees[tree_sha]
+            tree_equivalent_reason = (
+                f"identical file tree to merged PR #{merged.get('number')} "
+                f"({merged.get('branch')})"
+            )
+
         comparison = None
         if (
-            isinstance(name, str)
+            snapshot_consistent
+            and tree_equivalent_reason is None
+            and parent_count != 0
+            and isinstance(name, str)
             and name not in ("main", "master")
             and branch.get("protected") is False
             and name not in active_refs
             and sha not in merged_heads.get(name, set())
         ):
             comparison = compare_branch(repo, name, token)
+
         ancestor = None
         if (
             comparison is not None
@@ -316,18 +440,35 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
                 repo, sha, merged_heads_for_ancestry, token
             )
         decision, reason = branch_decision(
-            branch, merged_heads, active_refs, comparison, ancestor
+            branch,
+            merged_heads,
+            active_refs,
+            comparison,
+            ancestor,
+            tree_equivalent_reason,
+            root_commit=parent_count == 0,
+            snapshot_consistent=snapshot_consistent,
         )
+        if comparison:
+            ancestry = comparison.get("status")
+        elif tree_equivalent_reason:
+            ancestry = "tree-identical"
+        elif parent_count == 0:
+            ancestry = "root-snapshot"
+        elif "unrelated history" in reason:
+            ancestry = "unrelated"
+        elif "merged PR" in reason:
+            ancestry = "merged-pr"
+        else:
+            ancestry = "not-compared"
         row = {
             "branch": name,
             "head_sha": sha,
+            "tree_sha": tree_sha,
+            "parent_count": parent_count,
+            "tree_group_size": tree_group_sizes.get(tree_sha, 0),
             "protected": branch.get("protected"),
-            "ancestry": (
-                comparison.get("status") if comparison
-                else "unrelated" if "unrelated history" in reason
-                else "merged-pr" if "merged PR" in reason
-                else "not-compared"
-            ),
+            "ancestry": ancestry,
             "ahead_by": comparison.get("ahead_by") if comparison else None,
             "behind_by": comparison.get("behind_by") if comparison else None,
             "decision": decision,
@@ -339,23 +480,40 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             candidates.append(row)
 
     report = {
-        "schema": "rfa/branch-retirement-inventory/1",
+        "schema": "rfa/branch-retirement-inventory/2",
         "repository": repo,
         "main_sha": main_sha,
+        "main_tree_sha": main_tree_sha,
         "summary": {
             "branches_inspected": len(branches),
             "candidates": len(candidates),
             "deleted": 0,
+            "root_snapshots": sum(
+                detail is not None and detail.get("parent_count") == 0
+                for detail in details.values()
+            ),
+            "unique_tree_count": len(tree_members),
+            "duplicate_tree_groups": len(tree_groups),
+            "branches_identical_to_main": sum(
+                detail is not None and detail.get("tree_sha") == main_tree_sha
+                for detail in details.values()
+            ),
         },
+        "tree_groups": tree_groups,
         "branches": rows,
     }
     write_report(outdir, report)
     print(
         f"Repository {repo}; main {main_sha}; inspected {len(branches)}; "
+        f"root snapshots {report['summary']['root_snapshots']}; "
+        f"duplicate tree groups {len(tree_groups)}; "
         f"safe candidates {len(candidates)}; apply={apply}"
     )
     for row in candidates:
-        print(f"{'DELETE' if apply else 'DRY-RUN'} {row['branch']} {row['head_sha']} — {row['reason']}")
+        print(
+            f"{'DELETE' if apply else 'DRY-RUN'} {row['branch']} "
+            f"{row['head_sha']} — {row['reason']}"
+        )
 
     if apply:
         verify_remote(repo)
