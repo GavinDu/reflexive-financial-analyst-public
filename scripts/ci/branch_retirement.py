@@ -374,6 +374,19 @@ def delete_with_lease(repo: str, row: dict, main_sha: str, token: str) -> None:
         or current.get("protected") is not False
     ):
         raise RetirementError(f"Branch changed or protected during cleanup: {row['branch']}")
+    canonical = row.get("duplicate_tree_canonical")
+    if canonical:
+        canonical_branch, _ = api_json("GET", branch_url(repo, canonical), token)
+        canonical_tree = (
+            ((canonical_branch or {}).get("commit") or {})
+            .get("commit", {})
+            .get("tree", {})
+            .get("sha")
+        )
+        if not canonical_branch or canonical_tree != row.get("tree_sha"):
+            raise RetirementError(
+                f"Canonical tree changed; refusing to delete {row['branch']}"
+            )
     latest_pulls = paginate(endpoint(repo, "pulls?state=open&per_page=100"), token)
     if row["branch"] in open_pr_refs(latest_pulls):
         raise RetirementError(f"An open PR now references {row['branch']}; stop")
@@ -499,7 +512,12 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             "tree_sha": tree_sha,
             "parent_count": parent_count,
             "tree_group_size": tree_group_sizes.get(tree_sha, 0),
-            "duplicate_tree_canonical": DUPLICATE_TREE_CANONICAL_BY_BRANCH.get(name),
+            "duplicate_tree_canonical": (
+                DUPLICATE_TREE_CANONICAL_BY_BRANCH.get(name)
+                if tree_equivalent_reason
+                and tree_equivalent_reason.startswith("exact duplicate file tree of ")
+                else None
+            ),
             "protected": branch.get("protected"),
             "ancestry": ancestry,
             "ahead_by": comparison.get("ahead_by") if comparison else None,
