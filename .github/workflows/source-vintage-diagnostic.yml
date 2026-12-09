@@ -1,4 +1,4 @@
-name: Temporary source-vintage test isolation
+name: Temporary source-vintage test isolation # factor-level profile run
 on:
   push:
     branches:
