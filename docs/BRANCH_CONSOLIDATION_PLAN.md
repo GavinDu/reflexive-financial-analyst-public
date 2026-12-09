@@ -132,3 +132,10 @@ The engine staging run on the previous head isolated 63 failures into five missi
 - PR #68 exact head `0a6457d7059bf6642978dc3e94f5f090ab578ea1` completed workflow run #48294343583 successfully.
 - Full pytest: 2,513 passed, 11 skipped. All required independent gates and exact-HEAD evidence archive passed.
 - PR #68 is qualified but intentionally unmerged until research, source governance, CI/performance, and cross-cutting documentation categories are also qualified. No source branches have been deleted.
+
+
+## CI/performance category fully qualified
+
+- PR #70 exact head `dc4d7a63fb721f58dd9a20ff9a5f2657cafda383` completed workflow run #48294756737 successfully.
+- Full pytest, Ruff, compilation, package build/installation, security audit, offline E2E, native VectorBT, native NautilusTrader, cross-engine comparison, quant accounting, and exact-HEAD evidence archive all passed.
+- PR #70 remains unmerged pending qualification of all other categories. Its retirement manifest is intentionally not executable yet; it must be regenerated against the final main SHA after category merges.
