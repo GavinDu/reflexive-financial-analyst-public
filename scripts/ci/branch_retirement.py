@@ -1,0 +1,295 @@
+"""Fail-closed retirement of branches whose work is already in main.
+
+Default mode is read-only. Apply mode deletes only unprotected refs that are
+either unchanged heads of merged PRs directly into main, or have zero commits
+ahead of main with a common ancestor. Divergent and unrelated histories stay.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+API = "https://api.github.com"
+NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
+
+
+class RetirementError(RuntimeError):
+    pass
+
+
+def api_json(method: str, url: str, token: str):
+    request = Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "rfa-branch-retirement",
+        },
+        method=method,
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            body = response.read()
+            return (json.loads(body) if body else None), response.headers
+    except HTTPError as exc:
+        if method == "GET" and exc.code == 404:
+            return None, exc.headers
+        raise RetirementError(f"GitHub API {method} failed ({exc.code})") from None
+    except (URLError, TimeoutError) as exc:
+        raise RetirementError(f"GitHub API request failed: {exc}") from None
+
+
+def paginate(url: str, token: str) -> list[dict]:
+    rows: list[dict] = []
+    while url:
+        payload, headers = api_json("GET", url, token)
+        if not isinstance(payload, list) or any(not isinstance(x, dict) for x in payload):
+            raise RetirementError(f"Invalid paginated response: {url}")
+        rows.extend(payload)
+        link = headers.get("Link", "")
+        match = NEXT_LINK.search(link)
+        url = match.group(1) if match else ""
+    return rows
+
+
+def endpoint(repo: str, path: str) -> str:
+    return f"{API}/repos/{repo}/{path.lstrip('/')}"
+
+
+def branch_url(repo: str, name: str) -> str:
+    return endpoint(repo, f"branches/{quote(name, safe='')}")
+
+
+def open_pr_refs(pulls: list[dict]) -> set[str]:
+    refs: set[str] = set()
+    for pr in pulls:
+        if pr.get("state") != "open":
+            continue
+        for side in ("head", "base"):
+            ref = pr.get(side, {}).get("ref")
+            if isinstance(ref, str) and ref:
+                refs.add(ref)
+    return refs
+
+
+def merged_head_index(pulls: list[dict], repo: str) -> dict[str, set[str]]:
+    index: dict[str, set[str]] = {}
+    for pr in pulls:
+        head = pr.get("head") or {}
+        base = pr.get("base") or {}
+        head_repo = head.get("repo") or {}
+        name, sha = head.get("ref"), head.get("sha")
+        if (
+            pr.get("merged_at")
+            and base.get("ref") == "main"
+            and head_repo.get("full_name") == repo
+            and isinstance(name, str)
+            and isinstance(sha, str)
+        ):
+            index.setdefault(name, set()).add(sha)
+    return index
+
+
+def branch_decision(
+    branch: dict,
+    merged_heads: dict[str, set[str]],
+    active_refs: set[str],
+    comparison: dict | None,
+) -> tuple[str, str]:
+    name = branch.get("name")
+    sha = (branch.get("commit") or {}).get("sha")
+    if not isinstance(name, str) or not isinstance(sha, str):
+        return "preserve", "invalid branch identity"
+    if name in ("main", "master"):
+        return "preserve", "default or historical protected name"
+    if branch.get("protected") is not False:
+        return "preserve", "protected or protection status unknown"
+    if name in active_refs:
+        return "preserve", "referenced by an open pull request"
+    if sha in merged_heads.get(name, set()):
+        return "delete", "unchanged head of a merged PR directly into main"
+    if comparison is None:
+        return "preserve", "unrelated history or comparison unavailable"
+    ahead = comparison.get("ahead_by")
+    behind = comparison.get("behind_by")
+    if type(ahead) is int and ahead == 0 and type(behind) is int:
+        return "delete", "zero commits ahead of main; branch work is already contained"
+    if type(ahead) is int and ahead > 0:
+        return "preserve", f"{ahead} unique commit(s) remain ahead of main"
+    return "preserve", "comparison did not prove redundancy"
+
+
+def compare_branch(repo: str, branch: str, token: str) -> dict | None:
+    url = endpoint(
+        repo,
+        f"compare/main...{quote(branch, safe='')}",
+    )
+    payload, _ = api_json("GET", url, token)
+    if payload is None:
+        return None
+    if not isinstance(payload, dict):
+        raise RetirementError(f"Invalid compare response for {branch}")
+    return payload
+
+
+def write_report(outdir: Path, report: dict) -> None:
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "branch-retirement-inventory.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    columns = (
+        "branch", "head_sha", "protected", "ancestry", "ahead_by",
+        "behind_by", "decision", "reason", "deleted",
+    )
+    with (outdir / "branch-retirement-inventory.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(report["branches"])
+    lines = [
+        "# Branch retirement inventory",
+        "",
+        f"- Repository: `{report['repository']}`",
+        f"- Main SHA: `{report['main_sha']}`",
+        f"- Branches inspected: **{report['summary']['branches_inspected']}**",
+        f"- Proven deletion candidates: **{report['summary']['candidates']}**",
+        f"- Branches deleted: **{report['summary']['deleted']}**",
+        "",
+        "| Branch | Decision | Ahead | Behind | Reason |",
+        "|---|---|---:|---:|---|",
+    ]
+    for row in report["branches"]:
+        ahead = row["ahead_by"] if row["ahead_by"] is not None else "—"
+        behind = row["behind_by"] if row["behind_by"] is not None else "—"
+        lines.append(
+            f"| `{row['branch']}` | {row['decision']} | {ahead} | {behind} | {row['reason']} |"
+        )
+    (outdir / "branch-retirement-inventory.md").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
+def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
+    branches = paginate(endpoint(repo, "branches?per_page=100"), token)
+    pulls = paginate(endpoint(repo, "pulls?state=all&per_page=100"), token)
+    active_refs = open_pr_refs(pulls)
+    merged_heads = merged_head_index(pulls, repo)
+    main_rows = [b for b in branches if b.get("name") == "main"]
+    if len(main_rows) != 1:
+        raise RetirementError("Expected exactly one main branch")
+    main_sha = (main_rows[0].get("commit") or {}).get("sha")
+    if not isinstance(main_sha, str) or len(main_sha) != 40:
+        raise RetirementError("Invalid main SHA")
+
+    rows: list[dict] = []
+    candidates: list[dict] = []
+    for branch in branches:
+        name = branch.get("name")
+        sha = (branch.get("commit") or {}).get("sha")
+        comparison = None
+        if (
+            isinstance(name, str)
+            and name not in ("main", "master")
+            and branch.get("protected") is False
+            and name not in active_refs
+            and sha not in merged_heads.get(name, set())
+        ):
+            comparison = compare_branch(repo, name, token)
+        decision, reason = branch_decision(
+            branch, merged_heads, active_refs, comparison
+        )
+        row = {
+            "branch": name,
+            "head_sha": sha,
+            "protected": branch.get("protected"),
+            "ancestry": (
+                "unrelated" if comparison is None and name not in ("main", "master")
+                else comparison.get("status") if comparison else "not-compared"
+            ),
+            "ahead_by": comparison.get("ahead_by") if comparison else None,
+            "behind_by": comparison.get("behind_by") if comparison else None,
+            "decision": decision,
+            "reason": reason,
+            "deleted": False,
+        }
+        rows.append(row)
+        if decision == "delete":
+            candidates.append(row)
+
+    report = {
+        "schema": "rfa/branch-retirement-inventory/1",
+        "repository": repo,
+        "main_sha": main_sha,
+        "summary": {
+            "branches_inspected": len(branches),
+            "candidates": len(candidates),
+            "deleted": 0,
+        },
+        "branches": rows,
+    }
+    write_report(outdir, report)
+    print(
+        f"Repository {repo}; main {main_sha}; inspected {len(branches)}; "
+        f"safe candidates {len(candidates)}; apply={apply}"
+    )
+    for row in candidates:
+        print(f"{'DELETE' if apply else 'DRY-RUN'} {row['branch']} {row['head_sha']} — {row['reason']}")
+
+    if apply:
+        for row in candidates:
+            current_main, _ = api_json("GET", branch_url(repo, "main"), token)
+            if not current_main or current_main["commit"]["sha"] != main_sha:
+                raise RetirementError("main moved during cleanup; stop and re-audit")
+            current, _ = api_json("GET", branch_url(repo, row["branch"]), token)
+            if not current:
+                row["deleted"] = True
+                continue
+            if (
+                current["commit"]["sha"] != row["head_sha"]
+                or current.get("protected") is not False
+            ):
+                raise RetirementError(f"Branch changed or protected during cleanup: {row['branch']}")
+            latest_pulls = paginate(endpoint(repo, "pulls?state=open&per_page=100"), token)
+            if row["branch"] in open_pr_refs(latest_pulls):
+                raise RetirementError(f"An open PR now references {row['branch']}; stop")
+            ref = endpoint(repo, f"git/refs/heads/{quote(row['branch'], safe='')}")
+            api_json("DELETE", ref, token)
+            row["deleted"] = True
+            report["summary"]["deleted"] += 1
+            print(f"DELETED {row['branch']}")
+            write_report(outdir, report)
+
+    write_report(outdir, report)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="Delete only proven redundant branch refs")
+    parser.add_argument("--output-dir", type=Path, default=Path("artifacts/branch-retirement"))
+    args = parser.parse_args()
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise RetirementError("GITHUB_REPOSITORY is missing or invalid")
+    if not token:
+        raise RetirementError("GITHUB_TOKEN is required")
+    run(repo, token, apply=args.apply, outdir=args.output_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except RetirementError as exc:
+        raise SystemExit(f"HALTED (fail-closed): {exc}") from None
