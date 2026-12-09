@@ -543,6 +543,23 @@ def run_manifest(
         "duplicate_tree_canonical": None,
         "reason": f"branch for merged retirement batch PR #{pr.get('number')}",
     })
+    content_candidates = [
+        item for item in manifest["candidates"]
+        if isinstance(item, dict) and item.get("provenance") == "content_reconciled"
+    ]
+    main_blobs = {}
+    if content_candidates:
+        main_branch, _ = api_json("GET", branch_url(repo, "main"), token)
+        main_tree_sha = (
+            ((main_branch or {}).get("commit") or {})
+            .get("commit", {})
+            .get("tree", {})
+            .get("sha")
+        )
+        if not isinstance(main_tree_sha, str) or len(main_tree_sha) != 40:
+            raise RetirementError("Cannot verify main Git tree for content reconciliation")
+        main_blobs = fetch_tree_blob_map(repo, main_tree_sha, token)
+
     report = {
         "schema": "rfa/branch-retirement-apply-report/1",
         "repository": repo,
@@ -568,7 +585,7 @@ def run_manifest(
             not isinstance(name, str)
             or not isinstance(sha, str)
             or len(sha) != 40
-            or provenance not in ("merged_pr", "duplicate_tree", "batch_pr")
+            or provenance not in ("merged_pr", "duplicate_tree", "content_reconciled", "batch_pr")
         ):
             raise RetirementError("Manifest candidate has invalid identity or provenance")
         if provenance == "merged_pr" and sha not in merged_heads.get(name, set()):
@@ -580,6 +597,43 @@ def run_manifest(
             or not isinstance(candidate.get("tree_sha"), str)
         ):
             raise RetirementError(f"Duplicate candidate lacks canonical tree proof: {name}")
+        if provenance == "content_reconciled":
+            tree_sha = candidate.get("tree_sha")
+            reconciled_paths = candidate.get("reconciled_paths")
+            if (
+                not isinstance(tree_sha, str)
+                or len(tree_sha) != 40
+                or not isinstance(reconciled_paths, list)
+                or not reconciled_paths
+            ):
+                raise RetirementError(f"Content-reconciled candidate lacks tree/path proof: {name}")
+            source_branch, _ = api_json("GET", branch_url(repo, name), token)
+            source_commit = (source_branch or {}).get("commit") or {}
+            source_tree_sha = ((source_commit.get("commit") or {}).get("tree") or {}).get("sha")
+            if source_commit.get('sha') != sha or source_tree_sha != tree_sha:
+                raise RetirementError(f"Content-reconciled source branch changed: {name}")
+            source_blobs = fetch_tree_blob_map(repo, tree_sha, token)
+            seen_paths = set()
+            for item in reconciled_paths:
+                if not isinstance(item, dict):
+                    raise RetirementError(f"Malformed reconciled path proof for {name}")
+                file_path = item.get("path")
+                source_blob = item.get("source_blob_sha")
+                main_blob = item.get("main_blob_sha")
+                if (
+                    not isinstance(file_path, str)
+                    or not file_path
+                    or file_path in seen_paths
+                    or not isinstance(source_blob, str)
+                    or len(source_blob) != 40
+                    or not isinstance(main_blob, str)
+                    or len(main_blob) != 40
+                    or source_blobs.get(file_path) != source_blob
+                    or main_blobs.get(file_path) != main_blob
+                ):
+                    raise RetirementError(f"Reconciled source/main blob proof failed for {name}:{file_path}")
+                seen_paths.add(file_path)
+
         if provenance == "batch_pr" and (
             name != head.get("ref") or sha != head.get("sha")
         ):
@@ -591,6 +645,7 @@ def run_manifest(
             "tree_sha": candidate.get("tree_sha"),
             "parent_count": candidate.get("parent_count"),
             "tree_group_size": candidate.get("tree_group_size", 0),
+            "reconciled_path_count": len(candidate.get("reconciled_paths", [])),
             "duplicate_tree_canonical": candidate.get("duplicate_tree_canonical"),
             "provenance": provenance,
             "protected": False,
