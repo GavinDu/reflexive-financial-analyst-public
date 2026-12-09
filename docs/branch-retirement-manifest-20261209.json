@@ -1,11 +1,11 @@
 {
   "schema": "rfa/branch-retirement-manifest/1",
   "repository": "GavinDu/reflexive-financial-analyst-public",
-  "audited_main_sha": "30043a3b4c6a0f9a9f0f6d2c5e4b3a2918171615",
+  "audited_main_sha": "30043d39d75ff5d1b79bbf4238b8c8ac297691e9",
   "expected_main_sha": "dc69922fccc268777d0ebc47dd3181decdc3cec3",
   "source_audit_run_id": 48218929177,
   "source_audit_artifact_id": 16243483785,
-  "candidate_count": 31,
+  "candidate_count": 30,
   "candidates": [
     {
       "branch": "chore/epic36-cold-cache-probe-fix",
@@ -238,14 +238,6 @@
       "provenance": "duplicate_tree",
       "duplicate_tree_canonical": "qualification/767-warning-vectorbt",
       "reason": "exact duplicate file tree of qualification/767-warning-vectorbt; canonical ref retained"
-    },
-    {
-      "branch": "perf/epic36-cold-cache-probe-run",
-      "head_sha": "b4c7f33c0a8e9bd9efea3d4b77d7d8f8d90d9c12",
-      "tree_sha": "9c1fbc9b5e8a1d5f9d7e6c5b4a39281716151413",
-      "provenance": "merged_pr",
-      "duplicate_tree_canonical": null,
-      "reason": "unchanged head of merged PR directly into main"
     },
     {
       "branch": "ops/branch-retirement-automation-20261209",
