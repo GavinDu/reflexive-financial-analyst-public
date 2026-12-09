@@ -26,6 +26,43 @@ from .paper_order_ledger import (
 )
 
 
+def _validate_pending_settlement_snapshot(
+    account: ModelOnlySnapshot,
+    pending: tuple[tuple[str, datetime, Decimal], ...],
+    unsettled: Decimal,
+) -> None:
+    """Validate the internal consistency of a model-only pending-cash view."""
+    if type(account) is not ModelOnlySnapshot:
+        raise ValueError("invalid model-only settlement account snapshot")
+    if type(pending) is not tuple or len(pending) > 10000:
+        raise ValueError("invalid modeled pending settlement rows")
+    modeled_cash = _money(account.modeled_cash, "snapshot modeled cash", positive=False)
+    available_cash = _money(account.available_cash, "snapshot available cash", positive=False)
+    total_due = _money(unsettled, "unsettled positive sell cash", positive=False)
+    if modeled_cash < 0 or available_cash < 0 or total_due < 0:
+        raise ValueError("invalid negative modeled settlement cash")
+    seen = set()
+    with localcontext() as ctx:
+        ctx.prec = 128
+        total = Decimal(0)
+        for entry in pending:
+            if type(entry) is not tuple or len(entry) != 3:
+                raise ValueError("invalid modeled pending settlement row")
+            fill_id = _id(entry[0], "settlement fill")
+            _clock(entry[1])
+            amount = _money(entry[2], "pending settlement cash", positive=True)
+            if fill_id in seen:
+                raise ValueError("duplicate modeled pending settlement identity")
+            seen.add(fill_id)
+            total += amount
+        if total != total_due:
+            raise ValueError("pending settlement cash total does not reconcile")
+        if available_cash + total_due > modeled_cash:
+            raise ValueError("pending settlement cash creates an impossible available-cash view")
+    if type(account.filled_event_count) is not int or account.filled_event_count < len(pending):
+        raise ValueError("pending settlement rows exceed accepted fill event count")
+
+
 @dataclass(frozen=True, slots=True)
 class SettlementIntent:
     """Hypothetical explicit source-bar settlement receipt, no external IO."""
