@@ -381,3 +381,15 @@ def test_delete_with_lease_aborts_if_canonical_tree_changes():
         else:
             raise AssertionError("changed canonical tree must halt deletion")
     assert git_command.call_count == 2
+
+
+
+def test_remote_ref_sha_parses_exact_remote_ref():
+    with patch.object(
+        branch_retirement,
+        "git",
+        return_value=f"{SHA_A}\trefs/heads/main",
+    ):
+        assert branch_retirement.remote_ref_sha("refs/heads/main") == SHA_A
+    with patch.object(branch_retirement, "git", return_value=""):
+        assert branch_retirement.remote_ref_sha("refs/heads/missing") is None
