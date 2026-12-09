@@ -1,0 +1,36 @@
+name: Temporary Ruff autofix for reconciliation branch
+
+on:
+  push:
+    branches:
+      - reconcile/feature-snapshot-ports-20261209
+
+permissions:
+  contents: write
+
+jobs:
+  autofix:
+    if: ${{ !startsWith(github.event.head_commit.message, 'style: apply safe Ruff autofixes') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.18"
+      - name: Install pinned Ruff
+        run: python -m pip install "ruff==0.17.6"
+      - name: Apply safe autofixes and commit
+        run: |
+          ruff check . --fix
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -u
+          if git diff --cached --quiet; then
+            echo "No safe Ruff autofixes were needed."
+            exit 0
+          fi
+          git commit -m "style: apply safe Ruff autofixes"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
