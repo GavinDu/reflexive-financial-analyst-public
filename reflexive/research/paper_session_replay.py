@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from itertools import pairwise
 
+from .paper_cash_settlement import _validate_pending_settlement_snapshot
 from .paper_order_ledger import (
     CancelIntent,
     ModeledFill,
@@ -63,28 +64,30 @@ class SessionReplaySnapshot:
                 or self.broker_execution_allowed is not False
                 or self.promotion_authorized is not False):
             raise ValueError('forged model-only EOD source or broker permission')
-        if (type(self.settlement_model_active) is not bool
-                or type(self.pending_settlements) is not tuple
-                or type(self.unsettled_positive_sell_cash) is not Decimal
-                or not self.unsettled_positive_sell_cash.is_finite()
-                or self.unsettled_positive_sell_cash < 0
-                or (not self.settlement_model_active and
-                    (self.pending_settlements or self.unsettled_positive_sell_cash != 0))):
+        if (type(self.modeled_source_sessions) is not int
+                or not 2 <= self.modeled_source_sessions <= 50000):
+            raise ValueError('invalid modeled source-session count')
+        if type(self.order_lineage) is not tuple or len(self.order_lineage) > 10000:
+            raise ValueError('invalid modeled order lineage snapshot')
+        seen_orders = set()
+        for entry in self.order_lineage:
+            if type(entry) is not tuple or len(entry) != 4:
+                raise ValueError('invalid modeled order lineage row')
+            order_id = _id(entry[0], "lineage order")
+            _id(entry[1], "lineage signal")
+            decision_at = _clock(entry[2])
+            first_order_at = _clock(entry[3])
+            if order_id in seen_orders or first_order_at <= decision_at:
+                raise ValueError('contradictory modeled order lineage')
+            seen_orders.add(order_id)
+        if type(self.settlement_model_active) is not bool:
             raise ValueError('invalid modeled settlement cash status')
-        with localcontext() as ctx:
-            ctx.prec = 128
-            total = Decimal(0)
-            for entry in self.pending_settlements:
-                if (type(entry) is not tuple or len(entry) != 3
-                        or type(entry[0]) is not str or not entry[0]
-                        or type(entry[1]) is not datetime
-                        or entry[1].tzinfo is None
-                        or type(entry[2]) is not Decimal
-                        or not entry[2].is_finite() or entry[2] <= 0):
-                    raise ValueError('invalid modeled settlement cash receipt')
-                total += entry[2]
-            if total != self.unsettled_positive_sell_cash:
-                raise ValueError('inconsistent modeled pending settlement cash')
+        _validate_pending_settlement_snapshot(
+            self.account, self.pending_settlements, self.unsettled_positive_sell_cash
+        )
+        if (not self.settlement_model_active
+                and (self.pending_settlements or self.unsettled_positive_sell_cash != 0)):
+            raise ValueError('invalid modeled settlement cash status')
 
 
 class SourceSessionPaperReplay:
@@ -148,6 +151,8 @@ class SourceSessionPaperReplay:
     def submit(self, intent: SignalOrderIntent) -> SessionReplaySnapshot:
         if type(intent) is not SignalOrderIntent:
             raise ValueError('EOD replay requires typed signal-to-order intent')
+        intent.__post_init__()
+        intent.order.__post_init__()
         # A duplicate signal is valid only for a *byte-identical* payload,
         # including its underlying order (no change of decision clock).
         sig = (intent.signal_id, _clock(intent.decision_at), _signature(intent.order))
@@ -175,6 +180,7 @@ class SourceSessionPaperReplay:
     def fill(self, receipt: ModeledFill) -> SessionReplaySnapshot:
         if type(receipt) is not ModeledFill:
             raise ValueError('EOD replay requires typed modeled fill')
+        receipt.__post_init__()
         pos = self._source_pos(receipt.at)
         entry = self._lineage.get(receipt.order_id)
         if entry is None:
@@ -187,6 +193,7 @@ class SourceSessionPaperReplay:
     def cancel(self, cancel: CancelIntent) -> SessionReplaySnapshot:
         if type(cancel) is not CancelIntent:
             raise ValueError('EOD replay requires typed cancel')
+        cancel.__post_init__()
         self._source_pos(cancel.at)
         if cancel.order_id not in self._lineage:
             raise ValueError('cancel has no accepted decision lineage')
@@ -196,6 +203,7 @@ class SourceSessionPaperReplay:
     def replace(self, replacement: ReplaceIntent) -> SessionReplaySnapshot:
         if type(replacement) is not ReplaceIntent:
             raise ValueError('EOD replay requires typed replacement')
+        replacement.__post_init__()
         self._source_pos(replacement.at)
         old = self._lineage.get(replacement.old_order_id)
         if old is None:
@@ -221,6 +229,7 @@ class SourceSessionPaperReplay:
             raise ValueError('EOD replay settlement mode was not enabled')
         if type(receipt) is not SettlementIntent:
             raise ValueError('EOD replay settlement requires typed source receipt')
+        receipt.__post_init__()
         self._source_pos(receipt.at)
         self._ledger.settle(receipt)
         return self.snapshot()
