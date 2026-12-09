@@ -62,3 +62,14 @@ Each of the three populated staging branches has a consolidation log under `docs
 - `consolidation/cross-cutting`
 
 All five were created from `main`. Three now contain source work as described above; research/data/risk remains unpopulated pending dependency analysis. No original source branches have been deleted. The available GitHub connector supports branch creation and ref updates but does not expose a branch-delete action; deletion must wait for an authorized supported route. No DELETE request has been attempted.
+
+
+## Update — research dependency consolidation and draft qualification PR
+
+- Research staging now contains 163 additive paths from PR #64 without merging its source history.
+- Added the missing `_require_one_source_session_per_utc_day` guard to `reflexive/research/hidden/event_car.py` from the Epic 2 integer-precision branch.
+- Added `_frozen_fold_audit_identity` to `reflexive/research/hidden/walkforward.py` from the fold-audit source-seal branch, preserving the current main implementation.
+- Added the four paper/VectorBT contract modules already staged in the engine category so the research tree contains its import-time dependencies.
+- Draft PR #65 was opened solely as a qualification container. It is not merge-ready. The repository workflow did not start for the draft PR (zero workflow runs reported for the branch), so no new qualification result exists yet.
+- Latest category comparisons against main: research 5 commits / 170 files; engine 2 commits / 19 files; source governance 2 commits / 24 files; CI/performance 6 commits / 4 files; cross-cutting 3 commits / 1 file. All are ahead-only and main remains unchanged.
+- Source branch deletion remains blocked pending content-level reconciliation, passing qualification, successful merge, and an available supported branch-delete action.
