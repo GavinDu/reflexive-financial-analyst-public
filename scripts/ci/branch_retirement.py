@@ -1,8 +1,9 @@
 """Fail-closed retirement of branches whose work is already in main.
 
-Default mode is read-only. Apply mode deletes only unprotected refs that are
-either unchanged heads of merged PRs directly into main, or have zero commits
-ahead of main with a common ancestor. Divergent and unrelated histories stay.
+Default mode is read-only. Apply mode deletes only unprotected refs proven
+redundant by merged-PR provenance or ancestry, exact file-tree identity to
+main or a merged PR, reviewed duplicate-tree mappings, or zero commits ahead
+of main with a common ancestor. Distinct root snapshots remain preserved.
 """
 from __future__ import annotations
 
@@ -546,8 +547,10 @@ def run(repo: str, token: str, *, apply: bool, outdir: Path) -> dict:
             "unique_tree_count": len(tree_members),
             "duplicate_tree_groups": len(tree_groups),
             "branches_identical_to_main": sum(
-                detail is not None and detail.get("tree_sha") == main_tree_sha
-                for detail in details.values()
+                name != "main"
+                and detail is not None
+                and detail.get("tree_sha") == main_tree_sha
+                for name, detail in details.items()
             ),
         },
         "tree_groups": tree_groups,
