@@ -70,7 +70,7 @@ def test_source_session_must_match_actual_source_index_not_date_only():
 
 
 def test_one_utc_source_day_cannot_contain_two_simulated_eod_marks():
-    _, schedule = scheduled_source()
+    ix, schedule = scheduled_source()
     altered = list(ix)
     altered[1] = altered[0] + pd.Timedelta(hours=2)
     same_utc_day = pd.DatetimeIndex(altered)
