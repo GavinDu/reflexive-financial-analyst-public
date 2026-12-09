@@ -440,22 +440,19 @@ class VenueCalendar:
             )
         if not isinstance(require_vendor_attestation, bool):
             raise TypeError("vendor first-availability requirement must be boolean")
+        if item.ingested_at is None:
+            raise ValueError("observed close lacks an ingestion receipt")
+        if _instant(item.ingested_at) > query_at:
+            raise ValueError("source quote not yet available as of historical replay")
         if require_vendor_attestation:
             if not item.vendor_first_available_attested:
                 raise ValueError("observed close lacks vendor first-availability attestation")
             first_available = _instant(item.first_available_at)
             if first_available > query_at:
                 raise ValueError("source quote not yet available as of historical replay")
-            item.to_source_vintage()
-        else:
-            if item.vendor_first_available_attested:
-                first_available = _instant(item.first_available_at)
-                if first_available > query_at:
-                    raise ValueError("source quote not yet available as of historical replay")
-            else:
-                if item.ingested_at is None:
-                    raise ValueError("local observed close lacks an ingestion receipt")
-                if _instant(item.ingested_at) > query_at:
-                    raise ValueError("source quote not yet available as of historical replay")
-            item.to_source_vintage()
+        elif item.vendor_first_available_attested:
+            first_available = _instant(item.first_available_at)
+            if first_available > query_at:
+                raise ValueError("source quote not yet available as of historical replay")
+        item.to_source_vintage()
         return item
