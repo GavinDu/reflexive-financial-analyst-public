@@ -8,9 +8,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from copy import deepcopy
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from collections.abc import Callable, Mapping
 from collections.abc import Callable, Mapping
 
 
