@@ -109,7 +109,7 @@ def _frozen_fold_audit_identity(fold, returns: pd.DataFrame, *,
     header = json.dumps({
         "schema": "rfa/frozen-latent-pca/1", "assets": list(returns.columns),
         "cutoff": train.index[-1].tz_convert("UTC").isoformat(),
-        "sessions": train.index.tz_convert("UTC").asi8.tolist(),
+        "sessions": train.index.tz_convert("UTC").as_unit("ns").asi8.tolist(),
         "n_factors": n_factors,
     }, sort_keys=True, separators=(",", ":"))
     data = np.ascontiguousarray(train.to_numpy(dtype=np.float64).astype("<f8", copy=False))
