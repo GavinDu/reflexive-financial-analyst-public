@@ -309,7 +309,12 @@ def select_asof_vintage(
                 or vintage.revision_id.lower() in _UNKNOWN
             ):
                 continue
-        elif not (allow_local_first_observed and vintage.ingested_at <= cutoff):
+        elif not (
+            allow_local_first_observed
+            and vintage.ingested_at <= cutoff
+            and vintage.source_version.lower() not in _UNKNOWN
+            and vintage.revision_id.lower() not in _UNKNOWN
+        ):
             continue
         candidates.append(vintage)
 
@@ -391,8 +396,14 @@ def verify_source_use_receipt(receipt: SourceUseReceipt) -> None:
             raise ValueError(
                 "vendor-attested source use requires known source version, revision and availability evidence"
             )
-    elif vintage.ingested_at > cutoff:
-        raise ValueError("local source was ingested after the decision cutoff")
+    elif (
+        vintage.ingested_at > cutoff
+        or vintage.source_version.lower() in _UNKNOWN
+        or vintage.revision_id.lower() in _UNKNOWN
+    ):
+        raise ValueError(
+            "local source use requires known source version and revision before the decision cutoff"
+        )
     expected = _digest(
         {
             "schema": "rfa/source-vintage-use/1",
