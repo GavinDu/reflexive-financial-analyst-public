@@ -35,8 +35,8 @@ class FinalTargetRiskPolicy(BaseModel):
 
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamp must be a string with UTC offset")
-    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        raise TypeError("timestamp must be a string with UTC offset")
+    timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
     return timestamp.astimezone(UTC)
@@ -64,7 +64,7 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
     """
     ordered = sorted(losses, reverse=True)
     mass = len(ordered) * (1.0 - confidence)
-    whole = int(math.floor(mass))
+    whole = math.floor(mass)
     remaining = mass - whole
     # Scale by the largest absolute observed tail loss BEFORE dividing by
     # probability mass. Direct raw tail sums can overflow even when their
@@ -101,7 +101,7 @@ def assess_final_target(
     metrics: dict[str, float | int] = {}
     try:
         if not isinstance(policy, FinalTargetRiskPolicy):
-            raise ValueError("validated versioned risk policy required")
+            raise TypeError("validated versioned risk policy required")
         # Pydantic model_copy(update=...) skips validation: recheck at API edge.
         policy = FinalTargetRiskPolicy.model_validate(policy.model_dump())
     except (ValueError, ValidationError, TypeError):
@@ -188,9 +188,9 @@ def assess_final_target(
                 claimed = _number(reported_cvar_loss)
                 if cvar is None or claimed < 0 or abs(claimed - cvar) > 1e-9:
                     reasons.append("reported_cvar_mismatch")
-            except ValueError:
+            except (TypeError, ValueError):
                 reasons.append("reported_cvar_mismatch")
-        for name, quote in quotes.items():
+        for quote in quotes.values():
             try:
                 if not isinstance(quote, dict) or set(quote) != {"price", "observed_at"}:
                     raise ValueError("invalid quote")
