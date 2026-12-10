@@ -153,8 +153,12 @@ def _replay_paper_events_exact(
     if (not isinstance(orders, list) or not orders or len(orders) > 1000
             or not isinstance(transitions, list)
             or len(transitions) > 50000
-            or not isinstance(initial_shares, dict)):
+            or type(initial_shares) is not dict):
         raise ValueError("invalid bounded research order/event inventory")
+    # A caller-owned starting-inventory dictionary can change after the
+    # initial positions have been accounted for but before the source SHA is
+    # created. Pin the same plain-dict snapshot for accounting and auditing.
+    initial_shares = initial_shares.copy()
     orders = [PaperOrder.model_validate(x.model_dump()) if isinstance(x, PaperOrder)
               else PaperOrder.model_validate(x) for x in orders]
     events = [

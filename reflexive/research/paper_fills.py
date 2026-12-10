@@ -8,7 +8,7 @@ limit does NOT fill. This cannot establish executable live performance.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation, localcontext
 
@@ -69,6 +69,20 @@ def simulate_limit_fill(order: dict, bar: dict,
               "promotion_authorized": False,
               "broker_execution_allowed": False}
     try:
+        # A frozen dataclass can be modified after its original validation
+        # through object.__setattr__. Revalidate a private snapshot here so
+        # stale-quote, fee, impact and participation policy stays consistent
+        # for the entire single modeled fill calculation.
+        if type(assumptions) is not FillAssumptions:
+            raise TypeError("typed fill assumptions required")
+        assumptions = FillAssumptions(**asdict(assumptions))
+        # Plain source dictionaries are caller-owned. Pin order and bar
+        # fields before the clock/quote and modeled economics calculations;
+        # a post-validation update must not rewrite modeled cashflows.
+        if type(order) is not dict or type(bar) is not dict:
+            raise TypeError("typed plain order/bar source dictionaries required")
+        order = order.copy()
+        bar = bar.copy()
         symbol = order["symbol"]
         side = order["side"]
         qty, limit_price = _number(order["quantity"]), _number(order["limit_price"])

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from math import isfinite
@@ -103,6 +103,13 @@ def plan_causal_bar_windows(
             or type(max_quote_age_seconds) is not int
             or not 1 <= max_quote_age_seconds <= 86400):
         raise ValueError("invalid bounded paper source-bar schedule")
+    # Frozen dataclasses can be changed after construction via object.__setattr__.
+    # Rebuild each bounded source receipt once at replay ingress and use only
+    # these validated snapshots for clocks, status, prices and digest fields.
+    # A successful snapshot is NOT an authenticated vendor/bar receipt.
+    checked_bars = tuple(ModeledBarReceipt(**asdict(b)) for b in bars)
+    if not 1 <= len(checked_bars) <= 252:
+        raise ValueError("invalid bounded paper source-bar schedule")
     decision, submitted, cutoff = (_clock(x) for x in (
         decision_asof, submitted_at, replay_asof))
     if not decision <= submitted <= cutoff:
@@ -125,7 +132,7 @@ def plan_causal_bar_windows(
     previous_end = None
     previous_known = None
     windows: list[dict] = []
-    for b in bars:
+    for b in checked_bars:
         if b.symbol != symbol:
             raise ValueError("paper source bar symbol is not the submitted security")
         if b.source_id in seen:
@@ -173,7 +180,7 @@ def plan_causal_bar_windows(
         })
     body = {
         "schema": "rfa/paper-causal-bar-source-windows/1",
-        "source_bar_count": len(bars),
+        "source_bar_count": len(checked_bars),
         "instrument": symbol,
         "decision_asof": decision.isoformat(),
         "submitted_at": submitted.isoformat(),

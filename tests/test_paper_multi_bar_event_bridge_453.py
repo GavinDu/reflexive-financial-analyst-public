@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+import reflexive.research.paper_multi_bar_event_bridge as paper_bridge
 from reflexive.research.paper_bar_source_windows import ModeledBarReceipt
 from reflexive.research.paper_event_ledger import (
     PaperLedgerPolicy,
@@ -89,6 +90,49 @@ def test_two_observed_bars_reconcile_partial_then_full_fills_and_fees():
                   "original_broker_ack_or_fill_attested", "source_vendor_attested",
                   "paper_orders_executed", "native_nautilus_subfill_stream_attested"):
         assert result[field] is False
+
+
+def test_replay_pins_caller_owned_order_policy_assumptions_inventory_and_bars(
+    monkeypatch,
+):
+    ticket = order()
+    config = policy(ticket)
+    assumptions = FillAssumptions()
+    bars = [bar(0)]
+    inventory = {"SPY": 0.0}
+    original_plan = paper_bridge.plan_causal_bar_windows
+
+    def mutate_caller_inputs_after_planning(source_bars, **kwargs):
+        planned = original_plan(source_bars, **kwargs)
+        object.__setattr__(ticket, "quantity", 999.0)
+        object.__setattr__(config, "max_modeled_fee_bps", 0.0)
+        object.__setattr__(assumptions, "max_quote_age_seconds", 0)
+        object.__setattr__(bars[0], "ask", 500.0)
+        inventory["SPY"] = 999.0
+        return planned
+
+    monkeypatch.setattr(
+        paper_bridge, "plan_causal_bar_windows", mutate_caller_inputs_after_planning
+    )
+    result = paper_bridge.replay_multi_modeled_bar_fills(
+        order=ticket,
+        bars=bars,
+        submitted_at="2026-11-19T11:00:00Z",
+        assumptions=assumptions,
+        policy=config,
+        initial_cash_usd=50000.0,
+        initial_shares=inventory,
+    )
+
+    ledger = result["funded_paper_replay"]
+    assert ledger["orders"]["quant:453"]["filled"] == 200.0
+    assert ledger["owned_shares"]["SPY"] == 200.0
+    assert result["source_bar_model_results"][0]["status"] == "paper_simulated_partial"
+    assert ticket.quantity == 999.0
+    assert config.max_modeled_fee_bps == 0.0
+    assert assumptions.max_quote_age_seconds == 0
+    assert bars[0].ask == 500.0
+    assert inventory["SPY"] == 999.0
 
 
 def test_first_partial_then_halted_bar_retains_exact_cash_reservation():
