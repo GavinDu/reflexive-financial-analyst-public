@@ -22,7 +22,7 @@ Retire a source branch only after its unique behavior is present in its assigned
 | CI and performance | Updated its note after reviewing the branch-retirement guard and tests against PR #63. The category retains 80 more guard lines and 143 more test lines. | PR #70 run `48442226352` passed the full listed matrix on updated head `5b038566ecf3cc4b1e5d5b749732c49d6a5d73cf`. | Keep PR #63 and its source branch; audit and Ruff failed on the source head. |
 | Research, data, and risk | Updated its note after checking PR #64 across categories. Six engine modules and six tests match byte-for-byte in the engine category; four paper snapshot tests differ only by import spacing. Research-core files still differ. | Latest PR #66 run `48442915645` on head `33ab3b0ddb70f272a1f9bd9a10f8da6cf8db6c97` has Ruff, compilation, offline E2E, and dependency audit passing; full pytest, native engine, cross-engine, and quant jobs are pending. | Keep PR #64 and its source branch; reconcile its unique implementations and tests before retirement. |
 | Source governance | Updated its note after the v5 source snapshot showed weaker local receipt checks and thinner regression coverage than the category snapshot. Two other source branches still need focused review. | Latest PR #69 run `48443579312` on head `2263f7d70102aa6fbc4b90d7f6f733f4a0e64e4e` has Ruff, compilation, offline E2E, native engines, cross-engine, package, security, and quant checks passing; full pytest is pending. | Keep PR #59 and source branches; PR #59 is active and not fully qualified. |
-| Cross-cutting | This document records the current stage rules and audit state. | Latest PR #71 run `48443602551` on head `67923278e45755d211062fcdf49402d17c7d40da` is queued; no qualification result is available yet. | No source retirement decision recorded here. |
+| Cross-cutting | This document records the current stage rules and audit state. | PR #71 checks are queued after the latest documentation update; no qualification result is available yet. | No source retirement decision recorded here. |
 
 ## Source branches reviewed in this pass
 
@@ -34,7 +34,7 @@ Retire a source branch only after its unique behavior is present in its assigned
 
 ## Cleanup state and next work
 
-No source branches were deleted in this pass. Every source PR listed above remains open, and research-core and governance content is unresolved. Engine and CI/performance are qualified on their updated category heads. Source-governance still awaits full pytest, while research and cross-cutting checks are running or queued. The five category PRs remain open and unmerged.
+No source branches were deleted in this pass. Every source PR listed above remains open, and research-core and governance content is unresolved. Engine and CI/performance are qualified on their updated category heads. Source-governance E2E passed but full pytest is pending; research and cross-cutting qualification is running or queued. The five category PRs remain open and unmerged.
 
 Continue with file-level review of the remaining unique source implementations, port only behavior that is still valid into its category, and run focused plus full tests on the resulting exact category head. Before deleting any ref, verify the exact source head and tree, category coverage, test evidence, active PR references, and branch protection; use an exact-head lease for the deletion.
 
