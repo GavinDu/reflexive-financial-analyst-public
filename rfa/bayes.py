@@ -61,17 +61,22 @@ def _source_family(item: dict[str, Any]) -> str:
 def _numeric(value: object, name: str, minimum: float, maximum: float) -> float:
     if type(value) not in (float, int):
         raise ValueError(f"{name} requires a finite JSON number")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} outside conservative finite bounds") from exc
     if not math.isfinite(result) or not minimum <= result <= maximum:
         raise ValueError(f"{name} outside conservative finite bounds")
     return result
 
 
 def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    block = doc.get("evidence") or {}
-    values = block.get("observations", []) if isinstance(block, dict) else []
+    block = doc.get("evidence", {})
+    if not isinstance(block, dict):
+        raise ValueError("evidence must be an object")
+    values = block.get("observations", [])
     if not isinstance(values, list):
-        raise TypeError("evidence.observations must be a list")
+        raise ValueError("evidence.observations must be a list")
     return values
 
 
@@ -119,7 +124,7 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
                 f"{obs_id} references unknown hypotheses: {sorted(unknown)}"
             )
         for value in result_map.values():
-            if value not in {"support", "contradict", "unknown"}:
+            if type(value) is not str or value not in {"support", "contradict", "unknown"}:
                 raise ValueError(f"{obs_id} has invalid hypothesis result {value!r}")
         if item["observed"] and (
             "likelihood_ratio" not in item or "reliability" not in item
@@ -253,7 +258,7 @@ def _voi(
             for candidate in hypothetical:
                 if candidate.get("id") == item["id"]:
                     candidate["observed"] = True
-                    candidate["hypothesis_results"] = {hid: "support"}
+                    candidate["hypothesis_results"] = {hid: result}
             post, _ = _score(hypotheses, hypothetical)
             best_shift = max(best_shift, abs(post.get(hid, 0.0) - base.get(hid, 0.0)))
         out.append(

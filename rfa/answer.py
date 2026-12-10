@@ -61,6 +61,13 @@ def _news_number(value: object, field: str, lower: float, upper: float) -> float
     return parsed
 
 
+def _question_mapping(doc: dict[str, Any]) -> dict:
+    question = doc.get("question", {})
+    if not isinstance(question, dict):
+        raise ValueError("invalid untrusted news question shape")
+    return question
+
+
 def _news_text(value: object, field: str, limit: int = 8192) -> str:
     if type(value) is not str or not value.strip() or len(value) > limit:
         raise ValueError(f"invalid untrusted news {field}: bounded text required")
@@ -143,9 +150,7 @@ def _validated_news_rows(q: dict) -> list[dict]:
 
 
 def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    q = doc.get("question") or {}
-    if not isinstance(q, dict):
-        raise TypeError("untrusted news question must be a mapping")
+    q = _question_mapping(doc)
     kind = q.get("kind")
     # News vendor timestamps and editorial reliability are UNATTESTED.
     # These rows remain *unobserved* VOI, never calibrated posterior updates.
@@ -192,7 +197,7 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _scenario_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    q = doc.get("question") or {}
+    q = _question_mapping(doc)
     if q.get("kind") != "market_crash_scenario":
         return []
     return [
@@ -281,12 +286,23 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
     out = deepcopy(doc)
     if book is not None:
         out["book"] = deepcopy(book)
-    q = out.get("question") or {}
-    observations = list((out.get("evidence") or {}).get("observations", []))
-    existing = {x.get("id") for x in observations}
+    q = _question_mapping(out)
+    observations = list(bayes._evidence(out))
+    existing: dict[str, dict[str, Any]] = {}
+    for item in observations:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise ValueError("evidence observation requires a data object with an id")
+        if item["id"] in existing:
+            raise ValueError(f"duplicate evidence observation {item['id']}")
+        existing[item["id"]] = item
     for item in _news_observations(out) + _scenario_observations(out):
-        if item["id"] not in existing:
+        ident = item["id"]
+        if ident in existing:
+            if existing[ident].get("observed") is not False or existing[ident] != item:
+                raise ValueError(f"conflicting generated evidence observation {ident}")
+        else:
             observations.append(item)
+            existing[ident] = item
     out["evidence"] = {"observations": observations}
     evaluated = bayes.apply(out)
     evaluated["answer"] = {
