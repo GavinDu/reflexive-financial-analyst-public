@@ -451,3 +451,146 @@ def test_manifest_application_rejects_candidate_count_mismatch(tmp_path):
         assert "Invalid branch-retirement manifest" in str(exc)
     else:
         raise AssertionError("candidate count mismatch must halt manifest application")
+
+
+def _content_reconciled_manifest_fixture(tmp_path):
+    source_head = "c" * 40
+    source_tree = "d" * 40
+    main_tree = "e" * 40
+    source_blob = "f" * 40
+    main_blob = "1" * 40
+    manifest = {
+        "schema": "rfa/branch-retirement-manifest/1",
+        "repository": REPO,
+        "expected_main_sha": SHA_A,
+        "candidate_count": 1,
+        "candidates": [
+            {
+                "branch": "legacy/ported",
+                "head_sha": source_head,
+                "tree_sha": source_tree,
+                "provenance": "content_reconciled",
+                "reconciled_paths": [
+                    {
+                        "path": "reflexive/research/ported.py",
+                        "source_blob_sha": source_blob,
+                        "main_blob_sha": main_blob,
+                    }
+                ],
+                "reason": "all reviewed source blobs were ported to main",
+            }
+        ],
+    }
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    event = {
+        "pull_request": {
+            "number": 72,
+            "merged": True,
+            "merge_commit_sha": SHA_B,
+            "base": {"ref": "main", "sha": SHA_A},
+            "head": {
+                "ref": "ops/branch-retirement-batch-test",
+                "sha": "2" * 40,
+                "repo": {"full_name": REPO},
+            },
+        }
+    }
+    event_path = tmp_path / "event.json"
+    event_path.write_text(json.dumps(event), encoding="utf-8")
+    payloads = {
+        "main_branch": {
+            "commit": {"commit": {"tree": {"sha": main_tree}}}
+        },
+        "main_tree": {
+            "truncated": False,
+            "tree": [
+                {"path": "reflexive/research/ported.py", "type": "blob", "sha": main_blob}
+            ],
+        },
+        "source_branch": {
+            "commit": {
+                "sha": source_head,
+                "commit": {"tree": {"sha": source_tree}},
+            },
+            "protected": False,
+        },
+        "source_tree": {
+            "truncated": False,
+            "tree": [
+                {"path": "reflexive/research/ported.py", "type": "blob", "sha": source_blob}
+            ],
+        },
+    }
+    return manifest_path, event_path, payloads
+
+
+def test_content_reconciled_manifest_requires_source_and_main_blob_proofs(
+    tmp_path, monkeypatch
+):
+    manifest_path, event_path, payloads = _content_reconciled_manifest_fixture(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+
+    def api(method, url, token):
+        if url.endswith("/branches/main"):
+            return payloads["main_branch"], {}
+        if url.endswith("/git/trees/" + "e" * 40 + "?recursive=1"):
+            return payloads["main_tree"], {}
+        if url.endswith("/branches/legacy%2Fported"):
+            return payloads["source_branch"], {}
+        if url.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
+            return payloads["source_tree"], {}
+        raise AssertionError(url)
+
+    with (
+        patch.object(branch_retirement, "api_json", side_effect=api),
+        patch.object(branch_retirement, "paginate", return_value=[]),
+        patch.object(branch_retirement, "verify_remote"),
+        patch.object(branch_retirement, "remote_ref_sha", return_value=SHA_B),
+        patch.object(
+            branch_retirement,
+            "delete_with_lease",
+            side_effect=lambda repo, row, main_sha, token: row.update(deleted=True),
+        ) as delete,
+    ):
+        report = branch_retirement.run_manifest(
+            REPO, "token", manifest_path, tmp_path / "out"
+        )
+
+    assert report["summary"]["deleted"] == 2
+    assert report["branches"][0]["reconciled_path_count"] == 1
+    assert delete.call_count == 2
+
+
+def test_content_reconciled_manifest_rejects_missing_main_blob(tmp_path, monkeypatch):
+    manifest_path, event_path, payloads = _content_reconciled_manifest_fixture(tmp_path)
+    payloads["main_tree"]["tree"][0]["sha"] = "9" * 40
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_path))
+
+    def api(method, url, token):
+        if url.endswith("/branches/main"):
+            return payloads["main_branch"], {}
+        if url.endswith("/git/trees/" + "e" * 40 + "?recursive=1"):
+            return payloads["main_tree"], {}
+        if url.endswith("/branches/legacy%2Fported"):
+            return payloads["source_branch"], {}
+        if url.endswith("/git/trees/" + "d" * 40 + "?recursive=1"):
+            return payloads["source_tree"], {}
+        raise AssertionError(url)
+
+    with (
+        patch.object(branch_retirement, "api_json", side_effect=api),
+        patch.object(branch_retirement, "paginate", return_value=[]),
+        patch.object(branch_retirement, "verify_remote"),
+        patch.object(branch_retirement, "remote_ref_sha", return_value=SHA_B),
+        patch.object(branch_retirement, "delete_with_lease") as delete,
+    ):
+        try:
+            branch_retirement.run_manifest(
+                REPO, "token", manifest_path, tmp_path / "out"
+            )
+        except branch_retirement.RetirementError as exc:
+            assert "Reconciled source/main blob proof failed" in str(exc)
+        else:
+            raise AssertionError("missing main blob proof must halt deletion")
+    delete.assert_not_called()
