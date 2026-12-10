@@ -30,7 +30,7 @@ Retire a source branch only after its unique behavior is present in its assigned
 - `reconcile/feature-snapshot-ports-20261209` (open PR #62): shared paper modules are present in the category with stronger validations, but distinct tests and neighboring changes remain. Do not port the whole snapshot or delete the branch.
 - `ops/branch-retirement-automation-20261209` (open PR #63): the source reduces retirement-guard and adversarial-test coverage. Keep its branch for focused review; do not port the reductions.
 - `reconcile/qualification-767-core-20261209` (open PR #64): six engine implementation files and six matching tests are byte-identical in the engine category. Its research-core differences remain unresolved; the four paper snapshot tests are semantically represented in the engine category. Preserve the branch and compare the research files before retirement.
-- `feat/issue20-source-vintage-profile` and `feat/epic12-source-vintage-issue20`: preserve pending file-level review of macro-vintage, news licensing, and tests.
+- `feat/epic12-source-vintage-issue20`: content reviewed; its differences weaken source-vintage, news-rights, E2E, and test coverage, with no added paths or open PR dependency. Treat it as a retirement candidate only after source-governance passes full tests/E2E. `feat/issue20-source-vintage-profile` remains pending file-level review of its remaining changes.
 
 ## Cleanup state and next work
 
