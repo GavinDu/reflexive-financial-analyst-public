@@ -14,7 +14,7 @@ The source snapshot's engine-owned paths are not missing from the five-category 
 - `vectorbt_account.py` and `vectorbt_reference.py`;
 - the corresponding execution-schedule, Nautilus-reference, and VectorBT-reference tests.
 
-The four paper action/snapshot test paths also exist in the engine category, but their file contents differ. Compare their assertions and fixtures before treating the source versions as redundant.
+The four paper action/snapshot test paths also exist in the engine category. Their only differences are blank lines between imports, so their assertions and fixtures are represented there.
 
 The unresolved research-specific differences are in `final_target_risk.py`, `event_car.py`, `factors.py`, and `walkforward.py`, plus `local_replay.py` and associated tests. The category retains distinct final-target overflow, subnormal-risk, and latent-PCA tests that are absent from the source snapshot. These paths need focused contract and behavior review; neither snapshot should replace the other wholesale.
 
