@@ -43,10 +43,7 @@ def _require_mapping(value: object, message: str) -> None:
 
 def classify(indicators: dict[str, Any]) -> dict[str, Any]:
     """Return an explicit unknown if any of three core readings is absent."""
-    try:
-        _require_mapping(indicators, "regime indicators must be a mapping")
-    except TypeError as exc:
-        raise ValueError(str(exc)) from None
+    _require_mapping(indicators, "regime indicators must be a mapping")
     if not indicators:
         return _unknown(indicators, "missing_regime_inputs")
     if any(name not in indicators or indicators[name] is None for name in _REQUIRED):
@@ -98,5 +95,7 @@ def apply(doc: dict, indicators: dict[str, Any] | None = None) -> dict:
         raise ValueError(str(exc)) from None
     out = deepcopy(doc)
     supplied = indicators if indicators is not None else doc.get("market", {})
+    if indicators is None and "market" in doc and doc["market"] is None:
+        raise ValueError("regime indicators must be a mapping")
     out["regime"] = classify(supplied)
     return out

@@ -73,10 +73,10 @@ def _numeric(value: object, name: str, minimum: float, maximum: float) -> float:
 def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
     block = doc.get("evidence", {})
     if not isinstance(block, dict):
-        raise ValueError("evidence must be an object")
+        raise ValueError("evidence must be an object")  # noqa: TRY004 - preserve the RFA input contract
     values = block.get("observations", [])
     if not isinstance(values, list):
-        raise ValueError("evidence.observations must be a list")
+        raise ValueError("evidence.observations must be a list")  # noqa: TRY004 - preserve the RFA input contract
     return values
 
 

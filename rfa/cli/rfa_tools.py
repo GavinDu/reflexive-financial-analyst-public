@@ -24,7 +24,7 @@ def _mapping(path: str | None) -> dict[str, Any]:
         return {}
     value = load_source_yaml(path, context="RFA sidecar")
     if not isinstance(value, dict):
-        raise ValueError(f"{path} must contain a mapping")
+        raise ValueError(f"{path} must contain a mapping")  # noqa: TRY004 - preserve the RFA input contract
     return value
 
 

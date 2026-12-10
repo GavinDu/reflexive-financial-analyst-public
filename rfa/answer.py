@@ -64,7 +64,7 @@ def _news_number(value: object, field: str, lower: float, upper: float) -> float
 def _question_mapping(doc: dict[str, Any]) -> dict:
     question = doc.get("question", {})
     if not isinstance(question, dict):
-        raise ValueError("invalid untrusted news question shape")
+        raise ValueError("invalid untrusted news question shape")  # noqa: TRY004 - preserve the RFA input contract
     return question
 
 
@@ -291,7 +291,7 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
     existing: dict[str, dict[str, Any]] = {}
     for item in observations:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):
-            raise ValueError("evidence observation requires a data object with an id")
+            raise ValueError("evidence observation requires a data object with an id")  # noqa: TRY004 - preserve the RFA input contract
         if item["id"] in existing:
             raise ValueError(f"duplicate evidence observation {item['id']}")
         existing[item["id"]] = item

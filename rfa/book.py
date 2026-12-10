@@ -113,9 +113,9 @@ def _read_holdings(path: str | Path) -> list[dict[str, Any]]:
 
 
 def _read_portfolio(path: str | Path) -> dict[str, Any]:
-    value = _load_unique_yaml(path) or {}
+    value = _load_unique_yaml(path)
     if not isinstance(value, dict):
-        raise TypeError("portfolio YAML must contain a mapping")
+        raise ValueError("portfolio YAML must contain a mapping")
     return value
 
 
@@ -153,7 +153,7 @@ def apply(
             )
     prices = {}
     if prices_file:
-        prices = _load_unique_yaml(prices_file) or {}
+        prices = _load_unique_yaml(prices_file)
         if not isinstance(prices, dict):
             raise ValueError("prices file must be a mapping of ticker to price")
     total = 0.0
