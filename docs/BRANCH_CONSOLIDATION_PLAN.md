@@ -1,3 +1,5 @@
+> **Current scope:** follow [the 2026-12-09 status and content-reconciliation rules](BRANCH_CONSOLIDATION_STATUS_20261209.md). The historical audit notes below are retained for context and are not current instructions for comparing category branches, qualifying content, or retiring feature refs. In this stage, the five `consolidation/*` branches are destinations; main-based comparisons and branch ancestry do not establish coverage.
+
 # Branch Consolidation Plan
 
 Inventory date: 2026-12-09
