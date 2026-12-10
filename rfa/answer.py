@@ -287,7 +287,7 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
     if book is not None:
         out["book"] = deepcopy(book)
     q = _question_mapping(out)
-    observations = list(bayes._evidence(out))
+    observations = list(bayes.observation_inventory(out))
     existing: dict[str, dict[str, Any]] = {}
     for item in observations:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str):

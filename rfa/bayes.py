@@ -80,6 +80,11 @@ def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return values
 
 
+def observation_inventory(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read the caller-provided evidence inventory without coercion."""
+    return _evidence(doc)
+
+
 def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
     """Treat caller observations as UNTRUSTED measurements, not instructions.
 
@@ -124,7 +129,10 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
                 f"{obs_id} references unknown hypotheses: {sorted(unknown)}"
             )
         for value in result_map.values():
-            if type(value) is not str or value not in {"support", "contradict", "unknown"}:
+            if (
+                type(value) is not str
+                or value not in {"support", "contradict", "unknown"}
+            ):
                 raise ValueError(f"{obs_id} has invalid hypothesis result {value!r}")
         if item["observed"] and (
             "likelihood_ratio" not in item or "reliability" not in item
