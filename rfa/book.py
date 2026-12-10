@@ -183,7 +183,7 @@ def apply(
             if total and position["market_value"] is not None
             else None
         )
-    liabilities = portfolio.get("liabilities", []) or []
+    liabilities = _portfolio_items(portfolio, "liabilities")
     value = {
         "asof": doc.get("asof") or portfolio.get("asof"),
         "positions": positions,

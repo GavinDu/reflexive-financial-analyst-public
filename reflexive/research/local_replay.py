@@ -55,6 +55,8 @@ def _aware_iso(value: object) -> datetime:
     if type(value) is not str:
         raise ReplayError("INVALID_SPEC", "decision and split clocks require aware ISO strings")
     try:
+        if "Z" in value[:-1]:
+            raise ValueError("invalid ISO timestamp: embedded Z")
         instant = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ReplayError("INVALID_SPEC", "invalid source-clock date") from exc

@@ -10,7 +10,6 @@ Two utilities:
      candidate explanatory series; rank candidates by how much of the
      "unexplained" they explain.
 """
-
 from __future__ import annotations
 
 import numpy as np
@@ -21,26 +20,19 @@ from scipy.spatial.distance import pdist
 from .events import EventRecord
 
 
-def unexplained_events(
-    events: list[EventRecord],
-    target: str,
-    n_clusters: int = 6,
-    disp_thresh: float = 0.02,
-) -> pd.DataFrame:
+def unexplained_events(events: list[EventRecord], target: str,
+                       n_clusters: int = 6,
+                       disp_thresh: float = 0.02) -> pd.DataFrame:
     """Flag state-clusters with anomalously dispersed target outcomes."""
     from .events import build_event_matrix
     from .synthetic import _state_matrix
-
     sm = _state_matrix(events)
     if len(sm) < n_clusters * 2:
         return pd.DataFrame()
     z = (sm - sm.mean()) / sm.std().replace(0, np.nan)
     d = pdist(z.fillna(0.0).values, metric="euclidean")
-    labels = fcluster(
-        linkage(np.nan_to_num(d, nan=1.0), method="average"),
-        n_clusters,
-        criterion="maxclust",
-    )
+    labels = fcluster(linkage(np.nan_to_num(d, nan=1.0), method="average"),
+                      n_clusters, criterion="maxclust")
     mat = build_event_matrix(events, [target], horizon="5d")
     rows = []
     for c in range(1, n_clusters + 1):
@@ -48,25 +40,24 @@ def unexplained_events(
         outs = mat.loc[mat.index.intersection(ids), target].dropna()
         if len(outs) < 3:
             continue
-        rows.append(
-            {
-                "cluster": c,
-                "n_events": len(outs),
-                "outcome_std": round(float(outs.std()), 5),
-                "outcome_range": round(float(outs.max() - outs.min()), 5),
-                "unexplained": bool(outs.std() > disp_thresh),
-                "event_ids": ",".join(outs.index),
-            }
-        )
+        rows.append({
+            "cluster": c,
+            "n_events": len(outs),
+            "outcome_std": round(float(outs.std()), 5),
+            "outcome_range": round(float(outs.max() - outs.min()), 5),
+            "unexplained": bool(outs.std() > disp_thresh),
+            "event_ids": ",".join(outs.index),
+        })
     df = pd.DataFrame(rows)
     if not df.empty:
-        df = df.sort_values("outcome_std", ascending=False).reset_index(drop=True)
+        df = df.sort_values("outcome_std", ascending=False
+                            ).reset_index(drop=True)
     return df
 
 
-def propose_candidate_factors(
-    events: list[EventRecord], target: str, candidates: pd.DataFrame, horizon: int = 5
-) -> pd.DataFrame:
+def propose_candidate_factors(events: list[EventRecord], target: str,
+                              candidates: pd.DataFrame,
+                              horizon: int = 5) -> pd.DataFrame:
     """Rank candidate series by correlation with event residuals.
 
     For each event, the residual = target's factor-neutral 5d response
@@ -75,10 +66,8 @@ def propose_candidate_factors(
     possible missing factors -- to be validated, not trusted.
     """
     from .events import build_event_matrix
-
-    mat = build_event_matrix(
-        events, [target], horizon=f"{horizon}d" if horizon != 5 else "5d"
-    )
+    mat = build_event_matrix(events, [target], horizon=f"{horizon}d"
+                             if horizon != 5 else "5d")
     y = mat[target].dropna()
     if len(y) < 5:
         return pd.DataFrame()
@@ -88,7 +77,7 @@ def propose_candidate_factors(
         xs = []
         for eid in resid.index:
             e = next(e for e in events if e.event_id == eid)
-            win = candidates[name].loc[e.date : e.date + pd.Timedelta(days=horizon)]
+            win = candidates[name].loc[e.date: e.date + pd.Timedelta(days=horizon)]
             if len(win) == 0:
                 xs.append(np.nan)
             else:
@@ -98,19 +87,13 @@ def propose_candidate_factors(
         if m.sum() < 5:
             continue
         corr = resid[m].corr(xs[m])
-        rows.append(
-            {
-                "candidate": name,
-                "corr_with_residual": round(float(corr), 3) if pd.notna(corr) else 0.0,
-                "n_events": int(m.sum()),
-            }
-        )
+        rows.append({"candidate": name,
+                     "corr_with_residual": round(float(corr), 3)
+                     if pd.notna(corr) else 0.0,
+                     "n_events": int(m.sum())})
     df = pd.DataFrame(rows)
     if not df.empty:
         df["abs_corr"] = df["corr_with_residual"].abs()
-        df = (
-            df.sort_values("abs_corr", ascending=False)
-            .drop(columns="abs_corr")
-            .reset_index(drop=True)
-        )
+        df = df.sort_values("abs_corr", ascending=False
+                            ).drop(columns="abs_corr").reset_index(drop=True)
     return df

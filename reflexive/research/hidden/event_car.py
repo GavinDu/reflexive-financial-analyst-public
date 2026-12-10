@@ -35,6 +35,7 @@ def _require_one_source_session_per_utc_day(source_sessions: pd.DatetimeIndex) -
     if not days.is_unique:
         raise ValueError("event CAR requires one observed source session per UTC day")
 
+
 @dataclass(frozen=True, slots=True, init=False)
 class ArithmeticResidualCAR:
     """Snapshot of a research-only event response, not executable PnL.
@@ -75,10 +76,10 @@ class ArithmeticResidualCAR:
                        for asset in abnormal_return_sum.index)):
             raise ValueError("event CAR requires unique typed asset identity")
         measured: list[float] = []
-        for cell in abnormal_return_sum.to_numpy(dtype=object, na_value=np.nan):
+        for cell in abnormal_return_sum.to_numpy(dtype=object, na_value=np.nan, copy=True):
             if (isinstance(cell, (bool, np.bool_))
                     or not isinstance(cell, (int, float, np.integer, np.floating))):
-                raise TypeError("event CAR requires numeric measured residuals")
+                raise ValueError("event CAR requires numeric measured residuals")
             try:
                 value = float(cell)
             except (ValueError, TypeError, OverflowError) as exc:
@@ -108,11 +109,6 @@ class ArithmeticResidualCAR:
     @property
     def broker_execution_allowed(self) -> bool:
         """A research CAR is never an executable order authorization."""
-        return False
-
-    @property
-    def promotion_authorized(self) -> bool:
-        """A descriptive CAR cannot promote a research signal."""
         return False
 
     @property
@@ -153,6 +149,11 @@ def cumulative_arithmetic_event_residual(
         raise ValueError("event CAR event time is not a source-observed session")
     empty = pd.Series(np.nan, index=daily_residuals.columns.copy(), dtype=float)
     until = source_row + horizon_source_sessions
+    # An H1/H5 CAR knows only observed source rows through its response
+    # window. Later intraday duplicates cannot rewrite a mature result.
+    # Earlier and within-window repeated EOD days still fail closed.
+    observed_end = min(until, len(daily_residuals))
+    _require_one_source_session_per_utc_day(daily_residuals.index[:observed_end])
     if until > len(daily_residuals):
         return ArithmeticResidualCAR(
             _CAR_SCHEMA, event_session, None, horizon_source_sessions, empty)
@@ -161,12 +162,14 @@ def cumulative_arithmetic_event_residual(
     # strictly after it. A future bad revision must not invalidate an earlier
     # mature event, even when pandas upcasts an entire column to object.
     window = daily_residuals.iloc[source_row:until]
+    # pandas Copy-on-Write may expose a read-only view. Missing-value
+    # conversion needs an owned array, even though the source stays immutable.
     for cell in window.to_numpy(dtype=object, na_value=np.nan, copy=True).flat:
         if (isinstance(cell, (bool, np.bool_))
                 or not isinstance(cell, (int, float, np.integer, np.floating))):
-            raise TypeError("event CAR requires measured numeric daily residuals")
+            raise ValueError("event CAR requires measured numeric daily residuals")
     try:
-        segment = window.to_numpy(dtype=float, na_value=np.nan)
+        segment = window.to_numpy(dtype=float, na_value=np.nan, copy=True)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("event CAR requires measured numeric daily residuals") from exc
     # Within-window infinity is corruption, not admissible missingness.

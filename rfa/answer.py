@@ -76,7 +76,7 @@ def _news_text(value: object, field: str, limit: int = 8192) -> str:
 
 def _validated_news_rows(q: dict) -> list[dict]:
     """Preserve publisher text as data; reject forged authority and bad metrics."""
-    if "retrieved_news" not in q or q["retrieved_news"] is None:
+    if "retrieved_news" not in q:
         return []
     news = q["retrieved_news"]
     if not isinstance(news, dict) or set(news) - _NEWS_ENVELOPE_FIELDS:
@@ -181,6 +181,32 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
             }
         else:
             result = {"H1": "unknown", "H2": "unknown", "H3": "unknown"}
+        hypotheses = doc.get("hypotheses", {})
+        hypothesis_rows = (
+            hypotheses.get("hypotheses", []) if isinstance(hypotheses, dict) else []
+        )
+        hypothesis_ids = [
+            hypothesis.get("id")
+            for hypothesis in hypothesis_rows
+            if isinstance(hypothesis, dict) and isinstance(hypothesis.get("id"), str)
+        ]
+        if hypothesis_ids != ["H1", "H2", "H3"]:
+            result = {ident: "unknown" for ident in hypothesis_ids}
+        for hypothesis in hypothesis_rows:
+            if not isinstance(hypothesis, dict) or hypothesis.get("id") not in result:
+                continue
+            predictions = hypothesis.get("predictions", [])
+            if not isinstance(predictions, list):
+                continue
+            for prediction in predictions:
+                if (not isinstance(prediction, dict)
+                        or prediction.get("observation_id") != row["id"]):
+                    continue
+                direction = prediction.get("direction")
+                if direction == "positive_for_hypothesis":
+                    result[hypothesis["id"]] = "support"
+                elif direction == "negative_for_hypothesis":
+                    result[hypothesis["id"]] = "contradict"
         out.append(
             {
                 "id": row["id"],

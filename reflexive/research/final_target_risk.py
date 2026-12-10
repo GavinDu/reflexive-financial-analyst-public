@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from reflexive.research._clock_precision import require_microsecond_clock
+
 
 class FinalTargetRiskPolicy(BaseModel):
     """Hard bounds for a self-contained long-only portfolio risk screen."""
@@ -36,6 +38,9 @@ class FinalTargetRiskPolicy(BaseModel):
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("timestamp must be a string with UTC offset")
+    require_microsecond_clock(value)
+    if "Z" in value[:-1]:
+        raise ValueError("invalid ISO timestamp: embedded Z")
     timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
@@ -188,7 +193,7 @@ def assess_final_target(
                 claimed = _number(reported_cvar_loss)
                 if cvar is None or claimed < 0 or abs(claimed - cvar) > 1e-9:
                     reasons.append("reported_cvar_mismatch")
-            except (TypeError, ValueError):
+            except ValueError:
                 reasons.append("reported_cvar_mismatch")
         for quote in quotes.values():
             try:

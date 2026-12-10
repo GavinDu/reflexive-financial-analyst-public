@@ -320,17 +320,16 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                 )
             fold_audit.append(audit_record)
 
-        def audit_status(status: str, *, events: int = 0,
-                         conditional: int = 0, baseline: int = 0,
-                         _record=audit_record) -> None:
-            if _record is not None:
-                _record.update(status=status, eligible_events=int(events),
-                               conditional_samples=int(conditional),
-                               baseline_samples=int(baseline))
+        def audit_status(record: dict | None, status: str, *, events: int = 0,
+                         conditional: int = 0, baseline: int = 0) -> None:
+            if record is not None:
+                record.update(status=status, eligible_events=int(events),
+                              conditional_samples=int(conditional),
+                              baseline_samples=int(baseline))
 
         hist = close.loc[:t]
         if len(hist) < 300:
-            audit_status("insufficient_history")
+            audit_status(audit_record, "insufficient_history")
             continue
         # --- past-only pipeline ---
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
@@ -353,7 +352,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                         audit_record.update(identity)
             except (ValueError, np.linalg.LinAlgError) as exc:
                 if event_response_family == "typed_car_h5":
-                    audit_status("frozen_factor_inconclusive")
+                    audit_status(audit_record, "frozen_factor_inconclusive")
                     raise ValueError(
                         "hidden walk-forward frozen factor source unavailable; OOS cohort inconclusive"
                     ) from exc
@@ -369,7 +368,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                 r.fillna(0.0), betas, fac, n_factors=n_factors)
         except (ValueError, np.linalg.LinAlgError) as exc:
             if event_response_family == "typed_car_h5":
-                audit_status("typed_factor_source_inconclusive")
+                audit_status(audit_record, "typed_factor_source_inconclusive")
                 raise ValueError(
                     "hidden walk-forward typed beta/residual source unavailable; OOS cohort inconclusive"
                 ) from exc
@@ -404,7 +403,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                     beta_cohort.raw_events, neutral, fac, hist[assets], assets,
                     target=target, decision_asof=pd.Timestamp(t))
             except ValueError as exc:
-                audit_status("typed_joint_source_inconclusive")
+                audit_status(audit_record, "typed_joint_source_inconclusive")
                 raise ValueError(
                     "hidden walk-forward typed event source unavailable; OOS cohort inconclusive"
                 ) from exc
@@ -429,10 +428,10 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                     and complete_response(e, assets, horizon="5d"))
             ]
         if len(evs) < min_events:
-            audit_status("insufficient_mature_events", events=len(evs))
+            audit_status(audit_record, "insufficient_mature_events", events=len(evs))
             continue
         if event_response_family == "typed_car_h5" and t not in fac.index:
-            audit_status("typed_factor_source_inconclusive", events=len(evs))
+            audit_status(audit_record, "typed_factor_source_inconclusive", events=len(evs))
             raise ValueError("typed CAR walk-forward requires exact decision factor source")
         fstate = fac.loc[t] if t in fac.index else fac.iloc[-1]
         try:
@@ -445,7 +444,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                 syn = synthetic_event(fstate, evs, assets, horizon="5d",
                                       top_k=12)
         except ValueError as exc:
-            audit_status("synthetic_analog_inconclusive", events=len(evs))
+            audit_status(audit_record, "synthetic_analog_inconclusive", events=len(evs))
             # An attempted historical fold with no identifiable analog is
             # inconclusive; silently discarding only these difficult folds
             # would bias candidate-versus-baseline evaluation toward winners.
@@ -460,7 +459,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                     decision_asof=pd.Timestamp(t),
                     baseline_start_at=beta_cohort.beta_ready_start)
             except ValueError as exc:
-                audit_status("typed_raw_price_source_inconclusive", events=len(evs))
+                audit_status(audit_record, "typed_raw_price_source_inconclusive", events=len(evs))
                 raise ValueError(
                     "hidden walk-forward typed raw-price KDE source unavailable; OOS cohort inconclusive"
                 ) from exc
@@ -490,7 +489,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
         conditional_samples = int(mask.sum())
         baseline_samples = int(fwd.notna().sum())
         if conditional_samples < 30 or baseline_samples < 100:
-            audit_status("insufficient_density_support", events=len(evs),
+            audit_status(audit_record, "insufficient_density_support", events=len(evs),
                          conditional=conditional_samples, baseline=baseline_samples)
             continue
         try:
@@ -498,18 +497,19 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                                  weights=w[mask].values)
             kde_u = gaussian_kde(fwd.values)
         except (ValueError, np.linalg.LinAlgError) as exc:
-            audit_status("kde_fit_inconclusive", events=len(evs),
+            audit_status(audit_record, "kde_fit_inconclusive", events=len(evs),
                          conditional=conditional_samples, baseline=baseline_samples)
             # A singular/unsupported density fit makes this OOS cohort
             # inconclusive. Skipping only failed scored folds would bias
             # the measured candidate-vs-baseline likelihood comparison.
             raise ValueError(
                 "hidden walk-forward kernel fit unavailable; OOS cohort inconclusive"
+                f" (fold={t.isoformat()})"
             ) from exc
         realized = float(_forward_returns(close[target], horizon).loc[t])
         if not np.isfinite(realized):
             # An observed missing label is not a successful unscored fold.
-            audit_status("realized_label_unavailable", events=len(evs),
+            audit_status(audit_record, "realized_label_unavailable", events=len(evs),
                          conditional=conditional_samples, baseline=baseline_samples)
             continue
         p_cond = float(kde_c(realized)[0])
@@ -519,7 +519,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
         # Zero is allowed: it is an estimated density below the floor.
         if (not np.isfinite((p_cond, p_uncond)).all()
                 or p_cond < 0 or p_uncond < 0):
-            audit_status("kde_density_inconclusive", events=len(evs),
+            audit_status(audit_record, "kde_density_inconclusive", events=len(evs),
                          conditional=conditional_samples, baseline=baseline_samples)
             raise ValueError("hidden walk-forward requires finite nonnegative kernel densities")
         ess = float(1.0 / ((w[mask] / w[mask].sum()) ** 2).sum())
@@ -533,7 +533,7 @@ def walk_forward_event_score(close: pd.DataFrame, target: str,
                      "ll_gain": round(ll_c - ll_u, 4),
                      "n_events": len(evs),
                      "ess": round(ess, 1)})
-        audit_status("scored", events=len(evs),
+        audit_status(audit_record, "scored", events=len(evs),
                      conditional=conditional_samples, baseline=baseline_samples)
     # When maturity filtering excludes every event, keep an explicitly
     # typed empty OOS cohort. A bare DataFrame() lacks the date/score
@@ -597,13 +597,14 @@ def summarize_walk_forward(df: pd.DataFrame) -> dict:
             # All three logged components are rounded to four decimals
             # separately by the scorer: their arithmetic may differ 0.0001.
             raise ValueError("hidden OOS log gain cannot reconcile with component scores")
-        if ("cum_ll_gain" in df.columns
-                and (getattr(df["cum_ll_gain"].dtype, "kind", "") not in "iuf"
-                     or not np.isfinite(df["cum_ll_gain"].to_numpy(dtype=float)).all()
-                     or not np.allclose(df["cum_ll_gain"].to_numpy(dtype=float),
-                                        np.round(np.cumsum(measured), 4), rtol=0,
-                                        atol=0.00001))):
+        if "cum_ll_gain" in df.columns and (
+                getattr(df["cum_ll_gain"].dtype, "kind", "") not in "iuf"
+                or not np.isfinite(df["cum_ll_gain"].to_numpy(dtype=float)).all()
+                or not np.allclose(df["cum_ll_gain"].to_numpy(dtype=float),
+                                   np.round(np.cumsum(measured), 4), rtol=0,
+                                   atol=0.00001)):
             raise ValueError("hidden OOS cumulative log gain does not reconcile")
+    elif "cum_ll_gain" in df.columns and not present and len(df):
         raise ValueError("hidden OOS summary requires complete score components")
     result = {
         "n_folds": len(measured),
