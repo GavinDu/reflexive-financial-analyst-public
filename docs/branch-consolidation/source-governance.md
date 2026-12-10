@@ -29,3 +29,19 @@ The category snapshot keeps stricter source identity checks, the broader regress
 ## Qualification evidence
 
 The category branch's PR #69 exact-head run (GitHub Actions run `48300032081`) passed Ruff, Python compilation, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, package install, dependency audit, and quant accounting. Its full pytest job reached the 45-minute limit, and its exact-head qualification job also failed (the failure reason still needs log review). PR #59 has the same pattern on run `48226148740`; its remaining listed jobs passed. These run results are not treated as proof that either branch is fully qualified.
+
+## Additional source review: `feat/epic12-source-vintage-issue20`
+
+Reviewed source head: `3ac1d4c0c3ab7bf641ff725b55773de949080ce6`.
+
+Compared with the destination snapshot, this branch has no added file paths; its differing files remove or weaken existing behavior:
+
+- Macro vintage alignment drops missing-timestamp and canonical series/event-identity checks.
+- Venue-calendar lookup no longer enforces ingestion time for every source quote.
+- News briefing output bypasses the rights-checked distribution query and drops license/availability metadata; the source snapshot also removes the redistribution regression tests.
+- Local source receipts accept unknown source-version/revision values, and its price-panel validation uses repeated pandas row access.
+- The volatility calculation changes the Parkinson normalization, while the destination retains the `4 * log(2)` denominator and regression coverage.
+- The E2E runner removes streamed timeout diagnostics; the offline firewall script loses bounded noninteractive lock waits and is no longer executable in the source tree.
+- Its test workflow removes performance evidence collection and qualification checks present in the CI/performance category.
+
+The source branch is unprotected and has no open PR as head or base. Its changes are classified as superseded or regressive by the reviewed snapshots, with the workflow change owned by CI/performance. Keep the ref until the current source-governance category head passes its full test and E2E qualification; do not retire it while that verification is incomplete.
