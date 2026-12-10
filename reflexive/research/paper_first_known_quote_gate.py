@@ -6,12 +6,12 @@ Retrospective OHLC/volume is intentionally not accepted as an execution input.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-import json
 from math import isfinite
-import re
 
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
@@ -25,7 +25,7 @@ def _instant(value: object, field: str) -> datetime:
     if type(value) is not str or not _AWARE.fullmatch(value):
         raise ValueError(f"{field} must be an aware, microsecond-or-coarser ISO timestamp")
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError(f"{field} contains an invalid timestamp") from exc
     if parsed.utcoffset() is None:

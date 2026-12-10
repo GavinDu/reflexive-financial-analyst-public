@@ -1,10 +1,11 @@
 """Issue #447: a source-window fingerprint must bind its validation policy."""
 from datetime import UTC, datetime, timedelta
-from dataclasses import replace
+
 import pytest
 
 from reflexive.research.paper_bar_source_windows import (
-    ModeledBarReceipt, plan_causal_bar_windows,
+    ModeledBarReceipt,
+    plan_causal_bar_windows,
 )
 
 

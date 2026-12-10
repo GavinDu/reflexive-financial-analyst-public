@@ -6,18 +6,22 @@ queue priority, liquidity, settlement, or permission to trade capital.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from decimal import Decimal
 from hashlib import sha256
-import json
 from math import isfinite
 
 from reflexive.research.paper_bar_source_windows import (
-    ModeledBarReceipt, plan_causal_bar_windows,
+    ModeledBarReceipt,
+    plan_causal_bar_windows,
 )
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy, PaperOrder, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 from reflexive.research.paper_fills import FillAssumptions, simulate_limit_fill
 
@@ -81,7 +85,7 @@ def replay_multi_modeled_bar_fills(
             occurred_at=submitted_at, known_at=submitted_at,
         ),
     ]
-    cumulative = Decimal("0")
+    cumulative = Decimal(0)
     models: list[dict] = []
     for bar, window in zip(bars, planned["bar_windows"], strict=True):
         if window["status"] != "candidate_research_only":

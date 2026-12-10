@@ -6,7 +6,9 @@ from copy import deepcopy
 import pytest
 
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy, PaperOrder, order_plan_sha256,
+    PaperLedgerPolicy,
+    PaperOrder,
+    order_plan_sha256,
 )
 from reflexive.research.paper_fill_event_bridge import (
     replay_single_modeled_bar_fill,

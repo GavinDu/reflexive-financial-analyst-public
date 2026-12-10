@@ -1,9 +1,16 @@
 """Cross-order modeled cash invariants with exact temporal settlement."""
 from __future__ import annotations
-from datetime import datetime, timedelta, UTC
+
+from datetime import UTC, datetime, timedelta
+
 import pytest
+
 from reflexive.research.paper_event_ledger import (
-    PaperOrder,PaperTransition,PaperLedgerPolicy,order_plan_sha256,replay_paper_events
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 
 BASE=datetime(2026,11,18,14,tzinfo=UTC)

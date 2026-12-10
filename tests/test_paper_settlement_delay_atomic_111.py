@@ -11,8 +11,11 @@ import pytest
 from pydantic import ValidationError
 
 from reflexive.research.paper_event_ledger import (
-    PaperOrder, PaperLedgerPolicy, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 
 DAY = "2026-11-12T09:"

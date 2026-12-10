@@ -7,8 +7,11 @@ import copy
 import pytest
 
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy, PaperOrder, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 
 
@@ -41,7 +44,8 @@ def lifecycle():
             occurred_at=time, known_at=time,
             fill_quantity=1.0 if is_fill else 0.0,
             fill_price=100.0 if is_fill else 0.0,
-            fee_usd=0.0, quote_at=time if is_fill else None,
+            fee_usd=0.0,
+            quote_at="2026-11-18T10:00:02Z" if is_fill else None,
         ))
     return events
 

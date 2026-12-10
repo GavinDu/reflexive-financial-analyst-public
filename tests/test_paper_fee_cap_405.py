@@ -1,8 +1,14 @@
 """Eight-decimal fee rounding is explicit; zero policy cannot leak tolerance."""
 from __future__ import annotations
+
 import pytest
+
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy,PaperOrder,PaperTransition,order_plan_sha256,replay_paper_events
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 
 

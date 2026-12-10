@@ -9,10 +9,14 @@ import pytest
 
 from reflexive.research.paper_bar_source_windows import ModeledBarReceipt
 from reflexive.research.paper_event_ledger import (
-    PaperOrder, PaperLedgerPolicy, order_plan_sha256,
+    PaperLedgerPolicy,
+    PaperOrder,
+    order_plan_sha256,
 )
 from reflexive.research.paper_fills import FillAssumptions
-from reflexive.research.paper_multi_bar_event_bridge import replay_multi_modeled_bar_fills
+from reflexive.research.paper_multi_bar_event_bridge import (
+    replay_multi_modeled_bar_fills,
+)
 
 
 def order(*, side="BUY", quantity=300.0):

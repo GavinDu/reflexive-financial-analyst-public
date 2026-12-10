@@ -2,7 +2,7 @@
 
 These are offline modeled fills only, not venue queue or broker receipts.
 """
-from decimal import Decimal, ROUND_CEILING, localcontext
+from decimal import ROUND_CEILING, Decimal, localcontext
 
 import pytest
 
@@ -43,7 +43,7 @@ def modeled_fee(out):
             Decimal(str(out["filled_quantity"]))
             * Decimal(str(out["fill_price"]))
             * Decimal(str(out["commission_assumption_bps"]))
-            / Decimal("10000")
+            / Decimal(10000)
         ).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING))
 
 

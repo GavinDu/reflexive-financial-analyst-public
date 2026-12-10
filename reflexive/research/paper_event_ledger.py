@@ -11,7 +11,7 @@ import json
 import math
 import re
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, ROUND_CEILING, localcontext
+from decimal import ROUND_CEILING, Decimal, localcontext
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,9 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("event ledger needs offset-aware clock strings")
+        raise ValueError("event ledger needs offset-aware clock strings")  # noqa: TRY004
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("invalid order event clock") from exc
     if dt.tzinfo is None:

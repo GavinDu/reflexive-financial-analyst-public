@@ -11,19 +11,23 @@ from hashlib import sha256
 from typing import Any
 
 from reflexive.research.paper_event_ledger import (
-    PaperLedgerPolicy, PaperOrder, PaperTransition,
-    order_plan_sha256, replay_paper_events,
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+    replay_paper_events,
 )
 from reflexive.research.paper_fills import (
-    FillAssumptions, simulate_limit_fill,
+    FillAssumptions,
+    simulate_limit_fill,
 )
 
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("modeled bar bridge requires offset-aware event clocks")
+        raise ValueError("modeled bar bridge requires offset-aware event clocks")  # noqa: TRY004
     try:
-        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        stamp = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("invalid modeled bar bridge event clock") from exc
     if stamp.tzinfo is None:

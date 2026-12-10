@@ -1,10 +1,11 @@
 """Issue #449: a request cannot be treated as an effective cancel receipt."""
 from datetime import UTC, datetime, timedelta
-from dataclasses import replace
+
 import pytest
 
 from reflexive.research.paper_bar_source_windows import (
-    ModeledBarReceipt, plan_causal_bar_windows,
+    ModeledBarReceipt,
+    plan_causal_bar_windows,
 )
 
 

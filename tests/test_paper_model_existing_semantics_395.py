@@ -1,17 +1,19 @@
 """Compatibility checks against prior paper fill fixture behaviors, local only."""
-from decimal import Decimal, localcontext, ROUND_CEILING
+from decimal import ROUND_CEILING, Decimal, localcontext
+
 import pytest
+
 from reflexive.research.paper_fills import FillAssumptions, simulate_limit_fill
 
 
 def ticket(**updates):
-    return dict(order_id='o1',symbol='SPY',side='BUY',quantity=300.0,limit_price=101.0,
-                lot_size=1,submitted_at='2026-11-06T14:00:00Z') | updates
+    return {'order_id': 'o1','symbol': 'SPY','side': 'BUY','quantity': 300.0,'limit_price': 101.0,
+                'lot_size': 1,'submitted_at': '2026-11-06T14:00:00Z'} | updates
 
 def candle(**updates):
-    return dict(symbol='SPY', start_at='2026-11-06T14:01:00Z',end_at='2026-11-06T14:02:00Z',
-                quote_asof='2026-11-06T14:00:59Z',bid=99.9,ask=100.1,volume=10000.0,
-                volatility=.01,halted=False) | updates
+    return {'symbol': 'SPY', 'start_at': '2026-11-06T14:01:00Z','end_at': '2026-11-06T14:02:00Z',
+                'quote_asof': '2026-11-06T14:00:59Z','bid': 99.9,'ask': 100.1,'volume': 10000.0,
+                'volatility': .01,'halted': False} | updates
 
 def model(t=None,b=None,assumptions=None,already_filled=0):
     return simulate_limit_fill(t if t is not None else ticket(),
@@ -68,7 +70,7 @@ def test_cashflow_fee_rounding_is_from_displayed_price():
     with localcontext() as ctx:
         ctx.prec=350
         expected=float((Decimal(str(out['filled_quantity']))*Decimal(str(out['fill_price']))
-                        *Decimal('1000')/Decimal('10000')).quantize(Decimal('.00000001'),rounding=ROUND_CEILING))
+                        *Decimal(1000)/Decimal(10000)).quantize(Decimal('.00000001'),rounding=ROUND_CEILING))
     assert out['commission']==expected
 
 

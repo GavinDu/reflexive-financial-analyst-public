@@ -1,6 +1,8 @@
 """Red/green atomic security identity: a quote/bar must belong to its order."""
 import copy
+
 import pytest
+
 from reflexive.research.paper_fills import FillAssumptions, simulate_limit_fill
 
 

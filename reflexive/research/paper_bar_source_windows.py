@@ -6,13 +6,12 @@ clock is caller-asserted; authentic bar and quote receipts remain independent.
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-import json
 from math import isfinite
-import re
-
 
 _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
@@ -21,7 +20,7 @@ def _clock(value: str) -> datetime:
     if type(value) is not str:
         raise ValueError("paper source requires typed aware clock")
     try:
-        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        result = datetime.fromisoformat(value)
     except ValueError as exc:
         raise ValueError("paper source requires typed aware clock") from exc
     if result.tzinfo is None:
