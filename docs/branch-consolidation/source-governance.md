@@ -1,10 +1,31 @@
-# Source-vintage governance consolidation log
+# Source-vintage governance content reconciliation
 
-Source: `feat/issue20-price-vintage-profile-v5` (PR #59)
-Source head: `70f7d2fc50fcbb44c0c7ebf32871faf66b76612c`
+This record compares file snapshots directly. Commit ancestry is not used to decide whether functionality is represented.
 
-The source branch is a clean fast-forward from `main` (one commit ahead, zero behind). Its exact head was fast-forwarded into `consolidation/source-governance`; no file-level cherry-pick or merge conflict was required.
+## Reviewed source snapshots
 
-The source change set includes source-vintage and macro-vintage data loading, consumed-panel and market/news source updates, state/platform wiring, offline E2E adjustments, governance documentation, and corresponding tests.
+- Destination: `consolidation/source-governance`, reviewed at `8cedb4d734a1b0866641b7fb09d503a957b13c08`.
+- `feat/issue20-price-vintage-profile-v5` (open PR #59), reviewed at `70f7d2fc50fcbb44c0c7ebf32871faf66b76612c`.
+- `feat/issue20-source-vintage-profile`, reviewed at `18bdd3cce89e83e926325895ffbf6375a7c571aa`.
+- `feat/epic12-source-vintage-issue20`, reviewed at `3ac1d4c0c3ab7bf641ff725b55773de949080ce6`.
 
-**Qualification status:** not qualified. PR #59's exact current head previously failed full pytest qualification; prior passing E2E evidence referenced a different SHA. Preserve the source branch and do not merge to `main` until the exact staging head passes full tests and governance review.
+## Decision: keep the category implementation
+
+The v5 snapshot does not add a behavior that should replace the current category implementation. Its differing source-vintage code:
+
+- allows locally observed records with unknown source-version or revision identifiers;
+- uses a concatenated string for provider receipt identity where the category uses a structured identity;
+- reads each price cell through repeated pandas row selection instead of the category's NumPy-backed panel access;
+- omits the category's macro-vintage alignment dtype regression test and vectorized-factor regression test.
+
+The category snapshot keeps stricter source identity checks, the broader regression coverage, and the panel validation performance instrumentation. These differences are content findings; no merge or rebase conclusion is inferred from branch history.
+
+## Branch disposition
+
+- Keep `feat/issue20-price-vintage-profile-v5` and PR #59 for now. The PR is open and its exact-head full-suite and qualification checks currently fail; it is not safe to retire while the source PR remains active.
+- Keep `feat/issue20-source-vintage-profile` and `feat/epic12-source-vintage-issue20` pending separate file-by-file review of their macro-vintage, news-license, and test changes. Their whole snapshots differ in unrelated current files, so they must not be copied wholesale.
+- Do not merge this category branch into `main` as part of this reconciliation stage.
+
+## Qualification evidence
+
+The category branch's PR #69 exact-head run (GitHub Actions run `48300032081`) passed Ruff, Python compilation, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, package install, dependency audit, and quant accounting. Its full pytest job reached the 45-minute limit, and its exact-head qualification job also failed (the failure reason still needs log review). PR #59 has the same pattern on run `48226148740`; its remaining listed jobs passed. These run results are not treated as proof that either branch is fully qualified.
