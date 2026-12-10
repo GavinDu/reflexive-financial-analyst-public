@@ -49,6 +49,16 @@ def harness(monkeypatch):
             self.quantity = 1.0
             self.limit_price = 102.0
 
+        def model_dump(self):
+            return vars(self).copy()
+
+        @classmethod
+        def model_validate(cls, values):
+            order = cls()
+            for name, value in values.items():
+                setattr(order, name, value)
+            return order
+
     class PaperLedgerPolicy:
         def __init__(self):
             self.order_plan_sha256 = 'sha:order'
@@ -56,6 +66,16 @@ def harness(monkeypatch):
             self.max_modeled_fee_bps = 100
             self.decision_asof = at(-200)
             self.replay_asof = at(500)
+
+        def model_dump(self):
+            return vars(self).copy()
+
+        @classmethod
+        def model_validate(cls, values):
+            policy = cls()
+            for name, value in values.items():
+                setattr(policy, name, value)
+            return policy
 
     @dataclass(frozen=True)
     class FillAssumptions:
