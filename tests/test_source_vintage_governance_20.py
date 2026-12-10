@@ -448,13 +448,13 @@ def test_local_first_observed_orders_revisions_by_ingestion_not_fetch_timestamp(
 def test_local_first_observed_does_not_require_vendor_publication_or_availability_clock():
     vintage = make_source_vintage(
         source_id="local-import",
-        source_version="unknown",
+        source_version="local-import-v1",
         observation_id="SPY|2026-01-01",
         event_time="2026-01-01T21:00:00Z",
         source_published_at=None,
         first_available_at=None,
         ingested_at="2026-01-02T09:00:00Z",
-        revision_id="unversioned",
+        revision_id="local-rev-1",
         license_id="unknown",
         license_terms_sha256=None,
         redistribution_allowed=False,
@@ -609,7 +609,12 @@ def test_macro_vintage_alignment_returns_float_columns():
         freq="B",
     )
 
-    aligned = align_macro_vintages_to_daily(vintages, decisions)
+    aligned = align_macro_vintages_to_daily(
+        vintages,
+        decisions,
+        decision_asof_index=decisions,
+        allow_unattested_synthetic=True,
+    )
 
     assert pd.api.types.is_float_dtype(aligned["CPIAUCSL"].dtype)
     assert aligned["CPIAUCSL"].notna().any()

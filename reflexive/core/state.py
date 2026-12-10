@@ -261,6 +261,10 @@ def build_state_from_frames(
 
     # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
     close = align_to_trading_calendar(close)
+    # Keep the caller's frame untouched when factor operations temporarily
+    # drop pandas attrs below. A shallow data copy is sufficient because the
+    # factor calculations do not mutate the price values.
+    close = close.copy(deep=False)
     profile_mark("calendar_alignment")
     price_source_use_receipts = []
     if price_vintage_records is None:
@@ -322,6 +326,15 @@ def build_state_from_frames(
         macro.attrs["vendor_vintages_attested"] = False
 
     profile_mark("macro_vintage_alignment")
+    # Pandas propagates and deep-copies attrs through frame operations. The
+    # source-use receipts can contain thousands of records, so carrying them
+    # through every factor calculation dominates walk-forward runtime. Keep a
+    # shallow mapping of the metadata, calculate with clean attrs, then restore
+    # it on the state frames before returning.
+    close_attrs = close.attrs.copy()
+    macro_attrs = macro.attrs.copy()
+    close.attrs.clear()
+    macro.attrs.clear()
     fincond = factor_financial_conditions(macro)
     fund = factor_fundamentals(macro)
     val = factor_valuation(close, fincond)
@@ -372,21 +385,21 @@ def build_state_from_frames(
             for use in price_source_use_receipts
         ],
         "macro_source_receipt": macro_source_receipt,
-        "macro_availability_policy": macro.attrs.get(
-            "availability_policy", macro.attrs.get("source_provenance_status")
+        "macro_availability_policy": macro_attrs.get(
+            "availability_policy", macro_attrs.get("source_provenance_status")
         ),
-        "macro_point_in_time_attested": macro.attrs.get(
+        "macro_point_in_time_attested": macro_attrs.get(
             "point_in_time_attested", False
         ),
-        "macro_source_use_receipts": macro.attrs.get("source_use_receipts", []),
+        "macro_source_use_receipts": macro_attrs.get("source_use_receipts", []),
         "macro_source_use_receipt_records": [
             {
                 **source_use_receipt_to_record(use),
                 "series_id": summary["series_id"],
             }
             for use, summary in zip(
-                macro.attrs.get("source_use_receipt_objects", []),
-                macro.attrs.get("source_use_receipts", []),
+                macro_attrs.get("source_use_receipt_objects", []),
+                macro_attrs.get("source_use_receipts", []),
                 strict=True,
             )
         ],
@@ -403,6 +416,8 @@ def build_state_from_frames(
     profile_mark("reflexive_gain")
     state.events = shock_decay_study(close)
     profile_mark("event_study")
+    close.attrs.update(close_attrs)
+    macro.attrs.update(macro_attrs)
     return state
 
 

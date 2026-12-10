@@ -17,6 +17,8 @@ def _event(**overrides):
     values = {
         "published_at": datetime(2026, 1, 2, 7, tzinfo=UTC),
         "source": "ResearchWire",
+        "source_version": "researchwire-api-v2",
+        "source_revision_id": "revision-local",
         "headline": "Monthly activity report",
         "event_type": EventType.MACRO,
         "sentiment": 0.1,

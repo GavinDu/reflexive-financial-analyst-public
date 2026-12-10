@@ -19,11 +19,15 @@ def test_state_builder_uses_synthetic_vintages_and_drops_unvintaged_macro():
         "synthetic_local_first_observed"
     )
     assert state.data_provenance["price_source_use_receipts"]
+    assert state.close.attrs["source_vintage_records"]
+    assert state.close.attrs["decision_asof_index"] is not None
     assert state.data_provenance["macro_availability_policy"] == (
         "synthetic_local_first_observed"
     )
     assert state.data_provenance["macro_point_in_time_attested"] is False
     assert state.data_provenance["macro_source_use_receipts"]
+    assert state.macro.attrs["source_use_receipts"]
+    assert state.macro.attrs["source_use_receipt_objects"]
 
     raw_macro = pd.DataFrame(
         {"CPIAUCSL": [300.0] * len(panels["close"])},

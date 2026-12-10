@@ -4,8 +4,8 @@ This record compares file snapshots directly. Commit ancestry is not used to dec
 
 ## Reviewed source snapshots
 
-- Destination: `consolidation/source-governance`, reviewed at `8cedb4d734a1b0866641b7fb09d503a957b13c08`.
-- `feat/issue20-price-vintage-profile-v5` (open PR #59), reviewed at `70f7d2fc50fcbb44c0c7ebf32871faf66b76612c`.
+- Destination: `consolidation/source-governance`, reviewed at `2263f7d70102aa6fbc4b90d7f6f733f4a0e64e4e` before the qualification fix below.
+- `feat/issue20-price-vintage-profile-v5` (PR #59, closed without merge), reviewed at `70f7d2fc50fcbb44c0c7ebf32871faf66b76612c`.
 - `feat/issue20-source-vintage-profile`, reviewed at `18bdd3cce89e83e926325895ffbf6375a7c571aa`.
 - `feat/epic12-source-vintage-issue20`, reviewed at `3ac1d4c0c3ab7bf641ff725b55773de949080ce6`.
 
@@ -22,13 +22,13 @@ The category snapshot keeps stricter source identity checks, the broader regress
 
 ## Branch disposition
 
-- Keep `feat/issue20-price-vintage-profile-v5` and PR #59 for now. The PR is open and its exact-head full-suite and qualification checks currently fail; it is not safe to retire while the source PR remains active.
-- Keep `feat/issue20-source-vintage-profile` and `feat/epic12-source-vintage-issue20` pending separate file-by-file review of their macro-vintage, news-license, and test changes. Their whole snapshots differ in unrelated current files, so they must not be copied wholesale.
+- PRs #59, #55, and #27 are closed without merge. The three source branches still require a final ref disposition after the destination's full test and exact-head qualification pass; no active source-vintage PR remains open.
+- Keep the stricter destination implementation. Do not copy any source snapshot wholesale: their trees include weakened identity checks, rights checks, and unrelated older files.
 - Do not merge this category branch into `main` as part of this reconciliation stage.
 
 ## Qualification evidence
 
-The category branch's PR #69 exact-head run (GitHub Actions run `48300032081`) passed Ruff, Python compilation, offline synthetic E2E, native VectorBT, native NautilusTrader, cross-engine comparison, package install, dependency audit, and quant accounting. Its full pytest job reached the 45-minute limit, and its exact-head qualification job also failed (the failure reason still needs log review). PR #59 has the same pattern on run `48226148740`; its remaining listed jobs passed. These run results are not treated as proof that either branch is fully qualified.
+The previous category run `48443579312` reached the 45-minute full-suite limit. Local exact-version Python 3.13.18 diagnosis found repeated deep copies of large source receipt lists in pandas attrs during factor calculations. The fix retains those attrs on returned state frames while removing them from temporary factor operations. The focused vintage, news-license, and state-provenance tests pass (36 tests); Ruff passes. `tests/test_research.py::test_walk_forward_produces_oos_returns` now passes in 2.30 seconds, with factor calculation dropping from about 5.8 seconds to 0.006–0.007 seconds per state build. The full workflow and exact-head qualification are pending on the new destination head.
 
 ## Additional source review: `feat/epic12-source-vintage-issue20`
 
@@ -44,4 +44,8 @@ Compared with the destination snapshot, this branch has no added file paths; its
 - The E2E runner removes streamed timeout diagnostics; the offline firewall script loses bounded noninteractive lock waits and is no longer executable in the source tree.
 - Its test workflow removes performance evidence collection and qualification checks present in the CI/performance category.
 
-The source branch is unprotected and has no open PR as head or base. Its changes are classified as superseded or regressive by the reviewed snapshots, with the workflow change owned by CI/performance. Keep the ref until the current source-governance category head passes its full test and E2E qualification; do not retire it while that verification is incomplete.
+The source branch is unprotected and has no open PR as head or base. Its changes are classified as superseded or regressive by the reviewed snapshots, with the workflow change owned by CI/performance. Retire this ref together with the other fully reviewed source-vintage snapshots after the destination's full test and exact-head qualification pass.
+
+## Final category qualification disposition
+
+The old source-vintage tests that used `source_version="unknown"` and `revision_id="unversioned"` were corrected to use a known local source identity while still omitting vendor publication and availability clocks. The macro alignment dtype test now supplies the required decision-as-of index and explicitly enables synthetic vintages. News test fixtures carry a known local source identity so their license assertions reach the rights checks. State tests assert that price and macro receipts remain attached to the returned frames after the performance fix.
