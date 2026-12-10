@@ -11,7 +11,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
+
+from .decimal_context import decimal_context
 
 
 def _utc(value: str) -> datetime:
@@ -149,7 +151,7 @@ def simulate_limit_fill(
         # Decimal lot accounting refuses BOTH a nonconforming original
         # ticket and fractional previously filled quantities, rather than
         # reporting a false fill on an impossible remaining lot.
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 350
             lot_decimal = Decimal(str(lot))
             qty_decimal = Decimal(str(qty))
@@ -193,7 +195,7 @@ def simulate_limit_fill(
             return result
         # Conservative price ticks: never display a better execution price
         # than modeled (BUY ceil, SELL floor at eight decimals).
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 350
             rounded_price = float(
                 Decimal(str(modeled_price)).quantize(
@@ -216,7 +218,7 @@ def simulate_limit_fill(
         if not math.isfinite(gross) or gross <= 0:
             result["reason_code"] = "nonfinite_modeled_fill_economics"
             return result
-        with localcontext() as ctx:
+        with decimal_context() as ctx:
             ctx.prec = 350
             actual_notional = Decimal(str(units)) * Decimal(str(rounded_price))
             fee_decimal = (
