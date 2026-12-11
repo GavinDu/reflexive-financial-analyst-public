@@ -237,8 +237,13 @@ def main() -> int:
     args = parser.parse_args()
     if args.dependency_probes and not args.imports_only:
         parser.error("--dependency-probes requires --imports-only")
-    if sys.version_info[:3] != (3, 13, 5) or "error" not in sys.warnoptions:
-        raise SystemExit("Requires CPython 3.13.5 started with -W error")
+    if (
+        sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info.releaselevel != "final"
+        or "error" not in sys.warnoptions
+    ):
+        raise SystemExit("Requires supported CPython 3.13.x started with -W error")
     startup = {"error_first": error_first(), "filters": filter_snapshot(),
                "warnoptions": list(sys.warnoptions)}
     controls = self_check()
