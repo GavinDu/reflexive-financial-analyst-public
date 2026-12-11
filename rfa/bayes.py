@@ -230,7 +230,7 @@ def _score(
                     }
                 )
                 continue
-            detail = min(strongest, key=lambda item: item["id"])
+            detail = strongest[0]  # preserve deterministic source observation order
             log_mass[hid] += detail["log_likelihood_ratio"]
             details[hid].append(detail)
     highest = max(log_mass.values())
