@@ -18,7 +18,7 @@ from reflexive.research._clock_precision import require_microsecond_clock
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("timestamps require UTC offsets")
+        raise TypeError("timestamps require UTC offsets")
     require_microsecond_clock(value)
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
