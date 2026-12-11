@@ -1,4 +1,4 @@
 # Compatibility entry point for environments that still install from requirements.txt.
 # pyproject.toml is the single authoritative dependency and optional-extra definition.
 -e .
-setuptools==80.9.0
+setuptools==84.2.1
