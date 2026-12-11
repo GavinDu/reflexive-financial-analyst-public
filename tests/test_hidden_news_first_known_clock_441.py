@@ -78,7 +78,7 @@ def test_naive_source_dates_are_not_independent_venue_close_receipts():
 
 
 def test_without_news_revision_receipts_no_fallback_to_pubdate_query():
-    with pytest.raises(ValueError, match='revision receipts'):
+    with pytest.raises(TypeError, match='revision receipts'):
         events_from_newsdb(object(), source(), available_asof=ts(9, 23))
 
 
