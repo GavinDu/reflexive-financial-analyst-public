@@ -198,6 +198,10 @@ def _score(
                     "likelihood_ratio": round(lr, 6),
                     "log_likelihood_ratio": log_lr,
                     "reliability": reliability,
+                    "source_priority": 0 if any(
+                        token in str(item.get("source_family", item.get("family", ""))).casefold()
+                        for token in ("copy", "syndication", "aggregator", "repost")
+                    ) else 1,
                 }
             )
     # Numeric log-sum-exp avoids overflow from many otherwise valid
@@ -231,7 +235,10 @@ def _score(
                     }
                 )
                 continue
-            detail = min(strongest, key=lambda item: item["id"])
+            detail = sorted(
+                strongest,
+                key=lambda item: (-item["reliability"], -item["source_priority"], item["id"]),
+            )[0]
             log_mass[hid] += detail["log_likelihood_ratio"]
             details[hid].append(detail)
     highest = max(log_mass.values())
