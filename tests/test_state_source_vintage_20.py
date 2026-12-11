@@ -61,6 +61,7 @@ def test_point_in_time_state_rejects_price_panel_without_vintage_receipts():
             require_point_in_time=True,
         )
 
+
 def test_state_builder_shallowly_preserves_source_vintage_metadata():
     panels = make_synthetic_bars(years=1)
     source_records = panels["close"].attrs["source_vintage_records"]
