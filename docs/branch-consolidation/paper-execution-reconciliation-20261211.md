@@ -11,7 +11,16 @@ Repository: `GavinDu/reflexive-financial-analyst-public`
 | `fix/epic2-paper-fill-quote-end-age-451` | `6606442eb63e660e90d7cf54f1ad78c50839e6bf` | Enforce quote freshness through the end of the bar, not merely at its open. |
 | `fix/epic2-paper-ledger-inventory-snapshot-500` | `0d8cf9d467f7b097b9fa616d589f8ba9aa0652e3` | Preserve Decimal inventory/ledger semantics and bounded deterministic synthetic event IDs for long order identifiers. |
 
-These are content sources, not deletion authorizations. Their complete path-level and semantic diffs still require review before any source branch can be retired.
+These are content sources, not deletion authorizations. A direct tree-snapshot comparison (path, blob SHA, and mode; not commit-history interpretation) against the current engine destination shows that these are broad branches, not isolated one-file patches:
+
+| Source branch | Differing paths | Added in source | Modified | Present in engine but absent in source | Paper/ledger/clock/order-related paths |
+|---|---:|---:|---:|---:|---:|
+| `fix/epic2-paper-bar-identity-395` | 442 | 72 | 242 | 128 | 73 |
+| `fix/epic2-prebar-clock-397` | 441 | 72 | 242 | 127 | 72 |
+| `fix/epic2-paper-fill-quote-end-age-451` | 455 | 87 | 254 | 114 | 73 |
+| `fix/epic2-paper-ledger-inventory-snapshot-500` | 454 | 87 | 260 | 107 | 72 |
+
+The “absent in source” count is a tree difference only, not a deletion recommendation. The paper-related count is a path-name filter and still needs semantic review. Only the selected paper-execution behavior listed below has been ported so far; the remaining unique paths and variants have not been reconciled. Therefore none of these four source branches is deletion-ready.
 
 ## Consolidated destination and shared dependencies
 
