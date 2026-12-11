@@ -176,19 +176,19 @@ fix/epic2-oos-split-revision-433,60158ccbf6fcc719abd7a8dc7d3ce1159bfbccb4,false,
 fix/epic2-oos-utc-source-day-421,2afe5d6e37584637e5423097f80aa5e7c673e14d,false,source-governance,needs_review,,,not_yet_content_reconciled
 fix/epic2-order-ack-snapshot-464,3b96f887acb05e824245498ed2a25fc28ef9cb39,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-paired-observed-five-session-folds-221,9e7c5ed79bc54decd73a9979f3ec940ee92bb5bd,false,research-data-risk,needs_review,,,not_yet_content_reconciled
-fix/epic2-paper-bar-identity-395,67c0a51ca12d41295a6f247609587cba723ad698,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
+fix/epic2-paper-bar-identity-395,67c0a51ca12d41295a6f247609587cba723ad698,false,engine-paper-execution,needs_review,,,"selected paper behavior ported; 442 tree differences vs engine; full semantic review pending"
 fix/epic2-paper-cancel-request-449,47eae79fba2eb745c94ec36a6110f6482b421304,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-paper-cash-source-377,667591a02c41f502e44952ddcd3cf27649d4f4a0,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-paper-decimal-inventory-401,412aa33c1723736d57c3da6f8f78e03ae1d745d2,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
-fix/epic2-paper-fill-quote-end-age-451,6606442eb63e660e90d7cf54f1ad78c50839e6bf,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
-fix/epic2-paper-ledger-inventory-snapshot-500,0d8cf9d467f7b097b9fa616d589f8ba9aa0652e3,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
+fix/epic2-paper-fill-quote-end-age-451,6606442eb63e660e90d7cf54f1ad78c50839e6bf,false,engine-paper-execution,needs_review,,,"selected paper behavior ported; 455 tree differences vs engine; full semantic review pending"
+fix/epic2-paper-ledger-inventory-snapshot-500,0d8cf9d467f7b097b9fa616d589f8ba9aa0652e3,false,engine-paper-execution,needs_review,,,"selected paper behavior ported; 454 tree differences vs engine; full semantic review pending"
 fix/epic2-paper-order-inventory-canonical,fa046a46654dd72c935ccfea3cc88630ea4cba90,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-paper-policy-finite-65,006fc8c425e73e3a05ae10ded89a4229be22818a,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-paper-settlement-delay-111,ed151908481b1b903c2f29e2bdb0710f31a39267,false,engine-paper-execution,needs_review,,,not_yet_content_reconciled
 fix/epic2-pca-rank-mvp-integration-275,d918ba3f5740621c7457bb85dca4df51736f0a25,false,research-data-risk,needs_review,,,not_yet_content_reconciled
 fix/epic2-pending-inventory-planner-97,8d11b66ff69e1ae8bceeb4e4259c6d86588c1900,false,research-data-risk,needs_review,,,not_yet_content_reconciled
 fix/epic2-pin-static-route-source-descriptors,8abea916a56dcbf4273c2ff1eb355239d826269c,false,source-governance,needs_review,,,not_yet_content_reconciled
-fix/epic2-prebar-clock-397,dbda0a8fe1e680959711cb14e50360a6258b8ed7,false,research-data-risk,needs_review,,,not_yet_content_reconciled
+fix/epic2-prebar-clock-397,dbda0a8fe1e680959711cb14e50360a6258b8ed7,false,research-data-risk,needs_review,,,"selected paper behavior ported; 441 tree differences vs engine; full semantic review pending"
 fix/epic2-price-shock-integer-419,a047a94d9641b387dcf6ebcc58b300d2cd953d62,false,research-data-risk,needs_review,,,not_yet_content_reconciled
 fix/epic2-price-shock-source-373,a6280618bf7e73a6cce1888da77b290dddd0354c,false,source-governance,needs_review,,,not_yet_content_reconciled
 fix/epic2-purged-matched-fold-label-horizon,2cc80c865c482ced5227ca950b01b1a4928d42e8,false,research-data-risk,needs_review,,,not_yet_content_reconciled
