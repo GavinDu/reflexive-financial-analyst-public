@@ -85,7 +85,7 @@ def test_book_explicit_nonmapping_source_is_not_empty_portfolio(
     path = tmp_path / "book.yaml"
     path.write_text(source, encoding="utf-8")
     doc = {"schema": "rfa/1"}
-    with pytest.raises(ValueError, match=pattern):
+    with pytest.raises(TypeError, match=pattern):
         book(doc, **{field: str(path)})
     assert doc == {"schema": "rfa/1"}
 
