@@ -99,13 +99,13 @@ def run_mvp(close: pd.DataFrame | None = None,
                 db, close[assets], available_asof=datetime.now(UTC))
             if type(external_raw) is not list:
                 raise TypeError("automatic news event loader must return a list")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - optional provider and teardown failures are sanitized
             failure_type = _safe_news_error_type(exc)
         finally:
             if db is not None:
                 try:
                     db.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - optional provider and teardown failures are sanitized
                     if failure_type is None:
                         failure_type = _safe_news_error_type(exc)
         if failure_type is None:

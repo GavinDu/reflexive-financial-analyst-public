@@ -167,11 +167,11 @@ def cumulative_arithmetic_event_residual(
     for cell in window.to_numpy(dtype=object, na_value=np.nan, copy=True).flat:
         if (isinstance(cell, (bool, np.bool_))
                 or not isinstance(cell, (int, float, np.integer, np.floating))):
-            raise ValueError("event CAR requires measured numeric daily residuals")
+            raise TypeError("event CAR requires measured numeric daily residuals")
     try:
         segment = window.to_numpy(dtype=float, na_value=np.nan, copy=True)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("event CAR requires measured numeric daily residuals") from exc
+        raise TypeError("event CAR requires measured numeric daily residuals") from exc
     # Within-window infinity is corruption, not admissible missingness.
     if np.isinf(segment).any():
         raise ValueError("event CAR source residuals cannot be infinite")

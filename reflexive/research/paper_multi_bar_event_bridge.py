@@ -52,6 +52,23 @@ def replay_multi_modeled_bar_fills(
             or type(policy) is not PaperLedgerPolicy
             or type(lot_size) not in (int, float)):
         raise TypeError("typed modeled order, assumptions, policy and lot required")
+    # The frozen Pydantic order and funding policy may also be mutated via
+    # object.__setattr__ after their constructor checks. Capture fresh
+    # fully validated values for the order-plan digest, source planner,
+    # every fill and the actual funded replay to avoid mid-run policy drift.
+    order = PaperOrder.model_validate(order.model_dump())
+    policy = PaperLedgerPolicy.model_validate(policy.model_dump())
+    # A frozen assumption object can be altered after construction. Capture
+    # one revalidated copy for source planning, every modeled fill, and the
+    # audit report so those stages cannot disagree about economics or clocks.
+    assumptions = FillAssumptions(**asdict(assumptions))
+    # Starting inventory belongs to the source state, not to the eventual
+    # funded replay invocation. Pin a private plain-dict snapshot *before*
+    # planning bars so later caller mutations cannot mint synthetic shares
+    # or change the source inventory digest after source decisions were made.
+    if type(initial_shares) is not dict:
+        raise ValueError("invalid modeled initial share inventory")
+    initial_shares = initial_shares.copy()
     # Lot size is an execution-model policy; validate it even when all bars
     # are halted or canceled. Bound magnitude before isfinite on a huge int.
     if abs(lot_size) > 1e9 or not isfinite(lot_size) or lot_size <= 0:
@@ -63,8 +80,15 @@ def replay_multi_modeled_bar_fills(
     if assumptions.commission_bps > policy.max_modeled_fee_bps:
         raise ValueError("model commission exceeds ledger maximum")
 
+    # Source validation inside the planner is necessary but not enough:
+    # caller-owned frozen bar objects can be mutated between planning and
+    # fill modeling. Retain ONE validated local snapshot for BOTH steps.
+    if (type(bars) is not list or not 1 <= len(bars) <= 252
+            or any(type(b) is not ModeledBarReceipt for b in bars)):
+        raise ValueError("invalid bounded paper source-bar schedule")
+    source_bars = [ModeledBarReceipt(**asdict(b)) for b in bars]
     planned = plan_causal_bar_windows(
-        bars, symbol=order.symbol,
+        source_bars, symbol=order.symbol,
         submitted_at=submitted_at,
         decision_asof=policy.decision_asof,
         replay_asof=policy.replay_asof,
@@ -87,7 +111,7 @@ def replay_multi_modeled_bar_fills(
     ]
     cumulative = Decimal(0)
     models: list[dict] = []
-    for bar, window in zip(bars, planned["bar_windows"], strict=True):
+    for bar, window in zip(source_bars, planned["bar_windows"], strict=True):
         if window["status"] != "candidate_research_only":
             models.append({"source_id": bar.source_id,
                            "status": window["status"], "reason_code": window["status"]})

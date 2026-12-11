@@ -139,8 +139,13 @@ def child_controls() -> dict:
 
 
 def main() -> int:
-    if sys.version_info[:3] != (3, 13, 5) or "error" not in sys.warnoptions:
-        raise SystemExit("Requires CPython 3.13.5 started with -W error")
+    if (
+        sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info.releaselevel != "final"
+        or "error" not in sys.warnoptions
+    ):
+        raise SystemExit("Requires supported CPython 3.13.x started with -W error")
     if not warnings.filters or warnings.filters[0] != STRICT:
         raise SystemExit("Strict startup rule missing")
     if sys.argv[1:] == ["--child-strict"]:

@@ -69,8 +69,13 @@ def _diagnostics(root: Path) -> Counter[str]:
 
 def verify_publication(source: Path, candidate: Path) -> dict:
     """Reject any non-evidence change or change in the diagnostic multiset."""
-    if sys.version_info[:5] != (3, 13, 5, "final", 0) or sys.implementation.name != "cpython":
-        raise RuntimeError("evidence lint gate requires CPython 3.13.5 final")
+    if (
+        sys.version_info[:2] != (3, 13)
+        or sys.version_info[:3] == (3, 13, 11)
+        or sys.version_info.releaselevel != "final"
+        or sys.implementation.name != "cpython"
+    ):
+        raise RuntimeError("evidence lint gate requires supported CPython 3.13.x final")
     if source.is_symlink() or candidate.is_symlink():
         raise ValueError("snapshot roots cannot be symlinks")
     source, candidate = source.resolve(), candidate.resolve()

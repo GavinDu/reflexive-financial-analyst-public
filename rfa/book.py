@@ -115,7 +115,7 @@ def _read_holdings(path: str | Path) -> list[dict[str, Any]]:
 def _read_portfolio(path: str | Path) -> dict[str, Any]:
     value = _load_unique_yaml(path)
     if not isinstance(value, dict):
-        raise ValueError("portfolio YAML must contain a mapping")
+        raise TypeError("portfolio YAML must contain a mapping")
     return value
 
 
