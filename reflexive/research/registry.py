@@ -42,6 +42,7 @@ from .risk import (
     benchmark_report,
     promotion_gates,
     regime_report,
+    risk_report,
     walk_forward,
 )
 
