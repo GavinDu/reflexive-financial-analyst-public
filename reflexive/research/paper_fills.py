@@ -11,11 +11,16 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
+
+from reflexive.research._clock_precision import require_microsecond_clock
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation, localcontext
 
 
 def _utc(value: str) -> datetime:
-    dt = datetime.fromisoformat(str(value))
+    if not isinstance(value, str):
+        raise ValueError("timestamps require UTC offsets")
+    require_microsecond_clock(value)
+    dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamps require UTC offsets")
     return dt.astimezone(UTC)
