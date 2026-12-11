@@ -25,6 +25,7 @@ def ticket(**updates):
 
 def bar(**updates):
     data = {
+        "symbol": "SPY",
         "start_at": "2026-11-06T14:01:00Z",
         "end_at": "2026-11-06T14:02:00Z",
         "quote_asof": "2026-11-06T14:00:59Z",
