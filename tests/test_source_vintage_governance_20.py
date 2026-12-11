@@ -239,6 +239,16 @@ def test_ambiguous_latest_availability_is_rejected():
         )
 
 
+def test_duplicate_source_receipt_is_rejected():
+    vintage = _vintage("duplicate-receipt")
+    with pytest.raises(ValueError, match="ambiguous"):
+        select_asof_vintage(
+            [vintage, vintage],
+            observation_id="SPY|2026-01-01",
+            decision_asof="2026-01-03T16:00:00Z",
+        )
+
+
 def test_source_license_is_enforced_before_redistribution():
     allowed = select_asof_vintage(
         [_vintage("rev-1")],
