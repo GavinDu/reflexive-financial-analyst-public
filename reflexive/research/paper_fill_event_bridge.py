@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
 
+from reflexive.research._clock_precision import require_microsecond_clock
 from reflexive.research.paper_event_ledger import (
     PaperLedgerPolicy,
     PaperOrder,
@@ -20,12 +21,16 @@ from reflexive.research.paper_event_ledger import (
 from reflexive.research.paper_fills import (
     FillAssumptions,
     simulate_limit_fill,
+
 )
 
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("modeled bar bridge requires offset-aware event clocks")  # noqa: TRY004
+    if re.search(r"[.,][0-9]{7,}", value):
+        raise ValueError("clock precision exceeds supported microseconds")
+    require_microsecond_clock(value)
     try:
         stamp = datetime.fromisoformat(value)
     except ValueError as exc:
