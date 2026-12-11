@@ -3,7 +3,6 @@
 This evaluates local supplied numeric inputs only. It neither trusts forecast
 claims nor attests scenario/quote provenance, and can never approve an order.
 """
-
 from __future__ import annotations
 
 import math
@@ -12,13 +11,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from reflexive.research._clock_precision import require_microsecond_clock
+
 
 class FinalTargetRiskPolicy(BaseModel):
     """Hard bounds for a self-contained long-only portfolio risk screen."""
 
-    model_config = ConfigDict(
-        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
-    )
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid",
+                              allow_inf_nan=False)
     schema_version: Literal["rfa/final-target-risk/1"] = "rfa/final-target-risk/1"
     min_cash_weight: float = Field(ge=0.0, le=1.0)
     max_single_risky_weight: float = Field(gt=0.0, le=1.0)
@@ -38,6 +38,9 @@ class FinalTargetRiskPolicy(BaseModel):
 def _time(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("timestamp must be a string with UTC offset")
+    require_microsecond_clock(value)
+    if "Z" in value[:-1]:
+        raise ValueError("invalid ISO timestamp: embedded Z")
     timestamp = datetime.fromisoformat(value)
     if timestamp.tzinfo is None:
         raise ValueError("timestamp must include a UTC offset")
@@ -46,7 +49,7 @@ def _time(value: str) -> datetime:
 
 def _number(value: object) -> float:
     if type(value) not in (float, int):
-        raise TypeError("numeric evidence must be strictly typed")
+        raise ValueError("numeric evidence must be strictly typed")
     try:
         result = float(value)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -68,20 +71,29 @@ def _tail_cvar(losses: list[float], confidence: float) -> float:
     mass = len(ordered) * (1.0 - confidence)
     whole = math.floor(mass)
     remaining = mass - whole
-    total = math.fsum(ordered[:whole])
+    # Scale by the largest absolute observed tail loss BEFORE dividing by
+    # probability mass. Direct raw tail sums can overflow even when their
+    # average is finite, while dividing tiny subnormal losses by mass first
+    # can silently underflow a genuine nonzero risk to zero.
+    boundary = ordered[:whole]
     if remaining:
-        total += remaining * ordered[whole]
-    return max(0.0, total / mass)
+        boundary = boundary + [ordered[whole]]
+    scale = max((abs(loss) for loss in boundary), default=0.0)
+    if scale == 0.0:
+        return 0.0
+    contributions = [(loss / scale) / mass for loss in ordered[:whole]]
+    if remaining:
+        contributions.append((remaining / mass) * (ordered[whole] / scale))
+    result = scale * math.fsum(contributions)
+    if not math.isfinite(result):
+        raise ValueError("unrepresentable discrete CVaR")
+    return max(0.0, result)
 
 
 def assess_final_target(
-    *,
-    assets: list[str],
-    weights: list[float],
-    scenarios: list[list[float]],
-    quotes: dict[str, dict[str, object]],
-    decision_asof: str,
-    policy: FinalTargetRiskPolicy,
+    *, assets: list[str], weights: list[float],
+    scenarios: list[list[float]], quotes: dict[str, dict[str, object]],
+    decision_asof: str, policy: FinalTargetRiskPolicy,
     reported_cvar_loss: float | None = None,
 ) -> dict:
     """Numeric screen for final target, never a permission or a source attestation.
@@ -102,24 +114,23 @@ def assess_final_target(
 
     try:
         asof = _time(decision_asof)
-        if (
-            not isinstance(assets, list)
-            or not assets
-            or any(not isinstance(x, str) or not x.strip() for x in assets)
-            or len(set(assets)) != len(assets)
-            or assets.count("CASH") != 1
-        ):
+        if (not isinstance(assets, list) or not assets
+                or any(not isinstance(x, str) or not x.strip() for x in assets)
+                or len(set(assets)) != len(assets)
+                or assets.count("CASH") != 1):
             raise ValueError("invalid asset identifiers or absent CASH")
-        if not isinstance(weights, list) or len(weights) != len(assets):
+        if (not isinstance(weights, list) or len(weights) != len(assets)):
             raise ValueError("weight vector length mismatch")
         ws = [_number(x) for x in weights]
+        # Never let large but individually finite offsetting positions bypass
+        # the fail-closed boundary when their absolute gross exposure overflows.
+        gross = math.fsum(abs(x) for x in ws)
+        if not math.isfinite(gross):
+            raise ValueError("unrepresentable gross leverage")
         if not isinstance(quotes, dict) or set(quotes) != (set(assets) - {"CASH"}):
             raise ValueError("missing or unexpected quotes")
-        if (
-            not isinstance(scenarios, list)
-            or len(scenarios) < 20
-            or len(scenarios) > 10000
-        ):
+        if (not isinstance(scenarios, list) or len(scenarios) < 20
+                or len(scenarios) > 10000):
             raise ValueError("invalid scenario sample count")
         cash_idx = assets.index("CASH")
         losses: list[float] = []
@@ -127,9 +138,16 @@ def assess_final_target(
             if not isinstance(row, list) or len(row) != len(assets):
                 raise ValueError("scenario row shape mismatch")
             returns = [_number(x) for x in row]
-            if any(x < -1.0 for x in returns) or abs(returns[cash_idx]) > 1e-14:
+            if (any(x < -1.0 for x in returns)
+                    or abs(returns[cash_idx]) > 1e-14):
                 raise ValueError("unbounded return or fabricated cash return")
-            losses.append(-math.fsum(w * r for w, r in zip(ws, returns)))
+            weighted = [w * r for w, r in zip(ws, returns)]
+            if any(not math.isfinite(value) for value in weighted):
+                raise ValueError("unrepresentable weighted scenario return")
+            loss = -math.fsum(weighted)
+            if not math.isfinite(loss):
+                raise ValueError("unrepresentable scenario loss")
+            losses.append(loss)
         if not math.isfinite(math.fsum(ws)):
             raise ValueError("nonfinite weight sum")
     except (ValueError, TypeError, OverflowError, IndexError):
@@ -137,17 +155,14 @@ def assess_final_target(
 
     if not reasons:
         # Recomputed values are independent of optimizer/research doc claims.
-        gross = math.fsum(abs(x) for x in ws)
+        # Gross was checked for overflow in the same guarded preflight as
+        # scenario inputs; no extra unhandled fsum is permitted here.
         total = math.fsum(ws)
         cash = ws[cash_idx]
-        metrics.update(
-            gross_leverage=gross,
-            cash_weight=cash,
-            max_risky_weight=max(abs(w) for i, w in enumerate(ws) if i != cash_idx)
-            if len(ws) > 1
-            else 0.0,
-            n_scenarios=len(losses),
-        )
+        metrics.update(gross_leverage=gross, cash_weight=cash,
+                       max_risky_weight=max(abs(w) for i, w in enumerate(ws)
+                                            if i != cash_idx) if len(ws) > 1 else 0.0,
+                       n_scenarios=len(losses))
         if abs(total - 1.0) > 1e-9:
             reasons.append("weights_not_fully_funded")
         if any(x < 0.0 for x in ws):
@@ -160,23 +175,30 @@ def assess_final_target(
             reasons.append("concentration_limit_breached")
         if len(losses) < policy.min_scenarios:
             reasons.append("too_few_scenarios")
-        cvar = _tail_cvar(losses, policy.tail_confidence)
-        metrics["empirical_cvar_loss"] = cvar
-        if cvar > policy.max_scenario_cvar_loss + 1e-12:
-            reasons.append("empirical_cvar_budget_breached")
+        try:
+            cvar = _tail_cvar(losses, policy.tail_confidence)
+            if not math.isfinite(cvar):
+                raise ValueError("nonfinite empirical tail loss")
+        except (ValueError, OverflowError, ZeroDivisionError):
+            # Invalid derived risk can only block the target, not raise out of
+            # the public risk gate or be interpreted as a successful screen.
+            cvar = None
+            reasons.append("invalid_derived_cvar")
+        if cvar is not None:
+            metrics["empirical_cvar_loss"] = cvar
+            if cvar > policy.max_scenario_cvar_loss + 1e-12:
+                reasons.append("empirical_cvar_budget_breached")
         if reported_cvar_loss is not None:
             try:
                 claimed = _number(reported_cvar_loss)
-                if claimed < 0 or abs(claimed - cvar) > 1e-9:
+                if cvar is None or claimed < 0 or abs(claimed - cvar) > 1e-9:
                     reasons.append("reported_cvar_mismatch")
-            except (ValueError, TypeError):
+            except ValueError:
                 reasons.append("reported_cvar_mismatch")
         for quote in quotes.values():
             try:
-                if not isinstance(quote, dict):
-                    raise TypeError("quote must be a mapping")
-                if set(quote) != {"price", "observed_at"}:
-                    raise ValueError("invalid quote fields")
+                if not isinstance(quote, dict) or set(quote) != {"price", "observed_at"}:
+                    raise ValueError("invalid quote")
                 px = _number(quote["price"])
                 quoted = _time(quote["observed_at"])
                 if px <= 0:
@@ -191,8 +213,9 @@ def assess_final_target(
         "numeric_screen_passed": not reasons,
         "new_risk_authorized": False,
         "broker_execution_allowed": False,
-        "reason_codes": sorted(set(reasons))
-        or ["numeric_screen_only_independent_approval_required"],
+        "reason_codes": sorted(set(reasons)) or [
+            "numeric_screen_only_independent_approval_required"
+        ],
         "metrics": metrics,
         "scenario_source_truth_attested": False,
         "quote_source_truth_attested": False,

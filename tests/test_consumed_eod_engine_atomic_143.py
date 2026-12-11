@@ -41,10 +41,16 @@ def test_content_receipt_is_actual_parsed_model_input_not_caller_attr(tmp_path):
     assert source.loc[pd.Timestamp("2026-10-01T20:00:00Z"), "SPY"] == 100.0
     assert receipt["local_source_bytes_parsed_into_frame"] is True
     assert receipt["vendor_first_available_attested"] is False
+    assert receipt["first_available_at"] is None
+    assert receipt["license_id"] == "unknown"
+    assert receipt["redistribution_allowed"] is False
     assert receipt["broker_execution_allowed"] is False
+    assert receipt["receipt_sha256"]
     again, same = read_consumed_eod_csv(price, role="prices", expected_sha256=ph)
-    pd.testing.assert_frame_equal(source, again, check_exact=True)
-    assert same == receipt
+    assert source.equals(again)
+    assert same["source_sha256"] == receipt["source_sha256"]
+    assert same["content_sha256"] == receipt["content_sha256"]
+    assert same["receipt_sha256"] != receipt["receipt_sha256"]
 
 
 def test_source_bound_facade_passes_real_parsed_frames_not_external_claim(
@@ -191,3 +197,64 @@ def test_unpinned_source_rejected_without_read(tmp_path, digest, error):
     path = tmp_path / "missing.csv"
     with pytest.raises(error, match="SHA-256"):
         read_consumed_eod_csv(path, role="prices", expected_sha256=digest)
+
+
+def test_consumed_panel_license_is_bound_into_receipt(tmp_path):
+    price, digest = _csv(tmp_path)
+    terms = sha256(b"approved redistribution terms").hexdigest()
+    _frame, receipt = read_consumed_eod_csv(
+        price,
+        role="prices",
+        expected_sha256=digest,
+        source_id="vendor-a",
+        source_version="vendor-a-v2",
+        revision_id="revision-2026-10-06",
+        license_id="CC-BY-4.0",
+        license_terms_sha256=terms,
+        redistribution_allowed=True,
+        attribution_required=True,
+    )
+    assert receipt["license_id"] == "CC-BY-4.0"
+    assert receipt["license_terms_sha256"] == terms
+    assert receipt["redistribution_allowed"] is True
+    assert receipt["receipt_sha256"]
+    from data_loader.consumed_panels import require_consumed_panel_redistributable
+
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_consumed_panel_redistributable(receipt)
+    require_consumed_panel_redistributable(
+        receipt, attribution_provided=True
+    )
+
+    with pytest.raises(ValueError, match="pinned license terms"):
+        read_consumed_eod_csv(
+            price,
+            role="prices",
+            expected_sha256=digest,
+            license_id="CC-BY-4.0",
+            redistribution_allowed=True,
+        )
+
+
+def test_consumed_panel_license_guard_rejects_tampered_receipt(tmp_path):
+    price, digest = _csv(tmp_path)
+    terms = sha256(b"approved redistribution terms").hexdigest()
+    _frame, receipt = read_consumed_eod_csv(
+        price,
+        role="prices",
+        expected_sha256=digest,
+        source_id="vendor-a",
+        source_version="vendor-a-v2",
+        revision_id="revision-2026-10-06",
+        license_id="CC-BY-4.0",
+        license_terms_sha256=terms,
+        redistribution_allowed=True,
+        attribution_required=True,
+    )
+    from data_loader.consumed_panels import require_consumed_panel_redistributable
+
+    tampered = {**receipt, "license_id": "unknown"}
+    with pytest.raises(ValueError, match="receipt checksum mismatch"):
+        require_consumed_panel_redistributable(
+            tampered, attribution_provided=True
+        )
