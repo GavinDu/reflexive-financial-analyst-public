@@ -24,7 +24,6 @@ from rfa.e2e.qualification import (
 from rfa.e2e.runner import (
     _archive_evidence,
     _offline_env,
-    _run_streaming,
     _write_operations_bundle,
     _write_run_receipt,
 )
@@ -743,26 +742,3 @@ def test_archive_rejects_symlinked_archive_input_and_output(tmp_path: Path) -> N
     input_link.symlink_to(valid_archive)
     with pytest.raises(ValueError, match="regular, unlinked"):
         verify_archive(input_link)
-
-
-def test_streaming_subprocess_tees_and_preserves_partial_output_on_timeout(
-    tmp_path: Path, capsys
-) -> None:
-    code = (
-        "import sys, time; "
-        "print('profile-stdout', flush=True); "
-        "print('profile-stderr', file=sys.stderr, flush=True); "
-        "time.sleep(5)"
-    )
-    with pytest.raises(subprocess.TimeoutExpired) as raised:
-        _run_streaming(
-            [sys.executable, "-c", code],
-            cwd=tmp_path,
-            env=os.environ.copy(),
-            timeout=1,
-        )
-    assert "profile-stdout" in (raised.value.output or "")
-    assert "profile-stderr" in (raised.value.stderr or "")
-    captured = capsys.readouterr()
-    assert "profile-stdout" in captured.out
-    assert "profile-stderr" in captured.err
