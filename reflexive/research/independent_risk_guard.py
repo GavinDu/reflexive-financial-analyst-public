@@ -14,6 +14,8 @@ from typing import Any
 def _time(value: Any) -> datetime:
     if not isinstance(value, str):
         raise TypeError("timestamp must be a string")
+    if "Z" in value[:-1]:
+        raise ValueError("risk timestamp contains embedded Z")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timezone missing")
