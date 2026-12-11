@@ -8,6 +8,8 @@ is ever observed or implied by this bridge.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+
+from reflexive.research._clock_precision import require_microsecond_clock
 from typing import Any
 
 from reflexive.research.paper_event_ledger import (
@@ -26,6 +28,7 @@ from reflexive.research.paper_fills import (
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("modeled bar bridge requires offset-aware event clocks")
+    require_microsecond_clock(value)
     try:
         stamp = datetime.fromisoformat(value)
     except ValueError as exc:
