@@ -46,6 +46,8 @@ ALLOWED_VENUE_CALENDARS = frozenset({"XNYS", "XNAS", "ARCX", "CRYPTO_UTC"})
 def _instant(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("calendar timestamp must be a string")
+    if "Z" in value[:-1]:
+        raise ValueError("calendar timestamp contains embedded Z")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("calendar data timestamp must contain UTC offset")

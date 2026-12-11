@@ -7,7 +7,6 @@ case studies.
 """
 from __future__ import annotations
 
-from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -273,8 +272,10 @@ def events_from_newsdb(
     from data_loader import EventType
 
     if not isinstance(available_asof, datetime):
-        raise ValueError("hidden news events require explicit aware as-of cutoff")
+        raise TypeError("hidden news events require explicit aware as-of cutoff")
     cutoff = pd.Timestamp(available_asof)
+    if cutoff.nanosecond:
+        raise ValueError("hidden news as-of precision exceeds Python datetime microseconds")
     if pd.isna(cutoff) or cutoff.tzinfo is None:
         raise ValueError("hidden news events require explicit aware as-of cutoff")
     cutoff = cutoff.tz_convert("UTC")
@@ -291,7 +292,7 @@ def events_from_newsdb(
         raise ValueError("hidden news requires one observed source session per UTC day")
     query_receipts = getattr(db, "query_with_receipts", None)
     if not callable(query_receipts):
-        raise ValueError("hidden news requires original revision receipts")
+        raise TypeError("hidden news requires original revision receipts")
     revisions = query_receipts(
         min_severity=min_severity, limit=2000,
         available_asof=cutoff.to_pydatetime())

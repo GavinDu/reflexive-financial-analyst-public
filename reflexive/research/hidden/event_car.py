@@ -79,7 +79,7 @@ class ArithmeticResidualCAR:
         for cell in abnormal_return_sum.to_numpy(dtype=object, na_value=np.nan, copy=True):
             if (isinstance(cell, (bool, np.bool_))
                     or not isinstance(cell, (int, float, np.integer, np.floating))):
-                raise ValueError("event CAR requires numeric measured residuals")
+                raise TypeError("event CAR requires numeric measured residuals")
             try:
                 value = float(cell)
             except (ValueError, TypeError, OverflowError) as exc:

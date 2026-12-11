@@ -96,6 +96,8 @@ def read_consumed_eod_csv(
                 if len(row) != len(header):
                     raise ValueError("consumed EOD CSV row length mismatch")
                 try:
+                    if "Z" in row[0][:-1]:
+                        raise ValueError("consumed panel clock contains embedded Z")
                     dt = datetime.fromisoformat(row[0])
                 except ValueError as exc:
                     raise ValueError("consumed EOD CSV invalid asof timestamp") from exc

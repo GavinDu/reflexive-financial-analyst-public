@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from reflexive.research.artifact_inventory import freeze_inventory, verify_inventory
+from reflexive.research._clock_precision import require_microsecond_clock
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -113,6 +114,9 @@ def _sha(value: Any, field: str) -> str:
 def _utc(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise TypeError(field + " must be an offset-aware timestamp string")
+    if "Z" in value[:-1]:
+        raise ValueError(f"{field} contains embedded Z")
+    require_microsecond_clock(value)
     try:
         timestamp = datetime.fromisoformat(value)
     except (ValueError, OverflowError) as exc:
