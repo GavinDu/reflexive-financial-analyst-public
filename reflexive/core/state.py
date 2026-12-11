@@ -263,7 +263,7 @@ def build_state_from_frames(
     # even when the data copy is shallow. Source-vintage metadata can contain
     # tens of thousands of immutable receipts, so detach attrs before calendar
     # alignment/copy and restore them as shallow mappings. This keeps the
-    # caller's frame intact without recursively copying every receipt.
+    # caller's frame intact without recursively copying every receipt record.
     input_close = close
     input_close_attrs = dict(input_close.attrs)
     input_close.attrs = {}
