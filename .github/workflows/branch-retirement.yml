@@ -38,6 +38,57 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python scripts/ci/branch_retirement.py --output-dir artifacts/branch-retirement
+      - name: Emit preserved branch inventory for reconciliation review
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          path = Path("artifacts/branch-retirement/branch-retirement-inventory.json")
+          if not path.is_file():
+              print("Branch inventory JSON was not produced.")
+              raise SystemExit(0)
+          report = json.loads(path.read_text(encoding="utf-8"))
+          print("BRANCH_AUDIT_SUMMARY", json.dumps(report.get("summary", {}), sort_keys=True))
+          preserved = [row for row in report.get("branches", []) if row.get("decision") != "delete"]
+          print("PRESERVED_BRANCH_COUNT", len(preserved))
+          reasons = Counter(str(row.get("reason", "unknown")) for row in preserved)
+          for reason, count in sorted(reasons.items(), key=lambda item: (-item[1], item[0])):
+              print(f"PRESERVE_REASON|{count}|{reason}")
+          for row in preserved:
+              print(
+                  "PRESERVE|"
+                  + "|".join(
+                      str(row.get(key, ""))
+                      for key in ("branch", "head_sha", "tree_sha", "ahead_by", "behind_by", "reason")
+                  )
+              )
+          for group in report.get("tree_groups", []):
+              print(
+                  "TREE_GROUP|"
+                  + str(group.get("tree_sha", ""))
+                  + "|"
+                  + str(group.get("count", ""))
+                  + "|"
+                  + ",".join(group.get("branches", []))
+              )
+          PY
+
+      - name: Compare root-snapshot trees with main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python scripts/ci/branch_tree_reconciliation.py
+
+      - name: Upload root-snapshot tree reconciliation
+        uses: actions/upload-artifact@v6
+        with:
+          name: branch-tree-reconciliation-${{ github.run_id }}
+          path: artifacts/branch-tree-reconciliation/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload read-only branch retirement report
         if: always()
