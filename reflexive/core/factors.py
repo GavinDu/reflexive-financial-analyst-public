@@ -49,18 +49,17 @@ def factor_volatility(close, ohlc=None):
         out[(tkr, "vol_21d")] = rv21
         out[(tkr, "vol_z")] = zscore(rv21, 252)
         out[(tkr, "vol_accel")] = rv21.diff(21) - rv63.diff(63)
-        if ohlc and "High" in ohlc and "Low" in ohlc:
+        if ohlc is not None and "High" in ohlc and "Low" in ohlc:
             h, l = ohlc["High"][tkr], ohlc["Low"][tkr]
             log_hl = np.log(h / l)
             park = (
-                np.sqrt(log_hl.pow(2).rolling(21).mean() / np.log(2))
+                np.sqrt(log_hl.pow(2).rolling(21).mean() / (4.0 * np.log(2.0)))
                 * np.sqrt(252)
             )
             out[(tkr, "vol_parkinson")] = park
     df = pd.DataFrame(out)
     df.columns = pd.MultiIndex.from_tuples(df.columns, names=["ticker", "metric"])
     return df
-
 
 def factor_liquidity(close, volume, ohlc=None):
     """Factor 6: price-impact elasticity proxies."""
