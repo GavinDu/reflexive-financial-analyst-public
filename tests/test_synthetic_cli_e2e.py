@@ -48,7 +48,7 @@ urllib.request.urlopen = _deny_network
         env=env,
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=90,
         check=False,
     )
     output = result.stdout + result.stderr
