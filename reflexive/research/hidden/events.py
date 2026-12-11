@@ -7,7 +7,6 @@ case studies.
 """
 from __future__ import annotations
 
-from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -80,7 +79,7 @@ def detect_price_shocks(close: pd.DataFrame, z_thresh: float = 3.0,
         events.append({"date": peak, "label": f"price shock {peak.date()}",
                        "event_type": "price_shock",
                        "n_assets": int(breadth.loc[peak]),
-                       "confidence": float(min(0.9, 0.4 + 0.1 * breadth.loc[peak])),
+                       "confidence": float(min(0.9, 0.4 + 0.1 * int(breadth.loc[peak]))),
                        "source": "price_detector"})
     return events
 
@@ -273,36 +272,56 @@ def events_from_newsdb(
     if not isinstance(available_asof, datetime):
         raise TypeError("hidden news events require explicit aware as-of cutoff")
     cutoff = pd.Timestamp(available_asof)
+    if cutoff.nanosecond:
+        raise ValueError("hidden news as-of precision exceeds Python datetime microseconds")
     if pd.isna(cutoff) or cutoff.tzinfo is None:
         raise ValueError("hidden news events require explicit aware as-of cutoff")
     cutoff = cutoff.tz_convert("UTC")
     if (not isinstance(close, pd.DataFrame)
             or not isinstance(close.index, pd.DatetimeIndex)
-            or close.index.hasnans or not close.index.is_unique
+            or close.index.tz is None or close.index.hasnans
+            or not close.index.is_unique
             or not close.index.is_monotonic_increasing):
-        raise ValueError("hidden news events require ordered source session dates")
-    events = db.query(min_severity=min_severity, limit=2000,
-                      available_asof=cutoff.to_pydatetime())
-    idx = close.index
-    # Aware instants are converted to NY session dates; naive price EOD
-    # dates are only nominal session labels, not original market clocks.
-    days = [(s.tz_convert("America/New_York").date()
-             if idx.tz is not None else s.date()) for s in idx]
+        raise ValueError("hidden news requires ordered aware source sessions")
+    # A source row is a completed EOD observation, not an arbitrary
+    # publication calendar date. Two intraday marks are not two sessions.
+    source_utc = close.index.tz_convert("UTC")
+    if not source_utc.normalize().is_unique:
+        raise ValueError("hidden news requires one observed source session per UTC day")
+    query_receipts = getattr(db, "query_with_receipts", None)
+    if not callable(query_receipts):
+        raise TypeError("hidden news requires original revision receipts")
+    revisions = query_receipts(
+        min_severity=min_severity, limit=2000,
+        available_asof=cutoff.to_pydatetime())
     raw = []
-    for e in events:
-        published = pd.Timestamp(e.published_at)
-        first_seen = pd.Timestamp(e.fetched_at)
-        if (pd.isna(published) or pd.isna(first_seen)
-                or published.tzinfo is None or first_seen.tzinfo is None
-                or published.tz_convert("UTC") > cutoff
-                or first_seen.tz_convert("UTC") > cutoff):
+    for version in revisions:
+        if not isinstance(version, tuple) or len(version) != 2:
+            raise ValueError("hidden news requires event and recorded revision receipt")
+        e, recorded_at = version
+        try:
+            published = pd.Timestamp(e.published_at)
+            first_seen = pd.Timestamp(e.fetched_at)
+            recorded = pd.Timestamp(recorded_at)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("news revision has invalid availability receipt") from exc
+        if (any(pd.isna(stamp) or stamp.tzinfo is None
+                for stamp in (published, first_seen, recorded))):
+            raise ValueError("news revision requires aware availability receipts")
+        published, first_seen, recorded = (
+            stamp.tz_convert("UTC") for stamp in (published, first_seen, recorded))
+        if (not published <= first_seen <= recorded
+                or any(stamp > cutoff for stamp in (published, first_seen, recorded))):
             raise ValueError("news revision not observed by historical as-of cutoff")
-        next_idx = bisect_right(
-            days, published.tz_convert("America/New_York").date())
-        if next_idx >= len(idx):
+        first_known = max(published, first_seen, recorded)
+        # Choose the first *completed* source bar strictly after first-known.
+        # At an identical close timestamp, no independent quote/news ordering
+        # receipt exists, so the next completed bar is the conservative bound.
+        next_idx = int(source_utc.searchsorted(first_known, side="right"))
+        if next_idx >= len(source_utc) or source_utc[next_idx] > cutoff:
             continue
         raw.append({
-            "date": idx[next_idx], "label": e.headline[:80],
+            "date": close.index[next_idx], "label": e.headline[:80],
             "event_type": (e.event_type.value
                            if isinstance(e.event_type, EventType)
                            else str(e.event_type)),
