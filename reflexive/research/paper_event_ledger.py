@@ -16,10 +16,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from reflexive.research._clock_precision import require_microsecond_clock
+
 
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("event ledger needs offset-aware clock strings")  # noqa: TRY004
+    if "Z" in value[:-1]:
+        raise ValueError("event ledger clock contains embedded Z")
+    require_microsecond_clock(value)
     try:
         dt = datetime.fromisoformat(value)
     except ValueError as exc:
