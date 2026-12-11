@@ -42,9 +42,9 @@ from .risk import (
     benchmark_report,
     promotion_gates,
     regime_report,
-    risk_report as _risk_report,
     walk_forward,
 )
+from .risk import risk_report as _risk_report
 
 risk_report = _risk_report
 
