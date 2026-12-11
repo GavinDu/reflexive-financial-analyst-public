@@ -235,10 +235,10 @@ def _score(
                     }
                 )
                 continue
-            detail = sorted(
+            detail = min(
                 strongest,
                 key=lambda item: (-item["reliability"], -item["source_priority"], item["id"]),
-            )[0]
+            )
             log_mass[hid] += detail["log_likelihood_ratio"]
             details[hid].append(detail)
     highest = max(log_mass.values())
