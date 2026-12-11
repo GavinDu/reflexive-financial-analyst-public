@@ -75,7 +75,7 @@ def test_state_builder_shallowly_preserves_source_vintage_metadata():
         require_point_in_time=True,
     )
 
-    # The source receipt collection is immutable input metadata. Calendar
+    # The source receipt collection is treated as read-only input metadata. Calendar
     # alignment must not recursively clone the full receipt graph or mutate
     # the caller's frame while stripping attrs for pandas factor operations.
     assert panels["close"].attrs["source_vintage_records"] is source_records
