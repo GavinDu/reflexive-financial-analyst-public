@@ -45,6 +45,16 @@ def validated_price_shock_returns(
         raise ValueError("price-shock source values are not finite positive marks") from exc
     if not np.isfinite(values).all() or (values <= 0).any():
         raise ValueError("price-shock source values are not finite positive marks")
+    # Direct detector callers may bypass MVP preflight. Distinct int64/uint64
+    # source prices can collapse into the same binary64 mark and fabricate a
+    # zero one-step return, so require exact selected integer conversion.
+    for column_pos, dtype in enumerate(close.dtypes):
+        if getattr(dtype, "kind", "") in "iu":
+            originals = close.iloc[:, column_pos].to_numpy()
+            if any(int(converted) != int(original)
+                   for original, converted in zip(
+                       originals, values[:, column_pos], strict=True)):
+                raise ValueError("price-shock source integer price loses precision as float")
     # Never let pandas' historical pct_change default forward-fill an absent
     # price, manufacturing a zero return which then pollutes the z-score.
     with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
