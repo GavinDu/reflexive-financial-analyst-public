@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 
+from reflexive.research._clock_precision import require_microsecond_clock
 from reflexive.research.paper_event_ledger import (
     PaperLedgerPolicy,
     PaperOrder,
@@ -23,7 +24,6 @@ from reflexive.research.paper_fills import (
     simulate_limit_fill,
 )
 
-from reflexive.research._clock_precision import require_microsecond_clock
 
 
 def _utc(value: str) -> datetime:
