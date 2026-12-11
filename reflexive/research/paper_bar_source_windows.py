@@ -21,6 +21,8 @@ _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 def _clock(value: str) -> datetime:
     if type(value) is not str:
         raise ValueError("paper source requires typed aware clock")
+    if re.search(r"[.,][0-9]{7,}", value):
+        raise ValueError("clock precision exceeds supported microseconds")
     require_microsecond_clock(value)
     try:
         result = datetime.fromisoformat(value)
