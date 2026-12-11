@@ -104,7 +104,7 @@ def test_adversarial_current_view_adapter_cannot_backdate_future_fetched_news():
             assert "available_asof" in kwargs
             return [_event(fetched=7)]
 
-    with pytest.raises(ValueError, match="not observed by historical as-of cutoff"):
+    with pytest.raises(TypeError, match="original revision receipts"):
         events_from_newsdb(LyingStore(), _close(), available_asof=_at(5, 23))
 
 
