@@ -17,13 +17,21 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from data_loader.receipts import receipt_sha256
 
@@ -64,6 +72,15 @@ class NewsEvent(BaseModel):
     severity: float = Field(ge=0.0, le=1.0)  # expected market-moving magnitude
     reliability: float = Field(ge=0.0, le=1.0)  # source + corroboration trust
     fetched_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    source_version: str = "unknown"
+    source_revision_id: str = "unversioned"
+    vendor_first_available_at: datetime | None = None
+    vendor_first_available_attested: bool = False
+    availability_evidence_sha256: str | None = None
+    license_id: str = "unknown"
+    license_terms_sha256: str | None = None
+    redistribution_allowed: bool = False
+    attribution_required: bool = True
     dedup_key: str  # agent-computed, e.g. "reuters|2026-10-18|<slug>"
 
     @field_validator("sentiment", "severity", "reliability", mode="before")
@@ -83,9 +100,13 @@ class NewsEvent(BaseModel):
             raise ValueError("news factor metric must be finite")
         return value
 
-    @field_validator("published_at", "fetched_at", mode="before")
+    @field_validator(
+        "published_at", "fetched_at", "vendor_first_available_at", mode="before"
+    )
     @classmethod
     def _coerce_dt(cls, v):
+        if v is None:
+            return None
         if isinstance(v, str):
             v = datetime.fromisoformat(v)
         # A date-only or offset-naive vendor timestamp cannot be made
@@ -94,6 +115,87 @@ class NewsEvent(BaseModel):
         if not isinstance(v, datetime) or v.tzinfo is None:
             raise ValueError("news source timestamps require an explicit UTC offset")
         return v.astimezone(UTC)
+
+
+    @field_validator("availability_evidence_sha256", "license_terms_sha256")
+    @classmethod
+    def _metadata_hashes(cls, value):
+        if value is not None and not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("metadata evidence must be a lowercase SHA-256 digest")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_source_and_license_metadata(self):
+        if not self.source_version.strip() or not self.source_revision_id.strip():
+            raise ValueError("news source version and revision identity are required")
+        if not self.license_id.strip():
+            raise ValueError("news license identity is required")
+        if self.fetched_at < self.published_at:
+            raise ValueError("news fetched before source publication")
+        if self.vendor_first_available_at is not None:
+            if self.vendor_first_available_at < self.published_at:
+                raise ValueError("vendor first availability precedes news publication")
+            if self.fetched_at < self.vendor_first_available_at:
+                raise ValueError("news fetched before vendor first availability")
+        if self.vendor_first_available_attested:
+            if (
+                self.vendor_first_available_at is None
+                or self.availability_evidence_sha256 is None
+                or self.source_version.lower() == "unknown"
+                or self.source_revision_id.lower() == "unversioned"
+            ):
+                raise ValueError(
+                    "vendor first-availability attestation requires timestamp, "
+                    "source version, revision identity and evidence digest"
+                )
+        elif self.availability_evidence_sha256 is not None:
+            raise ValueError("unattested news availability cannot carry evidence digest")
+        if self.redistribution_allowed and self.license_terms_sha256 is None:
+            raise ValueError("news redistribution requires a pinned license terms digest")
+        return self
+
+    def to_source_vintage(self, ingested_at: datetime):
+        """Bind this event to the common source-vintage contract."""
+        from data_loader.source_vintage import make_source_vintage
+
+        payload_hash = hashlib.sha256(self.model_dump_json().encode("utf-8")).hexdigest()
+        return make_source_vintage(
+            source_id=self.source,
+            source_version=self.source_version,
+            observation_id=self.dedup_key,
+            event_time=self.published_at,
+            source_published_at=self.published_at,
+            first_available_at=(
+                self.vendor_first_available_at
+                if self.vendor_first_available_attested
+                else None
+            ),
+            ingested_at=ingested_at,
+            revision_id=self.source_revision_id,
+            license_id=self.license_id,
+            license_terms_sha256=self.license_terms_sha256,
+            redistribution_allowed=self.redistribution_allowed,
+            attribution_required=self.attribution_required,
+            content_sha256=payload_hash,
+            vendor_first_available_attested=self.vendor_first_available_attested,
+            availability_evidence_sha256=self.availability_evidence_sha256,
+        )
+
+
+def require_news_redistributable(
+    event: NewsEvent, *, attribution_provided: bool = False
+) -> None:
+    """Refuse redistribution without verified rights and required attribution."""
+    if not isinstance(attribution_provided, bool):
+        raise TypeError("attribution acknowledgement must be boolean")
+    if (
+        event.license_id.lower() in {"", "unknown", "unverified"}
+        or event.license_terms_sha256 is None
+        or not event.redistribution_allowed
+    ):
+        raise PermissionError("news source license does not authorize redistribution")
+    if event.attribution_required and not attribution_provided:
+        raise PermissionError("news source license requires attribution before redistribution")
 
 
 _SCHEMA = """
@@ -110,7 +212,16 @@ CREATE TABLE IF NOT EXISTS news_events (
     severity REAL NOT NULL,
     reliability REAL NOT NULL,
     fetched_at TEXT NOT NULL,
-    dedup_key TEXT UNIQUE NOT NULL
+    dedup_key TEXT UNIQUE NOT NULL,
+    source_version TEXT NOT NULL DEFAULT 'unknown',
+    source_revision_id TEXT NOT NULL DEFAULT 'unversioned',
+    vendor_first_available_at TEXT,
+    vendor_first_available_attested INTEGER NOT NULL DEFAULT 0,
+    availability_evidence_sha256 TEXT,
+    license_id TEXT NOT NULL DEFAULT 'unknown',
+    license_terms_sha256 TEXT,
+    redistribution_allowed INTEGER NOT NULL DEFAULT 0,
+    attribution_required INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_news_published ON news_events(published_at);
 CREATE INDEX IF NOT EXISTS idx_news_type ON news_events(event_type);
@@ -145,6 +256,26 @@ class NewsDB:
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(_SCHEMA)
+        current_columns = {
+            row[1] for row in self.conn.execute("PRAGMA table_info(news_events)")
+        }
+        current_migrations = {
+            "source_version": "TEXT NOT NULL DEFAULT 'unknown'",
+            "source_revision_id": "TEXT NOT NULL DEFAULT 'unversioned'",
+            "vendor_first_available_at": "TEXT",
+            "vendor_first_available_attested": "INTEGER NOT NULL DEFAULT 0",
+            "availability_evidence_sha256": "TEXT",
+            "license_id": "TEXT NOT NULL DEFAULT 'unknown'",
+            "license_terms_sha256": "TEXT",
+            "redistribution_allowed": "INTEGER NOT NULL DEFAULT 0",
+            "attribution_required": "INTEGER NOT NULL DEFAULT 1",
+        }
+        for name, definition in current_migrations.items():
+            if name not in current_columns:
+                self.conn.execute(
+                    f"ALTER TABLE news_events ADD COLUMN {name} {definition}"
+                )
+        self.conn.commit()
         columns = {
             row[1]
             for row in self.conn.execute("PRAGMA table_info(news_event_revisions)")
@@ -279,15 +410,27 @@ class NewsDB:
             """INSERT INTO news_events
                (id, published_at, source, url, headline, summary, entities,
                 event_type, sentiment, severity, reliability, fetched_at,
-                dedup_key)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                dedup_key, source_version, source_revision_id,
+                vendor_first_available_at, vendor_first_available_attested,
+                availability_evidence_sha256, license_id, license_terms_sha256,
+                redistribution_allowed, attribution_required)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(dedup_key) DO UPDATE SET
                  published_at=excluded.published_at, source=excluded.source,
                  url=excluded.url, headline=excluded.headline,
                  summary=excluded.summary, entities=excluded.entities,
                  event_type=excluded.event_type, sentiment=excluded.sentiment,
                  severity=excluded.severity, reliability=excluded.reliability,
-                 fetched_at=excluded.fetched_at""",
+                 fetched_at=excluded.fetched_at,
+                 source_version=excluded.source_version,
+                 source_revision_id=excluded.source_revision_id,
+                 vendor_first_available_at=excluded.vendor_first_available_at,
+                 vendor_first_available_attested=excluded.vendor_first_available_attested,
+                 availability_evidence_sha256=excluded.availability_evidence_sha256,
+                 license_id=excluded.license_id,
+                 license_terms_sha256=excluded.license_terms_sha256,
+                 redistribution_allowed=excluded.redistribution_allowed,
+                 attribution_required=excluded.attribution_required""",
             (
                 eid,
                 ev.published_at.isoformat(),
@@ -302,6 +445,17 @@ class NewsDB:
                 ev.reliability,
                 ev.fetched_at.isoformat(),
                 ev.dedup_key,
+                ev.source_version,
+                ev.source_revision_id,
+                ev.vendor_first_available_at.isoformat()
+                if ev.vendor_first_available_at is not None
+                else None,
+                int(ev.vendor_first_available_attested),
+                ev.availability_evidence_sha256,
+                ev.license_id,
+                ev.license_terms_sha256,
+                int(ev.redistribution_allowed),
+                int(ev.attribution_required),
             ),
         )
         self._insert_revision(ev, eid, when)
@@ -468,8 +622,8 @@ class NewsDB:
         # revision records then filter/sort in UTC before applying LIMIT
         # or the requested entity filter; never truncate eligible results.
         out = [
-            self._row_to_event(r)
-            for r in self.conn.execute("SELECT * FROM news_events").fetchall()
+            event
+            for event, _ in self._selected_revisions_asof(self._observed_at()).values()
         ]
         if since is not None:
             cutoff = _aware(since)
@@ -559,7 +713,56 @@ class NewsDB:
         d = dict(r)
         d["entities"] = json.loads(d["entities"] or "[]")
         d["event_type"] = EventType(d["event_type"])
+        d["vendor_first_available_attested"] = bool(
+            d.get("vendor_first_available_attested", False)
+        )
+        d["redistribution_allowed"] = bool(d.get("redistribution_allowed", False))
+        d["attribution_required"] = bool(d.get("attribution_required", True))
         return NewsEvent(**d)
+
+    def query_source_use_receipts(
+        self, *, available_asof: datetime, **filters
+    ):
+        """Return content-addressed source-use receipts for a news PIT snapshot."""
+        from data_loader.source_vintage import select_asof_vintage
+
+        cutoff = _aware(available_asof)
+        receipts = []
+        for event, recorded_at in self.query_with_receipts(
+            available_asof=cutoff, **filters
+        ):
+            vintage = event.to_source_vintage(recorded_at)
+            receipts.append(
+                select_asof_vintage(
+                    [vintage],
+                    observation_id=event.dedup_key,
+                    decision_asof=cutoff,
+                    source_id=event.source,
+                    require_vendor_attestation=event.vendor_first_available_attested,
+                    allow_local_first_observed=not event.vendor_first_available_attested,
+                )
+            )
+        return receipts
+
+    def query_for_distribution(
+        self,
+        *,
+        available_asof: datetime | None = None,
+        attribution_provided: bool = False,
+        **filters,
+    ) -> list[NewsEvent]:
+        """Return news only when rights and attribution requirements are met."""
+        cutoff = self._observed_at() if available_asof is None else _aware(available_asof)
+        from data_loader.source_vintage import require_redistributable
+
+        receipts = self.query_source_use_receipts(
+            available_asof=cutoff, **filters
+        )
+        for receipt in receipts:
+            require_redistributable(
+                receipt, attribution_provided=attribution_provided
+            )
+        return self.query(available_asof=cutoff, **filters)
 
     def close(self):
         self.conn.close()
@@ -656,16 +859,36 @@ def top_news_events(
     db = NewsDB(path)
     try:
         since = datetime.now(UTC) - pd.Timedelta(days=since_days)
-        evs = db.query(since=since, min_severity=min_severity, limit=limit)
+        evs = db.query_for_distribution(
+            available_asof=datetime.now(UTC),
+            attribution_provided=True,
+            since=since,
+            min_severity=min_severity,
+            limit=limit,
+        )
         return [
             {
                 "published_at": e.published_at.strftime("%Y-%m-%d"),
                 "source": e.source,
+                "url": e.url,
                 "headline": e.headline,
                 "event_type": e.event_type.value,
                 "sentiment": round(e.sentiment, 2),
                 "severity": round(e.severity, 2),
                 "entities": e.entities,
+                "source_version": e.source_version,
+                "source_revision_id": e.source_revision_id,
+                "vendor_first_available_at": (
+                    e.vendor_first_available_at.isoformat()
+                    if e.vendor_first_available_at is not None
+                    else None
+                ),
+                "vendor_first_available_attested": e.vendor_first_available_attested,
+                "availability_evidence_sha256": e.availability_evidence_sha256,
+                "license_id": e.license_id,
+                "license_terms_sha256": e.license_terms_sha256,
+                "redistribution_allowed": e.redistribution_allowed,
+                "attribution_required": e.attribution_required,
             }
             for e in evs
         ]

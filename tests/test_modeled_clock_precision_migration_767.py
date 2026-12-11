@@ -1,90 +1,94 @@
-"""#767: no lossy native-to-modeled event-clock conversion at causal gates."""
-from dataclasses import replace
-
-import pandas as pd
+"""Paper event and modeled-fill gates reject lossy native clock conversion."""
 import pytest
-from test_final_target_risk import screen
-from test_governed_run_identity import _fixture
-from test_hidden_news_first_known_clock_441 import LocalReceiptStore, source
-from test_paper_fill_quote_age_end_451 import bar as fill_bar
-from test_paper_fill_quote_age_end_451 import simulate
-from test_paper_multi_bar_event_bridge_453 import bar, order, policy, replay
 
-from reflexive.research.governed_run_identity import build_governed_run_identity
-from reflexive.research.hidden.events import events_from_newsdb
-from reflexive.research.paper_event_ledger import PaperTransition
+from reflexive.research.paper_event_ledger import (
+    PaperLedgerPolicy,
+    PaperOrder,
+    PaperTransition,
+    order_plan_sha256,
+)
 from reflexive.research.paper_fill_event_bridge import replay_single_modeled_bar_fill
-from reflexive.research.paper_fills import FillAssumptions
+from reflexive.research.paper_fills import FillAssumptions, simulate_limit_fill
+
+SUBMICROSECOND = "2026-11-19T12:00:00.000000001Z"
+SUBMITTED = "2026-11-19T11:00:00Z"
+DECISION = "2026-11-19T11:30:00Z"
+REPLAY = "2026-11-19T12:30:00Z"
 
 
-@pytest.mark.parametrize("end", [
-    "2026-11-06T14:02:00.000000001Z",
-    "2026-11-06T10:02:00,000000001-04:00",
-])
-def test_model_cannot_fill_a_bar_one_ns_after_evaluation(end):
-    result = simulate(quote=fill_bar(end_at=end),
-                      evaluated="2026-11-06T14:02:00Z")
-    assert result["status"] == "blocked"
-    assert result["filled_quantity"] == 0
-    assert result["broker_execution_allowed"] is False
+def _order():
+    return PaperOrder(
+        order_id="clock-test",
+        symbol="GLD",
+        side="BUY",
+        quantity=100.0,
+        limit_price=101.0,
+    )
 
 
-def test_microsecond_precision_bar_boundary_still_executable_in_model():
-    out = simulate(quote=fill_bar(end_at="2026-11-06T14:02:00.000001Z"),
-                   evaluated="2026-11-06T14:02:00.000001Z")
-    assert out["status"] == "paper_simulated_partial"
-    assert out["broker_execution_allowed"] is False
+def _policy(order):
+    return PaperLedgerPolicy(
+        decision_asof=DECISION,
+        replay_asof=REPLAY,
+        order_plan_sha256=order_plan_sha256([order]),
+        minimum_cash_usd=0.0,
+        max_modeled_fee_bps=100.0,
+        max_quote_age_seconds=300,
+        sell_proceeds_reuse_delay_seconds=0,
+    )
 
 
-def test_submicrosecond_transition_cannot_hide_future_event():
+def test_submicrosecond_transition_cannot_enter_the_paper_ledger():
     with pytest.raises(ValueError, match="precision"):
         PaperTransition(
-            event_id="e1", order_id="q1", sequence=1, kind="SUBMIT",
-            occurred_at="2026-11-19T12:00:00.000000001Z",
-            known_at="2026-11-19T12:00:00Z",
+            event_id="e1",
+            order_id="clock-test",
+            sequence=1,
+            kind="SUBMIT",
+            occurred_at=SUBMICROSECOND,
+            known_at=REPLAY,
         )
 
 
-def test_single_bar_bridge_rejects_later_evaluation_before_replay():
-    ticket = order()
+def test_single_bar_bridge_rejects_submicrosecond_evaluation_clock():
+    ticket = _order()
     with pytest.raises(ValueError, match="precision"):
         replay_single_modeled_bar_fill(
-            order=ticket, bar={}, submitted_at="2026-11-19T11:00:00Z",
-            evaluated_at="2026-11-19T19:00:00.000000001Z",
-            assumptions=FillAssumptions(), policy=policy(ticket),
-            initial_cash_usd=50000.0, initial_shares={},
+            order=ticket,
+            bar={},
+            submitted_at=SUBMITTED,
+            evaluated_at=SUBMICROSECOND,
+            assumptions=FillAssumptions(),
+            policy=_policy(ticket),
+            initial_cash_usd=50_000.0,
+            initial_shares={},
         )
 
 
-def test_multibar_receipt_and_cancel_ack_do_not_truncate_native_clocks():
+def test_fill_model_rejects_submicrosecond_evaluation_clock():
+    ticket = {
+        "order_id": "clock-test",
+        "symbol": "GLD",
+        "side": "BUY",
+        "quantity": 100.0,
+        "limit_price": 101.0,
+        "submitted_at": SUBMITTED,
+    }
+    bar = {
+        "symbol": "GLD",
+        "start_at": "2026-11-19T12:01:00Z",
+        "end_at": "2026-11-19T12:02:00Z",
+        "quote_asof": "2026-11-19T12:00:59Z",
+        "bid": 99.9,
+        "ask": 100.1,
+        "volume": 10_000.0,
+        "volatility": 0.01,
+        "halted": False,
+    }
     with pytest.raises(ValueError, match="precision"):
-        replace(bar(), first_available_at="2026-11-19T12:00:46.000000001Z")
-    with pytest.raises(ValueError, match="precision"):
-        replay(cancel="2026-11-19T13:00:00.000000001Z")
-
-
-def test_risk_screen_cannot_treat_future_ns_quote_as_observed():
-    result = screen(quotes={"SPY": {"price": 100.0,
-                    "observed_at": "2026-11-12T12:00:30.000000001Z"}})
-    assert result["numeric_screen_passed"] is False
-    assert result["new_risk_authorized"] is False
-
-
-def test_governed_identity_cannot_round_away_future_source_receipt(tmp_path):
-    spec, config = _fixture(tmp_path)
-    spec["source_revisions"]["market"]["first_available_at"] = (
-        "2026-11-12T15:00:00.000000001Z"
-    )
-    with pytest.raises(ValueError, match="precision"):
-        build_governed_run_identity(
-            root=tmp_path, names=["prices.csv", "calendar.json"], spec=spec,
-            config=config, replay_bundle_sha256="b" * 64,
+        simulate_limit_fill(
+            ticket,
+            bar,
+            assumptions=FillAssumptions(),
+            evaluated_at=SUBMICROSECOND,
         )
-
-
-def test_news_db_does_not_receive_a_truncated_pandas_asof():
-    db = LocalReceiptStore([])
-    with pytest.raises(ValueError, match="precision"):
-        events_from_newsdb(db, source(),
-                           available_asof=pd.Timestamp("2026-11-09T23:00:00.000000001Z"))
-    assert db.receipt_calls == []

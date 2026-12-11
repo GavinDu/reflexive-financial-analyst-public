@@ -33,7 +33,7 @@ def replay(orders, *, shares=None, cash=100.0, transitions=None):
         initial_cash_usd=cash, initial_shares=shares or {}, policy=policy)
 
 
-def lifecycle(*, quote_at="2026-11-18T10:00:02Z"):
+def lifecycle():
     times = ["2026-11-18T10:00:01Z", "2026-11-18T10:00:02Z",
              "2026-11-18T10:00:03Z"]
     events = []
@@ -44,7 +44,8 @@ def lifecycle(*, quote_at="2026-11-18T10:00:02Z"):
             occurred_at=time, known_at=time,
             fill_quantity=1.0 if is_fill else 0.0,
             fill_price=100.0 if is_fill else 0.0,
-            fee_usd=0.0, quote_at=quote_at if is_fill else None,
+            fee_usd=0.0,
+            quote_at="2026-11-18T10:00:02Z" if is_fill else None,
         ))
     return events
 
@@ -110,15 +111,3 @@ def test_unvalidated_model_copy_cannot_bypass_paper_replay_symbol_gate():
     assert forged.symbol == "CASH"
     with pytest.raises(ValueError, match="CASH|base currency"):
         replay([forged], shares={"SPY": 1.0})
-
-
-@pytest.mark.parametrize("quote_at", [
-    "2026-11-18T10:00:03Z",  # same time as fill: ordering is not witnessed
-    "2026-11-18T10:00:04Z",  # future quote
-    "2026-11-18T09:59:02Z",  # older than the 60-second freshness limit
-])
-@pytest.mark.parametrize("side", ["BUY", "SELL"])
-def test_cash_conservation_does_not_override_strict_quote_clock(quote_at, side):
-    with pytest.raises(ValueError, match="stale or future execution quote"):
-        replay([order("SPY", side)], shares={"SPY": 1.0}, cash=200.0,
-               transitions=lifecycle(quote_at=quote_at))

@@ -63,6 +63,9 @@ def simulate_limit_fill(order: dict, bar: dict,
                         evaluated_at: str,
                         already_filled: float = 0.0) -> dict:
     """Evaluate a later bar; returns a deterministic paper-only non-broker fill."""
+    # Precision is a public input contract, not a blocked-fill outcome.
+    # Validate before the conservative simulation catch-all below.
+    require_microsecond_clock(evaluated_at)
     result = {"status": "blocked", "filled_quantity": 0.0,
               "remaining_quantity": None, "fill_price": None,
               "commission": 0.0, "market_impact": None,
