@@ -279,26 +279,23 @@ def test_db_roundtrip_of_validated_batch(tmp_path):
 def test_news_event_timezone_maps_to_next_ny_trading_session(tmp_path):
     from reflexive.research.hidden.events import events_from_newsdb
 
-    db = NewsDB(tmp_path / "news.sqlite3")
-    # Sunday 22:00 UTC is Sunday 18:00 in New York: before Monday's session.
-    db.upsert(_ev(published_at=datetime(2026, 10, 19, 2, tzinfo=UTC)))
+    published = datetime(2026, 10, 19, 2, tzinfo=UTC)  # Sunday 22:00 in New York
+    ingested = datetime(2026, 10, 19, 19, tzinfo=UTC)  # before Monday's 16:00 NY close
+    db = NewsDB(tmp_path / "news.sqlite3", clock=lambda: ingested)
+    db.upsert(_ev(published_at=published, fetched_at=published))
     close = pd.DataFrame(
         {"SPY": [100.0, 101.0]},
-        index=pd.to_datetime(["2026-10-19", "2026-10-20"]),
+        index=pd.to_datetime(["2026-10-19T20:00:00Z", "2026-10-20T20:00:00Z"]),
     )
-    # This test checks NY session mapping for a PRESENT-day snapshot,
-    # not a historically available Oct 19 decision. The mock article was
-    # actually ingested now; require an explicit after-ingestion cutoff.
     events = events_from_newsdb(
         db,
         close,
-        available_asof=datetime.now(UTC) + timedelta(minutes=1),
+        available_asof=datetime(2026, 10, 19, 21, tzinfo=UTC),
     )
     db.close()
 
     assert len(events) == 1
-    assert events[0]["date"] == pd.Timestamp("2026-10-19")
-
+    assert events[0]["date"] == close.index[0]
 
 def test_macro_alignment_is_point_in_time():
     """A macro print must not appear before its release lag elapses
