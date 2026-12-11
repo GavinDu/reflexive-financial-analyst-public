@@ -206,7 +206,8 @@ def _score(
     for h in hypotheses:
         hid = h["id"]
         log_mass[hid] = math.log(_numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0))
-        for family, candidates in by_hyp[hid].items():
+        for family in sorted(by_hyp[hid]):
+            candidates = by_hyp[hid][family]
             strength = max(abs(item["log_likelihood_ratio"]) for item in candidates)
             strongest = [
                 item for item in candidates
@@ -230,7 +231,7 @@ def _score(
                     }
                 )
                 continue
-            detail = strongest[0]  # preserve deterministic source observation order
+            detail = min(strongest, key=lambda item: item["id"])
             log_mass[hid] += detail["log_likelihood_ratio"]
             details[hid].append(detail)
     highest = max(log_mass.values())
@@ -238,6 +239,8 @@ def _score(
     total = math.fsum(scaled.values())
     if not math.isfinite(total) or total <= 0:
         raise ValueError("evidence produced no valid posterior mass")
+    for rows in contested.values():
+        rows.sort(key=lambda item: item["family"])
     return {hid: value / total for hid, value in scaled.items()}, details, contested
 
 
