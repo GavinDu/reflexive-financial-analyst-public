@@ -6,6 +6,7 @@ is ever observed or implied by this bridge.
 """
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -21,7 +22,6 @@ from reflexive.research.paper_event_ledger import (
 from reflexive.research.paper_fills import (
     FillAssumptions,
     simulate_limit_fill,
-
 )
 
 
