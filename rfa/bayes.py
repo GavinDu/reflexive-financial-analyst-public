@@ -336,12 +336,12 @@ def apply(doc: dict[str, Any]) -> dict[str, Any]:
                     contradict,
                 )
             ),
-            "supporting_observations": [
+            "supporting_observations": sorted(
                 x["id"] for x in details[hid] if x["result"] == "support"
-            ],
-            "contradicting_observations": [
+            ),
+            "contradicting_observations": sorted(
                 x["id"] for x in details[hid] if x["result"] == "contradict"
-            ],
+            ),
             "evidence_families_used": sorted({x["family"] for x in details[hid]}),
             "contested_evidence_families": contested[hid],
         }
