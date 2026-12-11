@@ -259,12 +259,21 @@ def build_state_from_frames(
         "allow_unattested_synthetic", False
     )
 
-    # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
-    close = align_to_trading_calendar(close)
-    # Keep the caller's frame untouched when factor operations temporarily
-    # drop pandas attrs below. A shallow data copy is sufficient because the
-    # factor calculations do not mutate the price values.
-    close = close.copy(deep=False)
+    # Pandas deep-copies DataFrame.attrs during both .loc and .copy(),
+    # even when the data copy is shallow. Source-vintage metadata can contain
+    # tens of thousands of immutable receipts, so detach attrs before calendar
+    # alignment/copy and restore them as shallow mappings. This keeps the
+    # caller's frame intact without recursively copying every receipt.
+    input_close = close
+    input_close_attrs = dict(input_close.attrs)
+    input_close.attrs = {}
+    try:
+        # mixed 24/7 + exchange panels: keep exchange sessions only (see helper)
+        close = align_to_trading_calendar(input_close)
+        close = close.copy(deep=False)
+    finally:
+        input_close.attrs = dict(input_close_attrs)
+    close.attrs = dict(input_close_attrs)
     profile_mark("calendar_alignment")
     price_source_use_receipts = []
     if price_vintage_records is None:
