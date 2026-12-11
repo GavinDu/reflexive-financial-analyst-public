@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .event_car import ArithmeticResidualCAR, cumulative_arithmetic_event_residual
+from .price_shock_source import validated_price_shock_returns
 
 
 @dataclass
@@ -57,7 +58,8 @@ def detect_price_shocks(close: pd.DataFrame, z_thresh: float = 3.0,
     Nearby shock days (within merge_days) merge into one event dated at the
     max-shock day. Returns raw dicts; use make_events() to attach responses.
     """
-    rets = close.pct_change()
+    rets = validated_price_shock_returns(
+        close, z_thresh=z_thresh, min_assets=min_assets, merge_days=merge_days)
     z = (rets - rets.rolling(252, min_periods=63).mean()) / \
         rets.rolling(252, min_periods=63).std()
     breadth = (z.abs() > z_thresh).sum(axis=1)
