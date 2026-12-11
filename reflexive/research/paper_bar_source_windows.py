@@ -13,12 +13,17 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from math import isfinite
 
+from reflexive.research._clock_precision import require_microsecond_clock
+
 _ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
 def _clock(value: str) -> datetime:
     if type(value) is not str:
         raise ValueError("paper source requires typed aware clock")
+    if re.search(r"[.,][0-9]{7,}", value):
+        raise ValueError("clock precision exceeds supported microseconds")
+    require_microsecond_clock(value)
     try:
         result = datetime.fromisoformat(value)
     except ValueError as exc:
