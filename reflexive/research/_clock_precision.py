@@ -15,6 +15,8 @@ def require_microsecond_clock(value: object) -> None:
     """Reject nonliteral strings and unsupported clock or offset precision."""
     if type(value) is not str:
         raise ValueError("clock requires a literal offset-aware string")
+    if "Z" in value[:-1]:
+        raise ValueError("clock contains embedded Z")
     time_part = value.split("T", 1)[-1]
     for separator in (".", ","):
         if separator not in time_part:
