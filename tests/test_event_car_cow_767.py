@@ -53,11 +53,18 @@ def test_all_missing_window_is_not_zero():
     assert not result.mature_all_assets
 
 
-@pytest.mark.parametrize("bad", [True, "0.01", np.inf])
-def test_owned_arrays_do_not_coerce_corruption(bad):
+@pytest.mark.parametrize("bad", [True, "0.01"])
+def test_owned_arrays_reject_non_numeric_corruption_types(bad):
     source = frame().astype(object)
     source.iloc[2, 0] = bad
-    with pytest.raises(ValueError, match="numeric|infinite"):
+    with pytest.raises(TypeError, match="numeric"):
+        car(source, source.index[0])
+
+
+def test_owned_arrays_reject_nonfinite_numeric_corruption():
+    source = frame().astype(object)
+    source.iloc[2, 0] = np.inf
+    with pytest.raises(ValueError, match="infinite"):
         car(source, source.index[0])
 
 
