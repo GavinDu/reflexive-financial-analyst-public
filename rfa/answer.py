@@ -226,34 +226,38 @@ def _scenario_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
     q = _question_mapping(doc)
     if q.get("kind") != "market_crash_scenario":
         return []
+    hypotheses = doc.get("hypotheses", {})
+    hypothesis_rows = (
+        hypotheses.get("hypotheses", []) if isinstance(hypotheses, dict) else []
+    )
+    hypothesis_ids = [
+        hypothesis.get("id")
+        for hypothesis in hypothesis_rows
+        if isinstance(hypothesis, dict) and isinstance(hypothesis.get("id"), str)
+    ]
+    defaults = [
+        {"H1": "support", "H2": "support", "H3": "support"},
+        {"H1": "support", "H2": "support", "H3": "support"},
+        {"H1": "support", "H2": "unknown", "H3": "support"},
+    ]
+    if hypothesis_ids != ["H1", "H2", "H3"]:
+        defaults = [{ident: "unknown" for ident in hypothesis_ids} for _ in defaults]
+    specs = [
+        ("scenario:liquidity-shock", 2.5, 0.6, "scenario-assumption:liquidity-shock"),
+        ("scenario:crypto-leverage", 3.0, 0.65, "scenario-assumption:crypto-leverage"),
+        ("scenario:gold-defense", 1.8, 0.5, "scenario-assumption:gold-defense"),
+    ]
     return [
         {
-            "id": "scenario:liquidity-shock",
+            "id": ident,
             "family": "scenario",
             "observed": False,
-            "likelihood_ratio": 2.5,
-            "reliability": 0.6,
-            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
-            "source_id": "scenario-assumption:liquidity-shock",
-        },
-        {
-            "id": "scenario:crypto-leverage",
-            "family": "scenario",
-            "observed": False,
-            "likelihood_ratio": 3.0,
-            "reliability": 0.65,
-            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
-            "source_id": "scenario-assumption:crypto-leverage",
-        },
-        {
-            "id": "scenario:gold-defense",
-            "family": "scenario",
-            "observed": False,
-            "likelihood_ratio": 1.8,
-            "reliability": 0.5,
-            "hypothesis_results": {"H1": "support", "H2": "unknown", "H3": "support"},
-            "source_id": "scenario-assumption:gold-defense",
-        },
+            "likelihood_ratio": likelihood,
+            "reliability": reliability,
+            "hypothesis_results": result,
+            "source_id": source_id,
+        }
+        for (ident, likelihood, reliability, source_id), result in zip(specs, defaults)
     ]
 
 
