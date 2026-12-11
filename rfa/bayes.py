@@ -198,9 +198,12 @@ def _score(
                     "likelihood_ratio": round(lr, 6),
                     "log_likelihood_ratio": log_lr,
                     "reliability": reliability,
-                    "source_priority": 0 if any(
-                        token in str(item.get("source_family", item.get("family", ""))).casefold()
-                        for token in ("copy", "syndication", "aggregator", "repost")
+                    "source_priority": 0 if (
+                        item.get("source_family") == "news_unverified_single_family"
+                        or any(
+                            token in str(item.get("source_family", item.get("family", ""))).casefold()
+                            for token in ("copy", "syndication", "aggregator", "repost")
+                        )
                     ) else 1,
                 }
             )
