@@ -11,16 +11,16 @@ from rfa.scenarios import apply
 
 
 @pytest.mark.parametrize("source", ["[]", "null", "true", "7", '"text"'])
-def test_json_ingress_non_object_remains_value_error(source):
-    with pytest.raises(ValueError, match="RFA input must be one JSON object") as error:
+def test_json_ingress_non_object_remains_type_error(source):
+    with pytest.raises(TypeError, match="RFA input must be one JSON object") as error:
         load_json_object(source)
-    assert type(error.value) is ValueError
+    assert type(error.value) is TypeError
 
 
-def test_binary_stream_remains_value_error():
-    with pytest.raises(ValueError, match="RFA JSON document must be UTF-8 text") as error:
+def test_binary_stream_remains_type_error():
+    with pytest.raises(TypeError, match="RFA JSON document must be UTF-8 text") as error:
         load_json_object(io.BytesIO(b"{}"))
-    assert type(error.value) is ValueError
+    assert type(error.value) is TypeError
 
 
 @pytest.mark.parametrize("field", ["policy", "market", "scenarios"])
