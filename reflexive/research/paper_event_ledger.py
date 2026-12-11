@@ -15,6 +15,7 @@ from decimal import ROUND_CEILING, Decimal, localcontext
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
 from reflexive.research._clock_precision import require_microsecond_clock
 
 
