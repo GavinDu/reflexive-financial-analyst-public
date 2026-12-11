@@ -43,6 +43,7 @@ def _policy(order, *, pinned=None, max_fee=100.0, replay_at="2026-11-06T14:04:00
 
 def _bar(**updates):
     return {
+        "symbol": "GLD",
         "start_at": "2026-11-06T14:01:00Z",
         "end_at": "2026-11-06T14:02:00Z",
         "quote_asof": "2026-11-06T14:00:59Z",
