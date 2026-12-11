@@ -19,7 +19,7 @@ def test_parkinson_volatility_vectorized_matches_rolling_reference():
     )[("SPY", "vol_parkinson")]
     log_hl = np.log(high["SPY"] / low["SPY"])
     expected = log_hl.rolling(21).apply(
-        lambda values: np.sqrt(np.mean(values**2) / np.log(2)) * np.sqrt(252),
+        lambda values: np.sqrt(np.mean(values**2) / (4.0 * np.log(2.0))) * np.sqrt(252),
         raw=False,
     )
 
