@@ -292,7 +292,7 @@ def events_from_newsdb(
         raise ValueError("hidden news requires one observed source session per UTC day")
     query_receipts = getattr(db, "query_with_receipts", None)
     if not callable(query_receipts):
-        raise ValueError("hidden news requires original revision receipts")
+        raise TypeError("hidden news requires original revision receipts")
     revisions = query_receipts(
         min_severity=min_severity, limit=2000,
         available_asof=cutoff.to_pydatetime())
