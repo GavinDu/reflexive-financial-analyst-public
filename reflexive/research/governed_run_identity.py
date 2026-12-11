@@ -16,8 +16,8 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from reflexive.research.artifact_inventory import freeze_inventory, verify_inventory
 from reflexive.research._clock_precision import require_microsecond_clock
+from reflexive.research.artifact_inventory import freeze_inventory, verify_inventory
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
