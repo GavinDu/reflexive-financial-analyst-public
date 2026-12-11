@@ -60,3 +60,25 @@ def test_point_in_time_state_rejects_price_panel_without_vintage_receipts():
             panels["macro"],
             require_point_in_time=True,
         )
+
+def test_state_builder_shallowly_preserves_source_vintage_metadata():
+    panels = make_synthetic_bars(years=1)
+    source_records = panels["close"].attrs["source_vintage_records"]
+    decision_clock = panels["close"].attrs["decision_asof_index"]
+
+    state = build_state_from_frames(
+        panels["close"],
+        panels["volume"],
+        panels["ohlc"],
+        panels["macro"],
+        require_point_in_time=True,
+    )
+
+    # The source receipt collection is immutable input metadata. Calendar
+    # alignment must not recursively clone the full receipt graph or mutate
+    # the caller's frame while stripping attrs for pandas factor operations.
+    assert panels["close"].attrs["source_vintage_records"] is source_records
+    assert panels["close"].attrs["decision_asof_index"] is decision_clock
+    assert state.close.attrs is not panels["close"].attrs
+    assert state.close.attrs["source_vintage_records"] is source_records
+    assert state.close.attrs["decision_asof_index"] is decision_clock
