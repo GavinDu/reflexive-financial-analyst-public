@@ -263,8 +263,10 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
         f"- E2E-relevant branches: **{summary['e2e_relevant_branch_count']}**",
         f"- Branches with open PRs: **{summary['branches_with_open_prs']}**",
         "",
-        "Content changes are computed by comparing current Git trees directly. "
-        "Ancestry and ahead/behind values are operational metadata only.",
+        (
+            "Content changes are computed by comparing current Git trees directly. "
+            "Ancestry and ahead/behind values are operational metadata only."
+        ),
         "",
         "## Ancestry classification (metadata only)",
         "",
@@ -289,7 +291,6 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
             f"[#{pr['number']}]({pr['url']})"
             for pr in row["open_pull_requests"]
         ) or "—"
-        subject = row["last_commit_subject"].replace("|", "\\|")
         lines.append(
             f"| `{row['branch']}` | `{row['head_sha'][:12]}` | "
             f"`{row['tree_sha'][:12]}` | {row['file_count']} | "
