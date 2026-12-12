@@ -451,6 +451,8 @@ def _decision_clock(doc: dict[str, Any]) -> datetime:
         if not isinstance(value, str):
             raise TypeError("decision asof must be an offset-aware string")
         try:
+            if "Z" in value[:-1]:
+                raise ValueError("decision clock contains embedded Z")
             dt = datetime.fromisoformat(value)
         except (ValueError, OverflowError) as exc:
             raise ValueError("invalid decision asof") from exc

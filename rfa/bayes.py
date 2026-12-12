@@ -61,18 +61,28 @@ def _source_family(item: dict[str, Any]) -> str:
 def _numeric(value: object, name: str, minimum: float, maximum: float) -> float:
     if type(value) not in (float, int):
         raise ValueError(f"{name} requires a finite JSON number")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} outside conservative finite bounds") from exc
     if not math.isfinite(result) or not minimum <= result <= maximum:
         raise ValueError(f"{name} outside conservative finite bounds")
     return result
 
 
 def _evidence(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    block = doc.get("evidence") or {}
-    values = block.get("observations", []) if isinstance(block, dict) else []
+    block = doc.get("evidence", {})
+    if not isinstance(block, dict):
+        raise ValueError("evidence must be an object")  # noqa: TRY004 - preserve the RFA input contract
+    values = block.get("observations", [])
     if not isinstance(values, list):
-        raise TypeError("evidence.observations must be a list")
+        raise ValueError("evidence.observations must be a list")  # noqa: TRY004 - preserve the RFA input contract
     return values
+
+
+def observation_inventory(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read the caller-provided evidence inventory without coercion."""
+    return _evidence(doc)
 
 
 def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
@@ -119,7 +129,10 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
                 f"{obs_id} references unknown hypotheses: {sorted(unknown)}"
             )
         for value in result_map.values():
-            if value not in {"support", "contradict", "unknown"}:
+            if (
+                type(value) is not str
+                or value not in {"support", "contradict", "unknown"}
+            ):
                 raise ValueError(f"{obs_id} has invalid hypothesis result {value!r}")
         if item["observed"] and (
             "likelihood_ratio" not in item or "reliability" not in item
@@ -147,14 +160,19 @@ def _score(
     hypotheses: list[dict[str, Any]],
     evidence: list[dict[str, Any]],
     excluded_family: str | None = None,
-) -> tuple[dict[str, float], dict[str, list[dict[str, Any]]]]:
+) -> tuple[
+    dict[str, float],
+    dict[str, list[dict[str, Any]]],
+    dict[str, list[dict[str, Any]]],
+]:
     # One strongest observation per evidence family prevents price, close,
     # persistence, and benchmark-adjusted return from counting as independent
     # proof of the same market move.
-    by_hyp: dict[str, dict[str, tuple[float, dict[str, Any]]]] = {
+    by_hyp: dict[str, dict[str, list[dict[str, Any]]]] = {
         h["id"]: {} for h in hypotheses
     }
     details: dict[str, list[dict[str, Any]]] = {h["id"]: [] for h in hypotheses}
+    contested: dict[str, list[dict[str, Any]]] = {h["id"]: [] for h in hypotheses}
     for item in evidence:
         # False is a research request, not a historical observation.
         if item["observed"] is not True:
@@ -171,27 +189,59 @@ def _score(
             lr = _effective_lr(
                 raw_lr if result == "support" else 1.0 / raw_lr, reliability
             )
-            candidate = (
-                abs(math.log(lr)),
+            log_lr = math.log(lr)
+            by_hyp[hid].setdefault(family, []).append(
                 {
                     "id": item["id"],
                     "family": family,
                     "result": result,
                     "likelihood_ratio": round(lr, 6),
-                    "log_likelihood_ratio": math.log(lr),
+                    "log_likelihood_ratio": log_lr,
                     "reliability": reliability,
-                },
+                    "source_priority": 0 if (
+                        item.get("source_family") == "news_unverified_single_family"
+                        or any(
+                            token in str(item.get("source_family", item.get("family", ""))).casefold()
+                            for token in ("copy", "syndication", "aggregator", "repost")
+                        )
+                    ) else 1,
+                }
             )
-            prior = by_hyp[hid].get(family)
-            if prior is None or candidate[0] > prior[0]:
-                by_hyp[hid][family] = candidate
     # Numeric log-sum-exp avoids overflow from many otherwise valid
     # hypothesis evidence families, without clipping an optimistic result.
     log_mass = {}
     for h in hypotheses:
         hid = h["id"]
         log_mass[hid] = math.log(_numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0))
-        for _strength, detail in by_hyp[hid].values():
+        for family in sorted(by_hyp[hid]):
+            candidates = by_hyp[hid][family]
+            strength = max(abs(item["log_likelihood_ratio"]) for item in candidates)
+            strongest = [
+                item for item in candidates
+                if math.isclose(
+                    abs(item["log_likelihood_ratio"]),
+                    strength,
+                    rel_tol=1e-12,
+                    abs_tol=1e-12,
+                )
+            ]
+            directions = {
+                1 if item["log_likelihood_ratio"] > 0 else -1
+                if item["log_likelihood_ratio"] < 0 else 0
+                for item in strongest
+            }
+            if 1 in directions and -1 in directions:
+                contested[hid].append(
+                    {
+                        "family": family,
+                        "observation_ids": sorted(item["id"] for item in strongest),
+                    }
+                )
+                continue
+            detail = min(
+                strongest,
+                key=lambda item: (-item["reliability"], -item["source_priority"], item["id"]),
+            )
             log_mass[hid] += detail["log_likelihood_ratio"]
             details[hid].append(detail)
     highest = max(log_mass.values())
@@ -199,7 +249,9 @@ def _score(
     total = math.fsum(scaled.values())
     if not math.isfinite(total) or total <= 0:
         raise ValueError("evidence produced no valid posterior mass")
-    return {hid: value / total for hid, value in scaled.items()}, details
+    for rows in contested.values():
+        rows.sort(key=lambda item: item["family"])
+    return {hid: value / total for hid, value in scaled.items()}, details, contested
 
 
 def _status(posterior: float, margin: float, support: int, contradict: int) -> str:
@@ -222,7 +274,7 @@ def _counterfactuals(
     families = sorted({_source_family(e) for e in evidence if e["observed"]})
     out = []
     for family in families:
-        post, _ = _score(hypotheses, evidence, excluded_family=family)
+        post, _, _ = _score(hypotheses, evidence, excluded_family=family)
         winner = max(post, key=post.get)
         out.append(
             {
@@ -253,8 +305,8 @@ def _voi(
             for candidate in hypothetical:
                 if candidate.get("id") == item["id"]:
                     candidate["observed"] = True
-                    candidate["hypothesis_results"] = {hid: "support"}
-            post, _ = _score(hypotheses, hypothetical)
+                    candidate["hypothesis_results"] = {hid: result}
+            post, _, _ = _score(hypotheses, hypothetical)
             best_shift = max(best_shift, abs(post.get(hid, 0.0) - base.get(hid, 0.0)))
         out.append(
             {
@@ -272,7 +324,7 @@ def apply(doc: dict[str, Any]) -> dict[str, Any]:
     evidence = _evidence(out)
     hyp_ids = {h["id"] for h in hypotheses}
     _validate_evidence(evidence, hyp_ids)
-    posterior, details = _score(hypotheses, evidence)
+    posterior, details, contested = _score(hypotheses, evidence)
     ordered = sorted(posterior, key=posterior.get, reverse=True)
     winner = ordered[0]
     second = posterior[ordered[1]]
@@ -286,20 +338,25 @@ def apply(doc: dict[str, Any]) -> dict[str, Any]:
             "prior": float(h["prior"]),
             "posterior": round(posterior[hid], 4),
             "shift": round(posterior[hid] - float(h["prior"]), 4),
-            "status": _status(
-                posterior[hid],
-                posterior[hid]
-                - max((v for k, v in posterior.items() if k != hid), default=0.0),
-                support,
-                contradict,
+            "status": (
+                "contested"
+                if contested[hid]
+                else _status(
+                    posterior[hid],
+                    posterior[hid]
+                    - max((v for k, v in posterior.items() if k != hid), default=0.0),
+                    support,
+                    contradict,
+                )
             ),
-            "supporting_observations": [
+            "supporting_observations": sorted(
                 x["id"] for x in details[hid] if x["result"] == "support"
-            ],
-            "contradicting_observations": [
+            ),
+            "contradicting_observations": sorted(
                 x["id"] for x in details[hid] if x["result"] == "contradict"
-            ],
+            ),
             "evidence_families_used": sorted({x["family"] for x in details[hid]}),
+            "contested_evidence_families": contested[hid],
         }
     out["bayes"] = {
         "schema": "rfa/bayes-evaluation/1",

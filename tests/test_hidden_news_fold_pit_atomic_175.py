@@ -42,10 +42,10 @@ def test_late_import_after_decision_is_excluded_from_historical_fold(tmp_path):
     try:
         db.upsert(_event(fetched=7, headline="Retrospective import"))
         assert events_from_newsdb(db, _close(), available_asof=_at(5, 23)) == []
-        later = events_from_newsdb(db, _close(), available_asof=_at(8, 23))
+        later = events_from_newsdb(db, _close(), available_asof=_at(10, 23))
         assert len(later) == 1
         assert later[0]["label"] == "Retrospective import"
-        assert later[0]["date"] == _close().index[2]
+        assert later[0]["date"] == _close().index[4]
     finally:
         db.close()
 
@@ -57,25 +57,25 @@ def test_later_revised_news_cannot_rewrite_prior_fold(tmp_path):
         db.upsert(_event(fetched=4, headline="First known"))
         first = events_from_newsdb(db, _close(), available_asof=_at(5, 23))
         assert [e["label"] for e in first] == ["First known"]
+        assert first[0]["date"] == _close().index[1]
         now[0] = _at(7, 15)
         db.upsert(_event(fetched=7, headline="Later correction"))
         assert events_from_newsdb(db, _close(), available_asof=_at(5, 23)) == first
-        later = events_from_newsdb(db, _close(), available_asof=_at(8, 23))
+        later = events_from_newsdb(db, _close(), available_asof=_at(10, 23))
         assert [e["label"] for e in later] == ["Later correction"]
-        assert first[0]["date"] == later[0]["date"]
+        assert later[0]["date"] == _close().index[4]
+        assert first[0]["date"] != later[0]["date"]
     finally:
         db.close()
 
 
-def test_aware_and_date_only_sources_agree_on_next_nominal_ny_session(tmp_path):
+def test_naive_date_only_source_is_not_a_venue_close_receipt(tmp_path):
     now = [_at(7, 14)]
     db = NewsDB(tmp_path / "news.db", clock=lambda: now[0])
     try:
         db.upsert(_event())
-        a = events_from_newsdb(db, _close(), available_asof=_at(8, 23))
-        b = events_from_newsdb(db, _close(aware=False), available_asof=_at(8, 23))
-        assert len(a) == len(b) == 1
-        assert a[0]["date"].date() == b[0]["date"].date()
+        with pytest.raises(ValueError, match="aware source sessions"):
+            events_from_newsdb(db, _close(aware=False), available_asof=_at(8, 23))
     finally:
         db.close()
 
@@ -104,7 +104,7 @@ def test_adversarial_current_view_adapter_cannot_backdate_future_fetched_news():
             assert "available_asof" in kwargs
             return [_event(fetched=7)]
 
-    with pytest.raises(ValueError, match="not observed by historical as-of cutoff"):
+    with pytest.raises(TypeError, match="original revision receipts"):
         events_from_newsdb(LyingStore(), _close(), available_asof=_at(5, 23))
 
 
