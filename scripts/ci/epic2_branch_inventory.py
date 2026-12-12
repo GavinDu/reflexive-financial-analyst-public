@@ -69,6 +69,7 @@ def inventory_branches(
 ) -> dict[str, Any]:
     repo = repo.resolve()
     main_sha = _git(repo, "rev-parse", main_ref).stdout.strip()
+    main_tree_sha = _git(repo, "rev-parse", f"{main_ref}^{{tree}}").stdout.strip()
     pr_index: dict[str, list[dict[str, Any]]] = {}
     for item in pull_requests or []:
         branch = item.get("headRefName")
@@ -99,6 +100,24 @@ def inventory_branches(
             raise ValueError(f"duplicate remote branch name: {branch}")
         seen_names.add(branch)
 
+        tree_sha = _git(repo, "rev-parse", f"{ref_name}^{{tree}}").stdout.strip()
+        file_count = len(
+            [
+                path for path in _git(repo, "ls-tree", "-r", "--name-only", ref_name)
+                .stdout.splitlines()
+                if path
+            ]
+        )
+        # Compare the two current trees directly; never use merge-base to
+        # decide which files are present or changed.
+        changed_paths = sorted(
+            set(_git(repo, "diff", "--name-only", main_ref, ref_name).stdout.splitlines())
+        )
+        relevant_paths = sorted(
+            path for path in changed_paths if E2E_PATH.search(path)
+        )
+
+        # Ancestry and ahead/behind remain operational metadata only.
         merge_base_result = _git(
             repo, "merge-base", main_ref, ref_name, check=False
         )
@@ -106,12 +125,7 @@ def inventory_branches(
             ancestry = "unrelated"
             ahead = None
             behind = None
-            # Without a merge base, tree paths cannot be attributed to this
-            # branch rather than to its shared historical snapshot. Preserve
-            # relevance as unknown unless the branch name itself is specific.
-            relevant_paths = []
         else:
-            merge_base = merge_base_result.stdout.strip()
             counts = _git(
                 repo, "rev-list", "--left-right", "--count",
                 f"{main_ref}...{ref_name}",
@@ -127,12 +141,6 @@ def inventory_branches(
                 ancestry = "contains-main"
             else:
                 ancestry = "diverged"
-            changed_paths = _git(
-                repo, "diff", "--name-only", merge_base, ref_name
-            ).stdout.splitlines()
-            relevant_paths = sorted(
-                path for path in changed_paths if E2E_PATH.search(path)
-            )
 
         name_relevant = branch == "main" or bool(E2E_BRANCH.search(branch))
         rows.append(
@@ -140,6 +148,9 @@ def inventory_branches(
                 "branch": branch,
                 "ref": ref_name,
                 "head_sha": head_sha,
+                "tree_sha": tree_sha,
+                "file_count": file_count,
+                "tree_identical_to_main": tree_sha == main_tree_sha,
                 "ancestry": ancestry,
                 "ahead_of_main": ahead,
                 "behind_main": behind,
@@ -148,16 +159,13 @@ def inventory_branches(
                 "open_pull_requests": sorted(
                     pr_index.get(branch, []), key=lambda pr: pr["number"]
                 ),
-                "e2e_relevant": (
-                    True if name_relevant or relevant_paths
-                    else None if ancestry == "unrelated"
-                    else False
-                ),
+                "changed_file_count": len(changed_paths),
+                "changed_paths": changed_paths,
+                "e2e_relevant": bool(name_relevant or relevant_paths),
                 "relevance_basis": (
-                    "branch-name-and-changed-paths" if name_relevant and relevant_paths
+                    "branch-name-and-content-paths" if name_relevant and relevant_paths
                     else "branch-name" if name_relevant
-                    else "changed-paths" if relevant_paths
-                    else "unknown-no-common-ancestor" if ancestry == "unrelated"
+                    else "content-paths" if relevant_paths
                     else "none"
                 ),
                 "relevant_paths": relevant_paths,
@@ -166,17 +174,39 @@ def inventory_branches(
 
     rows.sort(key=lambda row: row["branch"])
     unique_heads = {row["head_sha"] for row in rows}
+    tree_counts = Counter(row["tree_sha"] for row in rows)
+    duplicate_tree_groups = [
+        {
+            "tree_sha": tree_sha,
+            "count": count,
+            "branches": sorted(
+                row["branch"] for row in rows if row["tree_sha"] == tree_sha
+            ),
+        }
+        for tree_sha, count in sorted(tree_counts.items())
+        if count > 1
+    ]
     ancestry_counts = dict(sorted(Counter(row["ancestry"] for row in rows).items()))
     return {
-        "schema": "rfa/epic2-branch-inventory/1",
+        "schema": "rfa/epic2-branch-inventory/2",
         "main_ref": main_ref,
         "main_sha": main_sha,
+        "main_tree_sha": main_tree_sha,
         "summary": {
             "branch_count": len(rows),
             "unique_head_count": len(unique_heads),
             "duplicate_head_references": len(rows) - len(unique_heads),
-            "e2e_relevant_branch_count": sum(row["e2e_relevant"] is True for row in rows),
-            "e2e_relevance_unknown_count": sum(row["e2e_relevant"] is None for row in rows),
+            "unique_tree_count": len(tree_counts),
+            "duplicate_tree_reference_count": len(rows) - len(tree_counts),
+            "duplicate_tree_groups": duplicate_tree_groups,
+            "tree_identical_to_main_count": sum(
+                row["tree_identical_to_main"] for row in rows
+            ),
+            "branches_with_content_changes": sum(
+                row["changed_file_count"] > 0 for row in rows
+            ),
+            "total_changed_file_paths": sum(row["changed_file_count"] for row in rows),
+            "e2e_relevant_branch_count": sum(row["e2e_relevant"] for row in rows),
             "branches_with_open_prs": sum(bool(row["open_pull_requests"]) for row in rows),
             "ancestry_counts": ancestry_counts,
         },
@@ -191,9 +221,11 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
         encoding="utf-8",
     )
     columns = (
-        "branch", "ref", "head_sha", "ancestry", "ahead_of_main", "behind_main",
+        "branch", "ref", "head_sha", "tree_sha", "file_count",
+        "tree_identical_to_main", "ancestry", "ahead_of_main", "behind_main",
         "last_commit_date", "last_commit_subject", "open_pull_requests",
-        "e2e_relevant", "relevance_basis", "relevant_paths",
+        "changed_file_count", "changed_paths", "e2e_relevant",
+        "relevance_basis", "relevant_paths",
     )
     with (output_dir / "branch-inventory.csv").open(
         "w", encoding="utf-8", newline=""
@@ -208,6 +240,7 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
                         f"#{pr['number']} {pr['url']}"
                         for pr in row["open_pull_requests"]
                     ),
+                    "changed_paths": ";".join(row["changed_paths"]),
                     "relevant_paths": ";".join(row["relevant_paths"]),
                 }
             )
@@ -218,14 +251,24 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
         "",
         f"- Main ref: `{inventory['main_ref']}`",
         f"- Main SHA: `{inventory['main_sha']}`",
+        f"- Main tree SHA: `{inventory['main_tree_sha']}`",
         f"- Branches: **{summary['branch_count']}**",
         f"- Unique branch heads: **{summary['unique_head_count']}**",
         f"- Duplicate head references: **{summary['duplicate_head_references']}**",
+        f"- Unique trees: **{summary['unique_tree_count']}**",
+        f"- Duplicate tree references: **{summary['duplicate_tree_reference_count']}**",
+        f"- Tree-identical-to-main branches: **{summary['tree_identical_to_main_count']}**",
+        f"- Branches with content changes: **{summary['branches_with_content_changes']}**",
+        f"- Total changed file paths: **{summary['total_changed_file_paths']}**",
         f"- E2E-relevant branches: **{summary['e2e_relevant_branch_count']}**",
-        f"- E2E relevance unknown (unrelated ancestry): **{summary['e2e_relevance_unknown_count']}**",
         f"- Branches with open PRs: **{summary['branches_with_open_prs']}**",
         "",
-        "## Ancestry classification",
+        (
+            "Content changes are computed by comparing current Git trees directly. "
+            "Ancestry and ahead/behind values are operational metadata only."
+        ),
+        "",
+        "## Ancestry classification (metadata only)",
         "",
         "| Classification | Branches |",
         "|---|---:|",
@@ -239,8 +282,8 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
             "",
             "## Branches",
             "",
-            "| Branch | Head SHA | Ancestry | Ahead | Behind | Last commit (UTC) | Open PR | E2E relevant |",
-            "|---|---|---|---:|---:|---|---|---|",
+            "| Branch | Head SHA | Tree SHA | Files | Changed files | Tree=main | Ancestry | Ahead | Behind | Open PR | E2E relevant |",
+            "|---|---|---|---:|---:|---|---|---:|---:|---|---|",
         ]
     )
     for row in inventory["branches"]:
@@ -248,13 +291,14 @@ def write_reports(inventory: dict[str, Any], output_dir: Path) -> None:
             f"[#{pr['number']}]({pr['url']})"
             for pr in row["open_pull_requests"]
         ) or "—"
-        subject = row["last_commit_subject"].replace("|", "\\|")
         lines.append(
             f"| `{row['branch']}` | `{row['head_sha'][:12]}` | "
+            f"`{row['tree_sha'][:12]}` | {row['file_count']} | "
+            f"{row['changed_file_count']} | "
+            f"{'yes' if row['tree_identical_to_main'] else 'no'} | "
             f"{row['ancestry']} | {row['ahead_of_main'] if row['ahead_of_main'] is not None else '—'} | "
             f"{row['behind_main'] if row['behind_main'] is not None else '—'} | "
-            f"{row['last_commit_date']} — {subject} | {prs} | "
-            f"{'yes' if row['e2e_relevant'] is True else 'unknown' if row['e2e_relevant'] is None else 'no'} |"
+            f"{prs} | {'yes' if row['e2e_relevant'] else 'no'} |"
         )
     (output_dir / "branch-inventory.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"

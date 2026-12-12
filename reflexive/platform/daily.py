@@ -17,6 +17,9 @@ briefing, never silently dropped.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -51,6 +54,114 @@ from .portfolio import (
 BRIEFING_DIR = Path("portfolio/briefings")
 NEWS_DB_PATH = default_news_db()
 CORE_TICKERS = list(UNIVERSE) + ["BZ=F", "^VIX"]  # Brent + VIX for the watches
+
+
+
+_PROVENANCE_RECEIPT_FIELDS = {
+    "provider",
+    "source_id",
+    "source_version",
+    "instrument",
+    "retrieved_at",
+    "event_time",
+    "frequency",
+    "license_id",
+    "license_terms_sha256",
+    "redistribution_allowed",
+    "attribution_required",
+    "receipt_sha256",
+    "source_receipt_sha256",
+    "use_receipt_sha256",
+}
+
+
+def _summarize_data_provenance(provenance: dict) -> dict:
+    """Expose bounded source identities and canonical digests, never raw payloads."""
+    if not isinstance(provenance, dict):
+        provenance = {}
+
+    def receipt_summary(receipt):
+        if not isinstance(receipt, dict):
+            return {}
+        return {
+            key: value
+            for key, value in receipt.items()
+            if key in _PROVENANCE_RECEIPT_FIELDS
+            and type(value) in (str, bool, int, float)
+        }
+
+    def use_summary(receipts):
+        if not isinstance(receipts, list):
+            receipts = []
+        safe_receipts = [
+            {
+                key: value
+                for key, value in receipt.items()
+                if (
+                    key in _PROVENANCE_RECEIPT_FIELDS
+                    or key in {
+                        "observation_id",
+                        "revision_id",
+                        "availability_basis",
+                        "release_time",
+                        "source_published_at",
+                        "first_available_at",
+                        "ingested_at",
+                        "decision_asof",
+                        "asof",
+                        "content_sha256",
+                    }
+                )
+                and type(value) in (str, bool, int, float)
+            }
+            for receipt in receipts
+            if isinstance(receipt, dict)
+        ]
+        if not safe_receipts:
+            return {"count": 0, "sha256": None, "sources": []}
+        encoded = json.dumps(
+            safe_receipts, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        source_pairs = sorted(
+            {
+                (
+                    receipt.get("source_id") or receipt.get("provider"),
+                    receipt.get("source_version") or "",
+                )
+                for receipt in safe_receipts
+                if receipt.get("source_id") or receipt.get("provider")
+            }
+        )
+        return {
+            "count": len(safe_receipts),
+            "sha256": hashlib.sha256(encoded).hexdigest(),
+            "sources": [
+                {"source_id": source_id, "source_version": version or None}
+                for source_id, version in source_pairs
+            ],
+        }
+
+    price_uses = use_summary(provenance.get("price_source_use_receipts"))
+    macro_uses = use_summary(provenance.get("macro_source_use_receipts"))
+    return {
+        "price": {
+            "point_in_time_status": provenance.get("price_point_in_time_status"),
+            "source_receipt": receipt_summary(provenance.get("price_source_receipt")),
+            "use_receipt_count": price_uses["count"],
+            "use_receipts_sha256": price_uses["sha256"],
+            "sources": price_uses["sources"],
+        },
+        "macro": {
+            "availability_policy": provenance.get("macro_availability_policy"),
+            "point_in_time_attested": bool(
+                provenance.get("macro_point_in_time_attested", False)
+            ),
+            "source_receipt": receipt_summary(provenance.get("macro_source_receipt")),
+            "use_receipt_count": macro_uses["count"],
+            "use_receipts_sha256": macro_uses["sha256"],
+            "sources": macro_uses["sources"],
+        },
+    }
 
 
 def _safe(section: str, fn, errors: list):
@@ -263,10 +374,31 @@ def run_daily(
         errors,
     )
     macro_df = _safe("fred_macro", fetch_macro, errors)
-    macro_ok = macro_df is not None and not macro_df.empty
+    macro_ok = (
+        macro_df is not None
+        and not macro_df.empty
+        and bool(macro_df.attrs.get("vendor_vintages_attested", False))
+    )
+    # Live provider snapshots may have only local retrieval receipts, not
+    # historical vendor-vintage evidence. Preserve current-state reporting in
+    # that case, while the state builder marks the data unattested and omits
+    # unvintaged macro inputs. Synthetic/revisioned fixtures with complete
+    # receipts continue through strict point-in-time validation.
+    has_price_vintages = bool(close.attrs.get("source_vintage_records"))
+    has_macro_vintages = (
+        macro_df is None
+        or macro_df.empty
+        or bool(macro_df.attrs.get("source_vintage_records"))
+    )
+    require_point_in_time = has_price_vintages and has_macro_vintages
     state = _safe(
         "market_state",
-        lambda: build_state_from_frames(close, volume, macro=macro_df),
+        lambda: build_state_from_frames(
+            close,
+            volume,
+            macro=macro_df,
+            require_point_in_time=require_point_in_time,
+        ),
         errors,
     )
     if state is not None:
@@ -383,11 +515,57 @@ def run_daily(
         ),
         "news_events": news_events if news_events else [],
         "live_features": live_features if live_features is not None else [],
+        "data_provenance": _summarize_data_provenance(
+            state.data_provenance if state is not None else {}
+        ),
         "errors": errors,
     }
     md = render_briefing(result)
     outdir = Path(briefing_dir)
     outdir.mkdir(parents=True, exist_ok=True)
+
+    # Persist the complete receipt collection separately from the concise
+    # Markdown summary. Every record is rehydrated and verified before it is
+    # written, so a report digest never stands in for the receipt payload.
+    from data_loader.source_vintage import source_use_receipt_from_record
+
+    provenance = state.data_provenance if state is not None else {}
+    price_receipts = provenance.get("price_source_use_receipt_records", [])
+    macro_receipts = provenance.get("macro_source_use_receipt_records", [])
+    for record in [*price_receipts, *macro_receipts]:
+        source_use_receipt_from_record(record)
+    provenance_artifact = {
+        "schema": "rfa/daily-source-provenance/1",
+        "report_id": f"daily:{day}:{os.environ.get('GITHUB_RUN_ID', 'manual')}",
+        "report_date": day,
+        "run_id": os.environ.get("GITHUB_RUN_ID"),
+        "commit_sha": os.environ.get("RFA_TESTED_SHA") or os.environ.get("GITHUB_SHA"),
+        "price_source_use_receipts": price_receipts,
+        "macro_source_use_receipts": macro_receipts,
+        "summary": result["data_provenance"],
+    }
+    provenance_bytes = json.dumps(
+        provenance_artifact,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    provenance_artifact["artifact_sha256"] = hashlib.sha256(
+        provenance_bytes
+    ).hexdigest()
+    provenance_path = outdir / f"{day}.provenance.json"
+    provenance_path.write_text(
+        json.dumps(
+            provenance_artifact,
+            sort_keys=True,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    result["provenance_artifact_path"] = str(provenance_path)
+    result["provenance_artifact_sha256"] = provenance_artifact["artifact_sha256"]
     (outdir / f"{day}.md").write_text(md)
     result["briefing_path"] = str(outdir / f"{day}.md")
     result["briefing_markdown"] = md
@@ -401,6 +579,44 @@ def render_briefing(r: dict) -> str:
     ]
     if r["errors"]:
         L += ["", "## Data issues"] + [f"- {e}" for e in r["errors"]]
+
+    provenance = r.get("data_provenance") or {}
+    L += ["", "## Data provenance"]
+    for label, key in (("Prices", "price"), ("Macro", "macro")):
+        item = provenance.get(key) or {}
+        receipt = item.get("source_receipt") or {}
+        source = receipt.get("source_id") or receipt.get("provider")
+        if not source and item.get("sources"):
+            source = ", ".join(
+                f"{entry['source_id']} v{entry['source_version'] or 'unknown'}"
+                for entry in item["sources"]
+            )
+        if not source:
+            source = "unknown"
+        elif receipt.get("source_version"):
+            source = f"{source} v{receipt['source_version']}"
+        status = (
+            item.get("point_in_time_status")
+            or item.get("availability_policy")
+            or "unattested"
+        )
+        if key == "macro":
+            status = (
+                f"{status}; PIT attested="
+                f"{item.get('point_in_time_attested', False)}"
+            )
+        source_digest = (
+            receipt.get("receipt_sha256")
+            or receipt.get("source_receipt_sha256")
+            or "none"
+        )
+        digest = item.get("use_receipts_sha256") or "none"
+        L.append(
+            f"- {label}: source **{source}**; PIT **{status}**; "
+            f"source receipt SHA-256 **{source_digest}**; "
+            f"use receipts {item.get('use_receipt_count', 0)}; "
+            f"use-receipt SHA-256 **{digest}**"
+        )
 
     s = r["holdings_summary"] or {}
     L += [
