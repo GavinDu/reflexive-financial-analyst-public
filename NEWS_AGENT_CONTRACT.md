@@ -5,6 +5,14 @@ extracting it into the news DB. The core analyst framework **never** fetches
 news — it only reads what you write. This document is the complete contract
 between us.
 
+## Snapshot providers
+
+A news producer that publishes immutable snapshot files (for example the
+`daily-news-data-1` repository) does not need to write the DB itself: it is
+read through the provider contract in [docs/DATA_PROVIDERS.md](docs/DATA_PROVIDERS.md)
+and loaded with `python -m data_loader.providers sync-news`. Each snapshot's events must still
+validate against `NewsEvent` exactly as described below.
+
 ## The database
 
 - Path: `news/news.sqlite3` (repo root). Override with env var `NEWS_DB_PATH`.

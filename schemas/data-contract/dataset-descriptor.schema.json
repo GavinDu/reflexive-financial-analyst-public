@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "RecordKind": {
+      "description": "Record families a provider may publish.",
+      "enum": [
+        "news_event",
+        "observation"
+      ],
+      "title": "RecordKind",
+      "type": "string"
+    },
+    "Visibility": {
+      "description": "Whether a dataset's records may appear in public artifacts.",
+      "enum": [
+        "public",
+        "private"
+      ],
+      "title": "Visibility",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/dataset-descriptor.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Static description of one dataset a provider serves.",
+  "properties": {
+    "cadence": {
+      "default": "",
+      "title": "Cadence",
+      "type": "string"
+    },
+    "contract_version": {
+      "default": "rfa/data-contract/1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "dataset_id": {
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "license_id": {
+      "default": "unknown",
+      "title": "License Id",
+      "type": "string"
+    },
+    "provider_id": {
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "record_kind": {
+      "$ref": "#/$defs/RecordKind"
+    },
+    "record_schema_version": {
+      "minimum": 1,
+      "title": "Record Schema Version",
+      "type": "integer"
+    },
+    "redistribution_allowed": {
+      "default": false,
+      "title": "Redistribution Allowed",
+      "type": "boolean"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "visibility": {
+      "$ref": "#/$defs/Visibility",
+      "default": "private"
+    }
+  },
+  "required": [
+    "provider_id",
+    "dataset_id",
+    "record_kind",
+    "record_schema_version",
+    "title"
+  ],
+  "title": "DatasetDescriptor",
+  "type": "object"
+}

@@ -1,0 +1,198 @@
+# Data provider contract
+
+This repository defines **what data looks like**; providers own **the data**.
+No dataset, public or private, is committed here. A feed plugs in by
+implementing a small read-only interface and being named in a local config
+file that is never committed.
+
+Code: `data_loader/providers/`. JSON Schemas for non-Python producers:
+`schemas/data-contract/`. Tests: `tests/test_data_providers.py`.
+
+```
+provider (any repo, any storage)        this repository                     analyst core
+┌──────────────────────────────┐  read  ┌─────────────────────────────┐ load ┌──────────┐
+│ immutable snapshots + records│ ─────> │ DataProvider contract        │ ───> │ NewsDB / │
+│ e.g. daily-news-data-1 clone │        │ schema validation, as-of     │      │ Vintage- │
+│ e.g. private package         │        │ selection, conformance check │      │ Store    │
+└──────────────────────────────┘        └─────────────────────────────┘      └──────────┘
+```
+
+The core keeps reading `NewsDB` (and `VintageStore`) exactly as before. The
+provider layer is the one bridge into those stores.
+
+## Data model
+
+Contract version `rfa/data-contract/1`.
+
+### DatasetDescriptor: what a dataset is
+
+| Field | Type | Rule |
+|---|---|---|
+| `provider_id`, `dataset_id` | slug | lowercase `a-z 0-9 . _ -`, max 128 |
+| `record_kind` | `news_event` \| `observation` | selects the record model |
+| `record_schema_version` | int | must equal the version this code supports |
+| `title`, `description`, `cadence` | text | descriptive only |
+| `visibility` | `private` (default) \| `public` | private records never go into public artifacts |
+| `license_id` | text | `unknown` by default |
+| `redistribution_allowed` | bool | only for `public` datasets with a known license |
+
+### SnapshotManifest: one immutable delivery
+
+| Field | Type | Rule |
+|---|---|---|
+| `snapshot_id` | text | unique per dataset; never reused |
+| `generated_at` | UTC datetime | **knowledge time**: when this pipeline could first see the records |
+| `window_start`, `window_end` | UTC datetime, optional | collection window; both or neither; must close by `generated_at` |
+| `status` | `complete` \| `partial` \| `empty` | unknown provider statuses map to `partial`, never `complete` |
+| `native_status` | text | provider's own status string, kept verbatim |
+| `record_count` | int | must equal the records delivered; `empty` iff 0 |
+| `content_sha256` | sha256 | digest of the snapshot's raw bytes |
+| `source_revision` | text, optional | e.g. the provider repo commit |
+| `supersedes` | list of snapshot ids | explicit replacement of earlier snapshots |
+| `source_status`, `limitations` | object, list | provider coverage notes, kept verbatim |
+
+### Records
+
+Record kinds reuse the models the core already validates, so each record
+type has one implementation:
+
+| Kind | Model | Notes |
+|---|---|---|
+| `news_event` | `data_loader.news.NewsEvent` | rejects unknown fields; scores bounded; provenance and license fields |
+| `observation` | `data_loader.vintages.VintageValue` | numeric series with observation, publication and fetch times |
+
+A `Snapshot` validates the manifest and records together: record count,
+record type, every record's `fetched_at <= generated_at`, and for news every
+`published_at` inside the collection window.
+
+## Time, vintages and versioning
+
+* **Three clocks.** `published_at` is when the world produced the fact,
+  `fetched_at` when the provider saw it, `generated_at` when the snapshot was
+  sealed. A backtest may only use a record once `generated_at <= decision time`.
+* **Snapshots are immutable.** A correction is a new snapshot. Two snapshots
+  covering the same window resolve to the later one; `supersedes` makes any
+  other replacement explicit. `select_snapshots_asof(manifests, asof)` applies
+  both rules and drops anything generated after `asof`.
+* **Revisions in the store.** When synced, each news event's
+  `source_revision_id` is its snapshot id. `NewsDB` keeps every revision
+  with its own ingestion time and skips byte-identical repeats.
+* **Schema versions.** Additive, optional fields keep the version. Anything
+  that changes meaning or makes old payloads invalid bumps
+  `record_schema_version` for that kind (or the contract version for
+  manifests), and providers declare which version they emit.
+
+## Provider interface
+
+```python
+class DataProvider(Protocol):
+    provider_id: str
+    def datasets(self) -> Sequence[DatasetDescriptor]: ...
+    def list_snapshots(self, dataset_id, *, since=None, until=None) -> Sequence[SnapshotManifest]: ...
+    def read_snapshot(self, dataset_id, snapshot_id) -> Snapshot: ...
+```
+
+* `list_snapshots` returns manifests oldest first, filtered on `generated_at`.
+* `read_snapshot` returns the same manifest it listed, the same bytes every
+  time, and raises `ProviderError` for an unknown id.
+* Providers are read-only. They never write into this repository.
+
+`check_provider_conformance(provider)` checks all of the above and returns a
+report of every violation. Run it in the provider's own test suite; that is
+how a private provider proves compatibility without exposing data here.
+
+## Writing a private provider
+
+```python
+# my_private_feeds/flows.py  (lives in your private repo, not here)
+from data_loader.providers import DatasetDescriptor, ProviderError, Snapshot, SnapshotManifest
+
+class FlowsProvider:
+    provider_id = "private-desk"
+
+    def __init__(self, path):
+        self.path = path
+        self.descriptor = DatasetDescriptor(
+            provider_id="private-desk", dataset_id="flows",
+            record_kind="observation", record_schema_version=1,
+            title="Private flow index",  # visibility defaults to private
+        )
+
+    def datasets(self):
+        return (self.descriptor,)
+
+    def list_snapshots(self, dataset_id, *, since=None, until=None): ...
+    def read_snapshot(self, dataset_id, snapshot_id): ...
+
+def make_provider(path):
+    return FlowsProvider(path)
+```
+
+```python
+# in the private repo's tests
+from data_loader.providers import check_provider_conformance
+def test_flows_provider_conforms():
+    report = check_provider_conformance(make_provider("tests/fixtures/flows"))
+    assert report.ok, report.summary()
+```
+
+## Wiring providers in
+
+Create a config file outside version control (`providers.local.json`,
+`providers.local.yaml` and `/providers/` are git-ignored) and point
+`RFA_DATA_PROVIDERS` at it:
+
+```json
+{
+  "providers": [
+    {"factory": "data_loader.providers.news_snapshots:NewsSnapshotDirectoryProvider",
+     "options": {"root": "~/data/daily-news-data-1"}},
+    {"factory": "my_private_feeds.flows:make_provider",
+     "options": {"path": "~/private/flows"}, "enabled": true}
+  ]
+}
+```
+
+Each factory is imported and called with its `options`, so only load config
+files you wrote yourself.
+
+```bash
+export RFA_DATA_PROVIDERS=~/rfa/providers.local.json
+python -m data_loader.providers list      # providers, datasets, snapshot counts
+python -m data_loader.providers check     # conformance (add --all-snapshots)
+python -m data_loader.providers sync-news daily-news-data-1 market-news-daily   # live store
+python -m data_loader.providers sync-news daily-news-data-1 market-news-daily \
+    --db replay.sqlite3 --asof 2026-12-10T08:48:00Z                # fresh replay store
+python -m data_loader.providers schema schemas/data-contract   # regenerate JSON Schemas
+```
+
+An as-of sync refuses a non-empty database, so an older view can never
+overwrite newer revisions in the live store.
+
+## The news snapshot adapter
+
+`NewsSnapshotDirectoryProvider(root)` reads a local checkout laid out as
+`data/YYYY/MM/DD/<name>_YYYYMMDDHHMMSS.json`, each file being
+`{"metadata": {...}, "events": [...]}`, which is the layout of
+`daily-news-data-1`. It:
+
+* maps `metadata.generated_at` and `collection_window_*` to the manifest and
+  keeps `status`, `source_status` and `limitations` verbatim;
+* rejects a file whose `validated_event_count` disagrees with its events;
+* validates every event against `NewsEvent` and drops producer-local `id`s;
+* sets `source_version` to the provider id and `source_revision_id` to the
+  snapshot id, records the checkout commit on the manifest, and marks the
+  dataset private with `license_id="unknown"` and no redistribution;
+* never copies data into this repository.
+
+`data_loader.drive_news` predates this contract and still writes straight to
+`NewsDB`; it can move behind the same interface later.
+
+## Not yet covered
+
+* An `observation` sync into `VintageStore` (the contract already serves the
+  records; no consumer needs the bridge yet).
+* A record kind for published opinions or claims (social media, analyst
+  views) for the hypothesis-evidence research track. It would be added as a
+  new `RecordKind` with its own model and version, without touching existing
+  kinds.

@@ -3,6 +3,7 @@
 ## Package boundaries
 
 - `data_loader` owns external-data acquisition, normalization, and persistence adapters. `market.py` handles price/macro/off-hours sources; `news.py` owns the validated news-event schema and SQLite store.
+- `data_loader.providers` owns the provider contract: dataset, snapshot and record schemas, the `DataProvider` interface, the provider registry, and syncs from providers into the core's stores. The repository ships schemas, never data; real datasets (public or private) stay with their providers and are wired in through a local, uncommitted config. See [docs/DATA_PROVIDERS.md](docs/DATA_PROVIDERS.md).
 - `reflexive.core` owns deterministic market state, factors, events, reflexive gain, and strategies. It consumes loader outputs; it does not fetch news itself.
 - `reflexive.bayes` owns prior/posterior reasoning and causal investigation.
 - `reflexive.research` owns backtests, risk gates, and experiments. Hidden factors remain experimental until incremental out-of-sample value is demonstrated.

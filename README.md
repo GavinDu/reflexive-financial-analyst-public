@@ -20,6 +20,8 @@ data_loader/
   market.py      yfinance, FRED, synthetic bars, off-hours prices
   news.py        validated NewsEvent schema, SQLite persistence, query API
   drive_news.py  read-only Google Drive news source plugin -> NewsDB
+  providers/     provider contract: dataset/snapshot schemas, registry, news snapshot adapter
+schemas/data-contract/  JSON Schemas of the provider contract (no data)
 reflexive/
   __init__.py    intentionally small public API
   utils.py       shared numerical utilities
@@ -294,6 +296,14 @@ news agent  ──fetch/extract──>  news/news.sqlite3  ──read──>  co
   `top_news_events` → the briefing's Events section. Missing or empty DB
   degrades gracefully; the news agent is never on the briefing's critical
   path.
+
+### Data providers
+
+Every dataset reaches the core through the provider contract in
+[docs/DATA_PROVIDERS.md](docs/DATA_PROVIDERS.md): this repository defines the
+schemas, and providers (public or private) keep the data. Name providers in a
+local config file, point `RFA_DATA_PROVIDERS` at it, then use `python -m data_loader.providers`
+with `list`, `check` or `sync-news`.
 
 ### Google Drive source plugin
 
