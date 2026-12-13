@@ -1,83 +1,114 @@
-"""Apply hard portfolio constraints after allocation and before gating."""
+"""Independent, non-mutating check of hard portfolio limits.
+
+rfa-allocate passes these limits to the CVaR LP as bounds. Changing weights
+after the LP has solved would leave the stored CVaR, costs and turnover
+describing a different portfolio, so this stage verifies the final weights or
+fails closed. It never repairs them.
+"""
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
+
+
+def _fraction(value: object) -> float:
+    """Read a finite JSON number in [0, 1]; never text, bool or huge ints."""
+    if type(value) not in (int, float):
+        raise ValueError("expected a finite JSON number")
+    number = float(value)
+    if not math.isfinite(number) or not 0.0 <= number <= 1.0:
+        raise ValueError("expected a fraction between 0 and 1")
+    return number
+
+
+def _reasons(doc: dict, assets: object, weights: object) -> list[str]:
+    if (
+        type(assets) is not list
+        or not assets
+        or type(weights) is not list
+        or len(assets) != len(weights)
+    ):
+        return ["asset_weight_length_mismatch"]
+    if any(type(a) is not str for a in assets) or len(set(assets)) != len(assets):
+        return ["duplicate_assets"]
+    reasons: list[str] = []
+    try:
+        w = []
+        for x in weights:
+            if type(x) not in (int, float) or not math.isfinite(float(x)):
+                raise ValueError("invalid weight")
+            w.append(float(x))
+        if any(x < -1e-9 or x > 1 + 1e-9 for x in w):
+            reasons.append("invalid_weights")
+        if abs(math.fsum(w) - 1.0) > 1e-6:
+            reasons.append("weights_do_not_sum_to_one")
+        policy = doc.get("policy") or {}
+        limits = policy.get("constraints") or {}
+        floors = limits.get("min_weights") or {}
+        caps = limits.get("max_weights") or {}
+        fixed = limits.get("unsellable_tickers") or []
+        if type(floors) is not dict or type(caps) is not dict or type(fixed) is not list:
+            raise ValueError("malformed hard limits")
+        raw_cash_floor = limits.get("cash_floor", 0.0)
+        cash_floor = 0.0 if raw_cash_floor is None else _fraction(raw_cash_floor)
+        # An omitted asset has weight zero in a fully invested target, so no
+        # positive floor (including a cash floor) may vanish by omission.
+        if any(_fraction(f) > 0 for a, f in floors.items() if a not in assets):
+            reasons.append("omitted_hard_floor_asset")
+        if "CASH" not in assets and cash_floor > 0:
+            reasons.append("omitted_cash_floor_asset")
+        allocation = policy.get("allocation", policy)
+        lp_caps = allocation.get("w_max") if isinstance(allocation, dict) else None
+        if lp_caps is not None and (
+            type(lp_caps) is not list or len(lp_caps) != len(assets)
+        ):
+            raise ValueError("malformed allocator caps")
+        book = doc.get("book") or {}
+        current = {
+            p.get("ticker"): p.get("weight")
+            for p in book.get("positions", [])
+            if isinstance(p, dict)
+        }
+        for i, (asset, weight) in enumerate(zip(assets, w)):
+            floor = max(
+                _fraction(floors.get(asset, 0.0)),
+                cash_floor if asset == "CASH" else 0.0,
+            )
+            cap = min(
+                _fraction(caps.get(asset, 1.0)),
+                _fraction(lp_caps[i]) if lp_caps is not None else 1.0,
+            )
+            if weight < floor - 1e-7 or weight > cap + 1e-7:
+                reasons.append("hard_weight_limit_breached")
+            if asset in fixed and (
+                asset not in current
+                or abs(weight - _fraction(current[asset])) > 1e-7
+            ):
+                reasons.append("fixed_position_modified")
+    except (ValueError, TypeError, KeyError, IndexError, OverflowError, AttributeError):
+        reasons.append("invalid_constraint_inputs")
+    return reasons
 
 
 def apply(doc: dict) -> dict:
     out = deepcopy(doc)
     proposal = deepcopy(doc.get("proposal") or {})
-    policy = doc.get("policy") or {}
-    constraints = policy.get("constraints", {})
-    assets = proposal.get("assets") or []
-    weights = proposal.get("weights")
-    if proposal.get("status") != "candidate" or not assets or weights is None:
+    if proposal.get("status") != "candidate":
         out["proposal"] = proposal
         return out
-    if len(assets) != len(weights):
+    reasons = _reasons(doc, proposal.get("assets"), proposal.get("weights"))
+    if reasons:
         proposal.update(
-            {"status": "infeasible", "reason_code": "asset_weight_length_mismatch"}
+            {
+                "status": "infeasible",
+                "constraint_status": "blocked",
+                "reason_code": reasons[0],
+                "reason_codes": sorted(set(reasons)),
+            }
         )
-        out["proposal"] = proposal
-        return out
-    book = {p.get("ticker"): p for p in (doc.get("book") or {}).get("positions", [])}
-    floors = constraints.get("min_weights", {})
-    caps = constraints.get("max_weights", {})
-    fixed = set(constraints.get("unsellable_tickers", []) or [])
-    cash_floor = float(constraints.get("cash_floor", 0.0) or 0.0)
-    result = [max(0.0, float(w)) for w in weights]
-    fixed_sum = 0.0
-    for i, asset in enumerate(assets):
-        current = float((book.get(asset) or {}).get("weight") or 0.0)
-        if asset in fixed:
-            result[i] = current
-            fixed_sum += current
-        result[i] = max(result[i], float(floors.get(asset, 0.0) or 0.0))
-        cap = caps.get(asset)
-        if cap is not None:
-            result[i] = min(result[i], float(cap))
-    if fixed_sum > 1.0 + 1e-9:
-        proposal.update(
-            {"status": "infeasible", "reason_code": "fixed_weights_exceed_one"}
-        )
-        out["proposal"] = proposal
-        return out
-    cash_idx = next((i for i, a in enumerate(assets) if a == "CASH"), None)
-    if cash_idx is not None:
-        result[cash_idx] = max(result[cash_idx], cash_floor)
-    total = sum(result)
-    movable = [i for i, a in enumerate(assets) if a not in fixed]
-    if total > 1.0 + 1e-9:
-        excess = total - 1.0
-        for i in sorted(movable, key=lambda j: result[j], reverse=True):
-            floor = float(floors.get(assets[i], 0.0) or 0.0)
-            cut = min(excess, max(0.0, result[i] - floor))
-            result[i] -= cut
-            excess -= cut
-            if excess <= 1e-10:
-                break
-        if excess > 1e-8:
-            proposal.update(
-                {"status": "infeasible", "reason_code": "floors_exceed_one"}
-            )
-            out["proposal"] = proposal
-            return out
-    elif total < 1.0 - 1e-9:
-        room = 1.0 - total
-        for i in sorted(movable, key=lambda j: result[j]):
-            cap = float(caps.get(assets[i], 1.0))
-            add = min(room, max(0.0, cap - result[i]))
-            result[i] += add
-            room -= add
-            if room <= 1e-10:
-                break
-        if room > 1e-8:
-            proposal.update({"status": "infeasible", "reason_code": "caps_below_one"})
-            out["proposal"] = proposal
-            return out
-    proposal["weights"] = result
-    proposal["constraint_status"] = "passed"
-    proposal["reason_codes"] = ["hard_constraints_applied"]
+    else:
+        proposal["constraint_status"] = "passed"
+        proposal["reason_codes"] = ["hard_constraints_verified"]
     out["proposal"] = proposal
     return out

@@ -39,6 +39,71 @@ def _typed_vector(
     return np.asarray(parsed, dtype=float)
 
 
+def _hard_bounds(
+    policy: dict, assets: list, w_prev: np.ndarray, w_max: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | str:
+    """Turn policy hard limits into LP bounds, or return a reason code.
+
+    The optimizer must see every hard limit. Changing weights after the LP
+    has solved would leave the stored CVaR, costs and turnover describing a
+    different portfolio, so rfa-constrain only verifies these limits.
+    """
+    if math.fsum(w_max) < 1.0 - 1e-8:
+        # Unfunded allocator caps alone are the LP core's own input error.
+        return np.zeros(len(assets), dtype=float), w_max
+    limits = policy.get("constraints", {})
+    if limits is None:
+        limits = {}
+    if type(limits) is not dict:
+        return "invalid_hard_weight_policy"
+    floors = limits.get("min_weights") or {}
+    caps = limits.get("max_weights") or {}
+    fixed = limits.get("unsellable_tickers") or []
+    raw_cash_floor = limits.get("cash_floor", 0.0)
+    cash_floor = 0.0 if raw_cash_floor is None else _typed_number(
+        raw_cash_floor, minimum=0.0, maximum=1.0
+    )
+    if (
+        type(floors) is not dict
+        or type(caps) is not dict
+        or type(fixed) is not list
+        or cash_floor is None
+        or any(type(a) is not str for a in [*floors, *caps, *fixed])
+        or any(
+            _typed_number(v, minimum=0.0, maximum=1.0) is None
+            for v in [*floors.values(), *caps.values()]
+        )
+    ):
+        return "invalid_hard_weight_policy"
+    # A positive floor on an asset outside the universe, or a cash floor with
+    # no CASH sleeve, cannot vanish by omission.
+    if any(floors[a] > 0 for a in floors if a not in assets) or (
+        cash_floor > 0 and "CASH" not in assets
+    ):
+        return "required_asset_missing_from_universe"
+    if any(a not in assets for a in caps) or any(a not in assets for a in fixed):
+        return "hard_weight_asset_outside_universe"
+    w_min = np.asarray(
+        [
+            max(float(floors.get(a, 0.0)), cash_floor if a == "CASH" else 0.0)
+            for a in assets
+        ],
+        dtype=float,
+    )
+    upper = np.minimum(w_max, [float(caps.get(a, 1.0)) for a in assets])
+    for i, asset in enumerate(assets):
+        if asset in fixed:
+            w_min[i] = max(w_min[i], w_prev[i])
+            upper[i] = min(upper[i], w_prev[i])
+    if (
+        (w_min > upper + 1e-10).any()
+        or math.fsum(w_min) > 1.0 + 1e-10
+        or math.fsum(upper) < 1.0 - 1e-10
+    ):
+        return "hard_weight_bounds_infeasible"
+    return w_min, upper
+
+
 def apply(doc: dict) -> dict:
     out = dict(doc)
     book = doc.get("book") or {}
@@ -209,6 +274,16 @@ def apply(doc: dict) -> dict:
             "reason_code": "invalid_allocation_policy",
         }
         return out
+    bounds = _hard_bounds(policy, list(assets), w_prev, w_max)
+    if isinstance(bounds, str):
+        out["proposal"] = {
+            "status": "not_ready"
+            if bounds == "invalid_hard_weight_policy"
+            else "infeasible",
+            "reason_code": bounds,
+        }
+        return out
+    w_min, w_max = bounds
     # CASH is a base-currency funding balance whose scenario price return
     # is constrained to zero. Do not inject fictitious expected alpha via mu.
     # Any real interest accrual or FX funding must have separately sourced
@@ -333,6 +408,7 @@ def apply(doc: dict) -> dict:
             turnover_cap=turnover_cap,
             sell_cost=sell_cost,
             sell_allowed=sell_allowed,
+            w_min=w_min,
         )
     except ValueError:
         out["proposal"] = {

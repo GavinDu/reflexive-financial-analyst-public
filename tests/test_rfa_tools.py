@@ -141,7 +141,9 @@ def test_complete_decision_pipeline_has_explicit_gate_and_brief():
     assert doc["scenarios"]["stress_count"] == 2
     assert doc["strategic"]["governor"] < 1.0
     assert doc["proposal"]["constraint_status"] == "passed"
-    assert doc["proposal"]["weights"][1] >= 0.20
+    # The cash floor is now an LP bound, met to solver precision rather than
+    # by repairing the weights after the solve.
+    assert doc["proposal"]["weights"][1] >= 0.20 - 1e-9
     assert isinstance(doc["gate"]["act"], bool)
     assert "Decision:" in doc["brief"]["text"]
     assert doc["brief"]["reason_codes"] == doc["gate"]["reason_codes"]

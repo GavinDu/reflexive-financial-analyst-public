@@ -10,12 +10,11 @@ Conventions
 * Returns are daily simple returns (a pd.Series). Losses are negative numbers;
   VaR/ES are reported as negative numbers (the loss quantile).
 * ``walk_forward`` is anchored with frozen weights: each fold builds the
-  market state on the train window only, computes the strategy's weights, and
-  holds the *last* train weight vector through the test window. This is exact
-  for the slow strategies (monthly/quarterly/yearly cadence) and conservative
-  for daily ones -- it understates responsiveness, never overstates it. The
-  production daily loop recomputes weights every day, so treat walk-forward
-  numbers as a lower bound on signal responsiveness.
+  market state on the train window only and takes the *last* train weight
+  vector. That decision is first acted on at the next TEST close, never
+  before the first test return, and holdings then drift through the fold
+  instead of being rebalanced for free every day. This is next-close
+  research screening, not an observed venue fill.
 """
 
 from __future__ import annotations
@@ -23,19 +22,73 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .backtest import backtest
+from .backtest import backtest_from_returns
+
+
+def scenario_cvar_loss(
+    scenario_returns: np.ndarray, weights: np.ndarray, alpha: float = 0.95
+) -> float:
+    """Positive CVaR of portfolio losses under a joint scenario matrix.
+
+    For each scenario: loss = -(asset_returns @ final_portfolio_weights).
+    Unlike a normal-model VaR, this keeps whatever tail dependence and shocks
+    the supplied scenarios contain. It does NOT certify that the scenario
+    generator is representative or point-in-time safe.
+    """
+    r = np.asarray(scenario_returns, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    if (
+        r.ndim != 2
+        or w.ndim != 1
+        or r.shape[0] == 0
+        or r.shape[1] != len(w)
+        or not np.isfinite(r).all()
+        or not np.isfinite(w).all()
+        or not 0 < alpha < 1
+    ):
+        raise ValueError("invalid CVaR scenario matrix, weights, or alpha")
+    # Finite inputs are not proof of finite portfolio products, quantile
+    # interpolation or tail sums. A NaN CVaR would defeat cvar > budget checks.
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            losses = -(r @ w)
+            if not np.isfinite(losses).all():
+                raise ValueError("nonfinite scenario portfolio losses")
+            threshold = float(np.quantile(losses, alpha))
+            result = threshold + float(
+                np.maximum(losses - threshold, 0.0).mean() / (1 - alpha)
+            )
+    except FloatingPointError as exc:
+        raise ValueError("scenario CVaR numeric overflow") from exc
+    if not np.isfinite(result):
+        raise ValueError("scenario CVaR must remain finite")
+    return result
 
 
 def _drawdown(equity: pd.Series) -> pd.Series:
-    return equity / equity.cummax() - 1
+    """Drawdown on unit-initial-NAV equity, INCLUDING the initial $1 peak.
+
+    Without the initial peak, a first-session crash is reported as 0%
+    drawdown and can wrongly clear a promotion threshold.
+    """
+    return equity / np.maximum(equity.cummax(), 1.0) - 1
 
 
 def risk_report(returns: pd.Series, freq: int = 252) -> dict:
     """Full risk/reward workup of a daily return series."""
-    r = pd.Series(returns).dropna().astype(float)
+    r = pd.Series(returns).astype(float)
     n = len(r)
     if n < 2:
         raise ValueError("need at least 2 return observations")
+    # Dropping a missing or nonfinite adverse return describes a different
+    # strategy and can fake a max-drawdown pass.
+    if (
+        not np.isfinite(r.to_numpy()).all()
+        or (r < -1).any()
+        or type(freq) is not int
+        or freq <= 0
+    ):
+        raise ValueError("risk report requires complete finite realizable returns")
     ann = r.mean() * freq
     vol = r.std(ddof=1) * np.sqrt(freq)
     downside = r[r < 0]
@@ -43,11 +96,12 @@ def risk_report(returns: pd.Series, freq: int = 252) -> dict:
     eq = (1 + r).cumprod()
     dd = _drawdown(eq)
     max_dd = float(dd.min())
-    # longest drawdown duration in trading days
-    trough = dd.idxmin()
-    peak_eq = eq.loc[:trough].idxmax()
-    locs = eq.index.get_indexer_for([peak_eq, trough])
-    dd_days = int(abs(locs[1] - locs[0]))
+    # Peak-to-trough duration in observed sessions. The peak can be the
+    # initial NAV of 1 at position -1, before the first return.
+    trough_pos = int(np.argmin(dd.to_numpy()))
+    prefix = eq.iloc[: trough_pos + 1].to_numpy()
+    peak_pos = int(np.argmax(prefix)) if prefix.max() >= 1 else -1
+    dd_days = trough_pos - peak_pos
 
     var95 = float(r.quantile(0.05))
     var99 = float(r.quantile(0.01))
@@ -158,6 +212,8 @@ def walk_forward(
     reflexive/strategies.py functions).
     """
     step_days = step_days or test_days
+    if step_days != test_days:
+        raise ValueError("walk-forward requires nonoverlapping contiguous test folds")
     idx = close.index
     folds, positions = [], []
     start = train_days
@@ -171,7 +227,8 @@ def walk_forward(
         )
         w = weight_fn(state)
         w = w[[c for c in w.columns if not c.startswith("_")]]
-        last = w.iloc[-1]
+        # Undefined training signals mean zero exposure (cash), not NaN P&L.
+        last = w.iloc[-1].fillna(0.0)
         pos = pd.DataFrame([last.values] * test_days, index=idx[te], columns=w.columns)
         folds.append(
             {
@@ -186,8 +243,23 @@ def walk_forward(
     if not folds:
         raise ValueError("no complete folds: need train_days + test_days <= len(close)")
     oos_pos = pd.concat(positions)
-    # turnover at fold boundaries is real; within-fold it is zero by construction
-    bt = backtest(close.reindex(oos_pos.index), oos_pos, cost_bps=cost_bps)
+    # Train-end weights become actionable no earlier than the next observed
+    # TEST close, so the first test-day return is earned by the exposure held
+    # before that close (cash for the first fold). Trade only at each fold's
+    # first test close; between those closes, holdings drift.
+    asset_rets = close.pct_change(fill_method=None).loc[oos_pos.index]
+    asset_rets = asset_rets.reindex(columns=oos_pos.columns)
+    first_test_days = {pd.Timestamp(f["test_start"]) for f in folds}
+    rebalance = pd.Series(
+        [t in first_test_days for t in oos_pos.index], index=oos_pos.index, dtype=bool
+    )
+    bt = backtest_from_returns(
+        asset_rets,
+        oos_pos,
+        cost_bps=cost_bps,
+        rebalance_flags=rebalance,
+        rebalance_at="interval_end",
+    )
     return {
         "positions": oos_pos,
         "returns": bt["returns"],
@@ -195,6 +267,8 @@ def walk_forward(
         "risk": risk_report(bt["returns"], freq=freq),
         "folds": folds,
         "n_folds": len(folds),
+        "execution_clock": "first_test_close_after_train_end",
+        "execution_assumptions": bt["execution_assumptions"],
     }
 
 
