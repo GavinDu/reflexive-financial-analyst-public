@@ -36,8 +36,18 @@ Branch `feat/paper-pipeline-review`. Research only; nothing here changes the liv
 - `papers/pipeline.py`: daily run with injected builder and evaluator (no data-layer dependency); writes frozen reports and an append-only `paper_runs.jsonl`. A test checks statically that it never imports the approval writers or sets `promoted`.
 - `selection_bias.py`, `approvals.py`, registry hardening as listed in the findings.
 
+## Simulation bench (`papers/simulation.py`)
+News comes through the provider contract (`data_loader.providers`), for example a local checkout of `daily-news-data-1`, read point in time: an event is known at the later of its publication and the generation of the snapshot that delivered it, and is first usable at the close of the next session. Prices and main-flow holdings are synthetic and seeded; `news_beta` plants an effect of known size, and `news_beta=0` is the null world.
+
+- `mode="asof"` keeps real dates. The archive starts in November 2026, so evidence is limited to the weeks the news covers, and the honest fate is INSUFFICIENT_HOLDOUT.
+- `mode="replay"` resamples the real events' tickers and scores onto a synthetic calendar so the pipeline sees years of news-shaped input; the world's provenance marks the dates as synthetic.
+- The evaluator recomputes weights on truncated panels at checkpoints; a candidate whose past weights change when later data is removed is discarded as LOOKAHEAD_DETECTED.
+- Baseline: an equal-weight portfolio at the candidate's average gross exposure. Main flow: the synthetic holdings. Both net of the same cost.
+
+Checked by hand against `daily-news-data-1` at `353e943` (23 snapshots after reconciliation, 180 events, 12 ticker-like entities): over 12 seeds, the news-sentiment candidate was discarded in all 12 null worlds and recommended for integration in all 12 worlds with `news_beta=0.05`. This is a calibration of the machinery, not evidence about real markets.
+
 ## Still open
-- The evaluator that turns a candidate plus provider data into an `EvidenceBundle` (including the B1-sized baseline series and the data panel hash/vintage) waits on the provider data schema.
+- Real prices and real main-flow holdings, through the same provider contract, before any fate means anything for trading.
 - `reflexive/platform/daily.py` should pass a `Store` to `promoted_features` so the latest-review check runs in the daily loop.
 
 ## Limits
