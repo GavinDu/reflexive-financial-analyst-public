@@ -100,6 +100,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
                 if (
                     key in _PROVENANCE_RECEIPT_FIELDS
                     or key in {
+                        "series_id",
                         "observation_id",
                         "revision_id",
                         "availability_basis",
@@ -374,11 +375,6 @@ def run_daily(
         errors,
     )
     macro_df = _safe("fred_macro", fetch_macro, errors)
-    macro_ok = (
-        macro_df is not None
-        and not macro_df.empty
-        and bool(macro_df.attrs.get("vendor_vintages_attested", False))
-    )
     # Live provider snapshots may have only local retrieval receipts, not
     # historical vendor-vintage evidence. Preserve current-state reporting in
     # that case, while the state builder marks the data unattested and omits
@@ -400,6 +396,15 @@ def run_daily(
             require_point_in_time=require_point_in_time,
         ),
         errors,
+    )
+    # Regime labels need macro inputs that actually reached the state through
+    # source-vintage validation (vendor-attested or explicitly synthetic
+    # local-first-observed). Unvintaged live macro is omitted by the state
+    # builder, so the regime is then reported as degraded, not fabricated.
+    macro_ok = bool(
+        state is not None
+        and not state.macro.empty
+        and state.macro.notna().to_numpy().any()
     )
     if state is not None:
         # decoupled news DB -> Factor 4; missing/empty DB degrades gracefully

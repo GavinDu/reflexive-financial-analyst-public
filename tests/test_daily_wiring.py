@@ -67,6 +67,14 @@ def test_regime_present_with_macro(syn, monkeypatch, tmp_path):
     assert isinstance(res["regime"], str) and res["regime"]
 
 
+def test_regime_degraded_when_macro_lacks_source_vintages(syn, monkeypatch, tmp_path):
+    unvintaged = pd.DataFrame(syn["macro"], copy=True)
+    unvintaged.attrs = {}
+    res = _run(syn, monkeypatch, tmp_path, unvintaged)
+    assert res["regime"] is None
+    assert "degraded" in Path(res["briefing_path"]).read_text()
+
+
 
 def test_daily_briefing_exposes_point_in_time_source_receipt_digests(
     syn, monkeypatch, tmp_path
