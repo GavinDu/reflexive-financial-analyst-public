@@ -48,6 +48,12 @@ def group_by_signature(
     return dict(zip(sig.index, (int(x) - 1 for x in labels)))
 
 
+def _defined_mean(values: np.ndarray) -> float:
+    """Undefined correlation is NaN, not a fabricated zero or a warning."""
+    finite = values[np.isfinite(values)]
+    return float(finite.mean()) if finite.size else float("nan")
+
+
 def group_coherence(event_matrix: pd.DataFrame, groups: dict[str, int]) -> pd.DataFrame:
     """Mean within-group signature correlation vs cross-group.
 
@@ -68,8 +74,8 @@ def group_coherence(event_matrix: pd.DataFrame, groups: dict[str, int]) -> pd.Da
             {
                 "group": g,
                 "members": ",".join(members),
-                "within_corr": float(np.nanmean(within)),
-                "cross_corr": float(np.nanmean(cross)),
+                "within_corr": _defined_mean(within),
+                "cross_corr": _defined_mean(cross),
             }
         )
     return pd.DataFrame(rows)
