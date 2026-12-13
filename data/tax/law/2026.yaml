@@ -1,0 +1,81 @@
+# Tax law parameters, tax year 2026. One file per year; add 2027.yaml etc. without code changes.
+# Every block lists its provenance. status:
+#   fetched                 = read from the cited page on verified_on
+#   statutory_not_fetched   = long-standing statutory constant, NOT re-read from a source this session
+#   assumed                 = no published figure yet; value carried forward and flagged in every output
+year: 2026
+verified_on: 2026-11-08
+
+federal:
+  standard_deduction: {single: 16100, mfj: 32200, hoh: 24150}
+  ordinary_brackets:            # [taxable income over, rate]
+    single: [[0, 0.10], [12400, 0.12], [50400, 0.22], [105700, 0.24], [201775, 0.32], [256225, 0.35], [640600, 0.37]]
+    mfj:    [[0, 0.10], [24800, 0.12], [100800, 0.22], [211400, 0.24], [403550, 0.32], [512450, 0.35], [768700, 0.37]]
+  ltcg_thresholds:              # 15% rate applies over rate15_over; 20% over rate20_over (taxable income)
+    single: {rate15_over: 49450, rate20_over: 545500}
+    mfj:    {rate15_over: 98900, rate20_over: 613700}
+  collectibles_max_rate: 0.28
+  capital_loss_limit: 3000
+  niit:
+    rate: 0.038
+    threshold: {single: 200000, mfj: 250000}     # not indexed
+  medicare:
+    employee_rate: 0.0145
+    additional_rate: 0.009
+    additional_threshold: {single: 200000, mfj: 250000}   # not indexed
+  social_security:
+    wage_base: 184500
+    employee_rate: 0.062
+    self_employed_rate: 0.124
+  self_employment:
+    net_earnings_factor: 0.9235
+    medicare_rate: 0.029
+    deduct_half_of_se_tax: true
+  qbi:                          # Section 199A
+    rate: 0.20
+    threshold: {single: 201750, mfj: 403500}
+    phase_range: {single: 75000, mfj: 150000}
+    wage_limit_pct: 0.5
+    wage_limit_alt_pct: 0.25
+    ubia_pct: 0.025
+  salt:
+    cap: 40400
+    phase_down_start: 505000
+    phase_down_rate: 0.30
+    floor: 10000
+
+nj:
+  schedule_year: 2025
+  schedule_status: assumed         # 2025 schedule applied to 2026 until NJ publishes the 2026 table
+  personal_exemption: 1000
+  has_standard_deduction: false
+  capital_loss_carryover: false    # NJ-1040 instructions: "No carryback or carryover of losses is allowed"
+  loss_netting: within_category    # a loss in one income category cannot offset another category
+  exempt_us_obligation_interest: true
+  brackets:
+    single: [[0, 0.014], [20000, 0.0175], [35000, 0.035], [40000, 0.05525], [75000, 0.0637], [500000, 0.0897], [1000000, 0.1075]]
+    mfj:    [[0, 0.014], [20000, 0.0175], [50000, 0.0245], [70000, 0.035], [80000, 0.05525], [150000, 0.0637], [500000, 0.0897], [1000000, 0.1075]]
+  bait:                            # Pass-Through Business Alternative Income Tax (planned-LLC path)
+    brackets: [[0, 0.05675], [250000, 0.0652], [1000000, 0.109]]
+    tax_year_of_rates: unknown     # page does not state the year
+    eligible: [partnership, s_corporation, multi_member_llc]
+    not_eligible: [single_member_llc, sole_proprietorship]
+    election_deadline: "03-15"
+
+holding_period:
+  long_term_rule: held_more_than_one_year
+
+provenance:
+  - {item: federal ordinary brackets, standard deduction, status: fetched, source: "https://www.irs.gov/node/151941 (IR-2025-103, Rev. Proc. 2025-32); https://taxfoundation.org/data/all/federal/2026-tax-brackets/"}
+  - {item: LTCG thresholds, status: fetched, source: "https://taxfoundation.org/data/all/federal/2026-tax-brackets/; https://www.currentfederaltaxdevelopments.com/blog/2025/10/9/2026-inflation-adjustments-for-tax-professionals-revenue-procedure-2025-32-analysis"}
+  - {item: NIIT rate and thresholds, status: fetched, source: "https://www.irs.gov/newsroom/questions-and-answers-on-the-net-investment-income-tax"}
+  - {item: Additional Medicare rate and thresholds, status: fetched, source: "https://www.irs.gov/instructions/i8959"}
+  - {item: Social Security wage base 2026, status: fetched, source: "https://www.ssa.gov/oact/cola/cbb.html"}
+  - {item: QBI thresholds and phase-in range, status: fetched, source: "https://www.currentfederaltaxdevelopments.com/blog/2025/10/9/2026-inflation-adjustments-for-tax-professionals-revenue-procedure-2025-32-analysis; https://hooks.advisorperspectives.com/commentaries/2026/01/26/ten-tax-law-changes-taking-effect-2026"}
+  - {item: SALT cap 2026 and phase-down, status: fetched, source: "https://hooks.advisorperspectives.com/commentaries/2026/01/26/ten-tax-law-changes-taking-effect-2026 (secondary source)"}
+  - {item: NJ rate schedules (2025), exemption, loss rules, no standard deduction, status: fetched, source: "https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf"}
+  - {item: NJ 2026 schedule equals 2025, status: assumed, source: "no 2026 table read"}
+  - {item: NJ PTE/BAIT rates and eligibility, status: fetched, source: "https://www.nj.gov/treasury/taxation/baitpte/index.shtml"}
+  - {item: collectibles 28% maximum for physical-gold trusts, status: fetched, source: "https://www.etf.com/sections/etf-basics/gold-etf-tax-capital-gains (names GLD; IAU not named - confirm IAU's trust structure)"}
+  - {item: capital loss limit 3000, SE tax rates 12.4/2.9, 0.9235 factor, employee FICA rates, one-year holding rule, NJ exemption of US obligation interest, status: statutory_not_fetched, source: "IRC 1211(b), 1401, 1402, 3101, 1222; 31 USC 3124"}
+  - {item: crypto wash-sale non-application, status: statutory_not_fetched, source: "secondary sources only; verify (a proposed rule change was reported)"}
