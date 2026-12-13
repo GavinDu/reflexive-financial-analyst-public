@@ -276,6 +276,26 @@ def execution_gate_main(argv=None):
     dump_doc(execution_gate.apply(_doc(a)))
 
 
+def paper_ledger_main(argv=None):
+    """Offline paper-only accounting. This command never submits orders."""
+    from rfa import paper_ledger
+
+    p = _parser("rfa-paper-ledger")
+    p.add_argument("--db", required=True)
+    p.add_argument(
+        "--operation",
+        required=True,
+        choices=["init", "stage", "fill", "cancel", "settle", "snapshot"],
+    )
+    p.add_argument("--payload", help="JSON file for a simulation operation")
+    a = p.parse_args(argv)
+    dump_doc(
+        paper_ledger.apply(
+            _doc(a), db_path=a.db, operation=a.operation, payload_path=a.payload
+        )
+    )
+
+
 def calendar_main(argv=None):
     """Read-only venue calendar report, never a trade or approval request."""
     from rfa import calendar

@@ -52,6 +52,7 @@ rfa-orders = "rfa.cli.rfa_tools:orders_main"
 rfa-execution-gate = "rfa.cli.rfa_tools:execution_gate_main"
 rfa-anomaly-scan = "reflexive.platform.jobs.anomaly_scan:main"
 rfa-calendar = "rfa.cli.rfa_tools:calendar_main"
+rfa-paper-ledger = "rfa.cli.rfa_tools:paper_ledger_main"
 rfa-e2e = "rfa.e2e.runner:main"
 
 [tool.setuptools.packages.find]
