@@ -14,3 +14,9 @@ research/candidates/
 # local persistent event state
 events/*.sqlite3*
 tmp/
+
+# local data-provider wiring and provider checkouts (data stays with providers)
+providers.local.json
+providers.local.yaml
+providers.local.yml
+/providers/

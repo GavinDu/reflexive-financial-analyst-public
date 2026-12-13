@@ -1,0 +1,168 @@
+{
+  "$defs": {
+    "EventType": {
+      "enum": [
+        "macro",
+        "policy",
+        "geopolitical",
+        "energy",
+        "earnings",
+        "credit",
+        "market_structure",
+        "tech"
+      ],
+      "title": "EventType",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/record-news-event.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One market-relevant news event. All floats are agent-assessed.",
+  "properties": {
+    "attribution_required": {
+      "default": true,
+      "title": "Attribution Required",
+      "type": "boolean"
+    },
+    "availability_evidence_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Availability Evidence Sha256"
+    },
+    "dedup_key": {
+      "title": "Dedup Key",
+      "type": "string"
+    },
+    "entities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "event_type": {
+      "$ref": "#/$defs/EventType"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "headline": {
+      "title": "Headline",
+      "type": "string"
+    },
+    "id": {
+      "default": "",
+      "title": "Id",
+      "type": "string"
+    },
+    "license_id": {
+      "default": "unknown",
+      "title": "License Id",
+      "type": "string"
+    },
+    "license_terms_sha256": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "License Terms Sha256"
+    },
+    "published_at": {
+      "format": "date-time",
+      "title": "Published At",
+      "type": "string"
+    },
+    "redistribution_allowed": {
+      "default": false,
+      "title": "Redistribution Allowed",
+      "type": "boolean"
+    },
+    "reliability": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Reliability",
+      "type": "number"
+    },
+    "sentiment": {
+      "maximum": 1.0,
+      "minimum": -1.0,
+      "title": "Sentiment",
+      "type": "number"
+    },
+    "severity": {
+      "maximum": 1.0,
+      "minimum": 0.0,
+      "title": "Severity",
+      "type": "number"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "source_revision_id": {
+      "default": "unversioned",
+      "title": "Source Revision Id",
+      "type": "string"
+    },
+    "source_version": {
+      "default": "unknown",
+      "title": "Source Version",
+      "type": "string"
+    },
+    "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+    },
+    "url": {
+      "default": "",
+      "title": "Url",
+      "type": "string"
+    },
+    "vendor_first_available_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Vendor First Available At"
+    },
+    "vendor_first_available_attested": {
+      "default": false,
+      "title": "Vendor First Available Attested",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "published_at",
+    "source",
+    "headline",
+    "event_type",
+    "sentiment",
+    "severity",
+    "reliability",
+    "dedup_key"
+  ],
+  "title": "NewsEvent",
+  "type": "object"
+}

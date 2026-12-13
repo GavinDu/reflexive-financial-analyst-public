@@ -1,0 +1,126 @@
+{
+  "$defs": {
+    "SnapshotStatus": {
+      "description": "Provider-neutral completeness of one snapshot.",
+      "enum": [
+        "complete",
+        "partial",
+        "empty"
+      ],
+      "title": "SnapshotStatus",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/snapshot-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Identity, knowledge time and provenance of one immutable snapshot.",
+  "properties": {
+    "content_sha256": {
+      "title": "Content Sha256",
+      "type": "string"
+    },
+    "dataset_id": {
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "generated_at": {
+      "format": "date-time",
+      "title": "Generated At",
+      "type": "string"
+    },
+    "limitations": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Limitations",
+      "type": "array"
+    },
+    "native_status": {
+      "default": "",
+      "title": "Native Status",
+      "type": "string"
+    },
+    "provider_id": {
+      "title": "Provider Id",
+      "type": "string"
+    },
+    "record_count": {
+      "minimum": 0,
+      "title": "Record Count",
+      "type": "integer"
+    },
+    "snapshot_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "source_revision": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Revision"
+    },
+    "source_status": {
+      "additionalProperties": true,
+      "title": "Source Status",
+      "type": "object"
+    },
+    "status": {
+      "$ref": "#/$defs/SnapshotStatus"
+    },
+    "supersedes": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Supersedes",
+      "type": "array"
+    },
+    "window_end": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Window End"
+    },
+    "window_start": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Window Start"
+    }
+  },
+  "required": [
+    "provider_id",
+    "dataset_id",
+    "snapshot_id",
+    "generated_at",
+    "status",
+    "record_count",
+    "content_sha256"
+  ],
+  "title": "SnapshotManifest",
+  "type": "object"
+}

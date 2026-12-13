@@ -1,0 +1,68 @@
+{
+  "$id": "rfa/data-contract/1/record-observation.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "adjustment": {
+      "default": "raw_unadjusted",
+      "title": "Adjustment",
+      "type": "string"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "macro",
+        "market"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "observation_time": {
+      "format": "date-time",
+      "title": "Observation Time",
+      "type": "string"
+    },
+    "published_at": {
+      "format": "date-time",
+      "title": "Published At",
+      "type": "string"
+    },
+    "revision_ref": {
+      "title": "Revision Ref",
+      "type": "string"
+    },
+    "series": {
+      "title": "Series",
+      "type": "string"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "unit": {
+      "default": "",
+      "title": "Unit",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value",
+      "type": "number"
+    }
+  },
+  "required": [
+    "kind",
+    "source",
+    "series",
+    "observation_time",
+    "published_at",
+    "fetched_at",
+    "value",
+    "revision_ref"
+  ],
+  "title": "VintageValue",
+  "type": "object"
+}
