@@ -279,39 +279,159 @@ def test_db_roundtrip_of_validated_batch(tmp_path):
 def test_news_event_timezone_maps_to_next_ny_trading_session(tmp_path):
     from reflexive.research.hidden.events import events_from_newsdb
 
-    db = NewsDB(tmp_path / "news.sqlite3")
-    # Sunday 22:00 UTC is Sunday 18:00 in New York: before Monday's session.
-    db.upsert(_ev(published_at=datetime(2026, 10, 19, 2, tzinfo=UTC)))
+    published = datetime(2026, 10, 19, 2, tzinfo=UTC)  # Sunday 22:00 in New York
+    ingested = datetime(2026, 10, 19, 19, tzinfo=UTC)  # before Monday's 16:00 NY close
+    db = NewsDB(tmp_path / "news.sqlite3", clock=lambda: ingested)
+    db.upsert(_ev(published_at=published, fetched_at=published))
     close = pd.DataFrame(
         {"SPY": [100.0, 101.0]},
-        index=pd.to_datetime(["2026-10-19", "2026-10-20"]),
+        index=pd.to_datetime(["2026-10-19T20:00:00Z", "2026-10-20T20:00:00Z"]),
     )
-    # This test checks NY session mapping for a PRESENT-day snapshot,
-    # not a historically available Oct 19 decision. The mock article was
-    # actually ingested now; require an explicit after-ingestion cutoff.
     events = events_from_newsdb(
         db,
         close,
-        available_asof=datetime.now(UTC) + timedelta(minutes=1),
+        available_asof=datetime(2026, 10, 19, 21, tzinfo=UTC),
     )
     db.close()
 
     assert len(events) == 1
-    assert events[0]["date"] == pd.Timestamp("2026-10-19")
-
-
+    assert events[0]["date"] == close.index[0]
 def test_macro_alignment_is_point_in_time():
-    """A macro print must not appear before its release lag elapses
-    (2026-10-23, production-review #1): CPI observed Jan 31 is published
-    ~Feb 12, so features on Feb 5 must still show the prior print."""
+    """A revised CPI print is unavailable until its attested first-known time."""
+
+    from hashlib import sha256
+
+    from data_loader.macro_vintages import require_macro_redistributable
     from data_loader.market import align_macro_to_daily
 
-    idx = pd.bdate_range("2026-01-01", "2026-03-02")
+    idx = pd.bdate_range("2026-01-01", "2026-03-02", tz="UTC")
     macro = pd.DataFrame(
-        {"CPIAUCSL": [300.0, 310.0]}, index=pd.to_datetime(["2025-12-31", "2026-01-31"])
+        {"CPIAUCSL": [300.0, 310.0]},
+        index=pd.to_datetime(["2025-12-31", "2026-01-31"], utc=True),
     )
-    out = align_macro_to_daily(macro, idx)
-    assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0  # not yet released
-    assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0  # released Feb 12
+    terms_hash = sha256(b"FRED ALFRED terms").hexdigest()
+
+    def vintage(observation_date, value, published_at, revision_id):
+        event_time = pd.Timestamp(observation_date, tz="UTC")
+        published = pd.Timestamp(published_at)
+        content_hash = sha256(
+            f"CPIAUCSL|{event_time.isoformat()}|{value:.17g}".encode()
+        ).hexdigest()
+        return {
+            "source_id": "FRED-ALFRED",
+            "source_version": "ALFRED-v1",
+            "series_id": "CPIAUCSL",
+            "observation_id": f"CPIAUCSL|{event_time.isoformat()}",
+            "event_time": event_time,
+            "source_published_at": published,
+            "first_available_at": published + pd.Timedelta(minutes=1),
+            "ingested_at": published + pd.Timedelta(minutes=2),
+            "revision_id": revision_id,
+            "license_id": "FRED-ALFRED-terms",
+            "license_terms_sha256": terms_hash,
+            "redistribution_allowed": True,
+            "attribution_required": True,
+            "content_sha256": content_hash,
+            "vendor_first_available_attested": True,
+            "availability_evidence_sha256": sha256(
+                f"ALFRED-attestation-{revision_id}".encode()
+            ).hexdigest(),
+            "value": value,
+        }
+
+    vintages = [
+        vintage("2025-12-31", 300.0, "2026-01-12T12:00:00Z", "vintage-1"),
+        vintage("2026-01-31", 310.0, "2026-02-12T12:00:00Z", "vintage-2"),
+    ]
+    out = align_macro_to_daily(
+        macro, idx, vintage_records=vintages, decision_asof_index=idx
+    )
+    assert out.loc["2026-02-05", "CPIAUCSL"] == 300.0
+    assert out.loc["2026-02-20", "CPIAUCSL"] == 310.0
+    assert out.attrs["point_in_time_attested"] is True
+    with pytest.raises(PermissionError, match="requires attribution"):
+        require_macro_redistributable(out)
+    require_macro_redistributable(out, attribution_provided=True)
+
+    tampered_records = [
+        {**record, "value": record["value"] + 1.0} for record in vintages
+    ]
+    with pytest.raises(ValueError, match="content hash does not match"):
+        align_macro_to_daily(
+            macro, idx, vintage_records=tampered_records, decision_asof_index=idx
+        )
+
+    restricted_records = [
+        {**record, "redistribution_allowed": False} for record in vintages
+    ]
+    restricted = align_macro_to_daily(
+        macro, idx, vintage_records=restricted_records, decision_asof_index=idx
+    )
+    with pytest.raises(PermissionError, match="does not authorize redistribution"):
+        require_macro_redistributable(restricted)
+
     legacy = align_macro_to_daily(macro, idx, point_in_time=False)
-    assert legacy.loc["2026-02-05", "CPIAUCSL"] == 310.0  # the old leak
+    assert legacy.loc["2026-02-05", "CPIAUCSL"] == 310.0
+
+
+def test_macro_point_in_time_alignment_rejects_unvintaged_provider_data():
+    from data_loader.market import align_macro_to_daily
+
+    idx = pd.bdate_range("2026-01-01", periods=5, tz="UTC")
+    macro = pd.DataFrame({"CPIAUCSL": [300.0]}, index=[pd.Timestamp("2025-12-31", tz="UTC")])
+    macro.attrs["vendor_vintages_attested"] = False
+    with pytest.raises(ValueError, match="requires source-vintage receipts"):
+        align_macro_to_daily(macro, idx)
+
+
+def test_macro_revision_sweep_uses_latest_revision_available_at_each_decision():
+    from hashlib import sha256
+
+    from data_loader.market import align_macro_to_daily
+
+    price_index = pd.date_range("2026-01-01", periods=5, tz="UTC")
+    decisions = price_index + pd.Timedelta(days=1)
+    macro = pd.DataFrame(
+        {"CPIAUCSL": [300.0]},
+        index=pd.DatetimeIndex(["2025-12-31"], tz="UTC"),
+    )
+
+    def revision(value, revision_id, published_at):
+        event_time = pd.Timestamp("2025-12-31T00:00:00Z")
+        published = pd.Timestamp(published_at)
+        content_hash = sha256(
+            f"CPIAUCSL|{event_time.isoformat()}|{value:.17g}".encode()
+        ).hexdigest()
+        return {
+            "source_id": "FRED-ALFRED",
+            "source_version": "ALFRED-v1",
+            "series_id": "CPIAUCSL",
+            "observation_id": f"CPIAUCSL|{event_time.isoformat()}",
+            "event_time": event_time,
+            "source_published_at": published,
+            "first_available_at": published + pd.Timedelta(minutes=1),
+            "ingested_at": published + pd.Timedelta(minutes=2),
+            "revision_id": revision_id,
+            "license_id": "FRED-ALFRED-terms",
+            "license_terms_sha256": sha256(b"ALFRED terms").hexdigest(),
+            "redistribution_allowed": True,
+            "attribution_required": True,
+            "content_sha256": content_hash,
+            "vendor_first_available_attested": True,
+            "availability_evidence_sha256": sha256(
+                f"availability-{revision_id}".encode()
+            ).hexdigest(),
+            "value": value,
+        }
+
+    aligned = align_macro_to_daily(
+        macro,
+        price_index,
+        vintage_records=[
+            revision(300.0, "revision-1", "2026-01-01T12:00:00Z"),
+            revision(310.0, "revision-2", "2026-01-03T12:00:00Z"),
+        ],
+        decision_asof_index=decisions,
+        source_id="FRED-ALFRED",
+    )
+    assert aligned["CPIAUCSL"].tolist() == [300.0, 300.0, 310.0, 310.0, 310.0]

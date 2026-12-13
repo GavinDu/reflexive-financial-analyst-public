@@ -134,13 +134,13 @@ jobs:
           RFA_SETUP_PYTHON_CACHE_HIT: ${{ steps.setup-python.outputs.cache-hit }}
         run: |
           mkdir -p artifacts/performance
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-upgrade -- python -m pip install --upgrade pip
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase editable-install-dev -- python -m pip install -e ".[dev]"
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-check -- python -m pip check
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- bash -c 'python -m pip freeze --all > artifacts/performance/installed-packages.txt'
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-upgrade -- timeout --signal=TERM --kill-after=15s 5m python -m pip install --upgrade pip
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase editable-install-dev -- timeout --signal=TERM --kill-after=30s 10m python -m pip install --verbose -e ".[dev]"
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase pip-check -- timeout --signal=TERM --kill-after=15s 2m python -m pip check
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- timeout --signal=TERM --kill-after=15s 2m bash -c 'python -m pip freeze --all > artifacts/performance/installed-packages.txt'
       - name: Run complete test suite without warning suppression
         run: |
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- timeout --signal=TERM --kill-after=30s 30m bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -vv -o faulthandler_timeout=120 --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
       - name: Summarize CI performance measurements
         if: always()
         run: python scripts/ci/performance.py summary --receipt artifacts/performance/pytest-phases.jsonl --output artifacts/performance/pytest-summary.json

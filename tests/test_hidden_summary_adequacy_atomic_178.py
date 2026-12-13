@@ -36,6 +36,10 @@ def test_one_through_seven_extreme_positive_folds_stay_inconclusive(n):
 
 def test_valid_eight_folds_report_descriptive_sign_not_verified_alpha():
     frame = _folds([0.10] * 8)
+    frame["ll_cond"] = 0.10
+    frame["ll_uncond"] = 0.0
+    frame["n_events"] = 8
+    frame["ess"] = 8.0
     result = summarize_walk_forward(frame)
     assert result == summarize_walk_forward(frame)
     assert result["n_folds"] == 8
