@@ -31,6 +31,9 @@ class EventRecord:
     # Explicit research-only additive CAR; never alias legacy response_1d/5d.
     typed_car_1d: ArithmeticResidualCAR | None = None
     typed_car_5d: ArithmeticResidualCAR | None = None
+    # Optional upstream declaration, NOT a signed source or first-known
+    # receipt. Keep synthetic EV-date-ordinal local event IDs unchanged.
+    original_source_event_id: str | None = None
 
     @property
     def event_car_family(self) -> str | None:
@@ -142,6 +145,34 @@ def make_events(raw_events: list[dict], neutral: pd.DataFrame,
             or neutral.index.tz is None
             or not factors.index.equals(neutral.index)):
         raise ValueError("typed event CAR requires aligned aware observed source clocks")
+    if attach_arithmetic_car:
+        # Copy the *bounded* plain source-event envelope before any H1/H5
+        # arithmetic. Later edits to the caller's event list or metadata
+        # must not create an extra contributor or rewrite an admitted record.
+        # A shallow copy suffices for the outer inventory and builtin scalar
+        # fields; this is not an atomic external-source custody receipt.
+        if any(type(e) is not dict or "date" not in e or len(e) > 32
+               for e in raw_events):
+            raise ValueError("typed CAR requires bounded plain source event dict with date")
+        raw_events = [e.copy() for e in raw_events]
+        # A local EV-date-ordinal key must not conceal a duplicate original
+        # document when the caller supplies a source event identifier.
+        # Scope identifiers by the claimed upstream source namespace; this
+        # is only local data integrity, not source authenticity.
+        seen_source_ids: set[tuple[str, str]] = set()
+        for e in raw_events:
+            if "source_event_id" not in e:
+                continue  # explicitly unknown; never fabricate source truth
+            source_id = e["source_event_id"]
+            issuer = e.get("source", "price_detector")
+            if (type(source_id) is not str or not source_id.strip()
+                    or len(source_id) > 128
+                    or type(issuer) is not str or not issuer.strip()):
+                raise ValueError("invalid source_event_id or source identity")
+            identity = (issuer, source_id)
+            if identity in seen_source_ids:
+                raise ValueError("duplicate original source_event_id")
+            seen_source_ids.add(identity)
     recs = []
     for i, e in enumerate(raw_events):
         d = pd.Timestamp(e["date"])
@@ -186,7 +217,9 @@ def make_events(raw_events: list[dict], neutral: pd.DataFrame,
             confidence=float(confidence),
             source=source,
             typed_car_1d=car_1d,
-            typed_car_5d=car_5d))
+            typed_car_5d=car_5d,
+            original_source_event_id=(e.get("source_event_id")
+                                      if attach_arithmetic_car else None)))
     return recs
 
 

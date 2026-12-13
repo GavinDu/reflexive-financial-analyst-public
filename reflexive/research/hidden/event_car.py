@@ -69,7 +69,17 @@ class ArithmeticResidualCAR:
                 or last_observed_session.tz is None
                 or last_observed_session < event_session):
             raise ValueError("event CAR last observed source clock is invalid")
-        if (not isinstance(abnormal_return_sum, pd.Series)
+        # Source-row windows are inclusive. H1 contains only the event row;
+        # a mature H5 has four strictly later, distinct observed sessions.
+        # End clocks alone cannot prove all five rows were actually observed,
+        # but they must never contradict this necessary ordering invariant.
+        if last_observed_session is not None and (
+                (horizon_source_sessions == 1
+                 and last_observed_session != event_session)
+                or (horizon_source_sessions == 5
+                    and last_observed_session == event_session)):
+            raise ValueError("event CAR last observed horizon clock is impossible")
+        if (type(abnormal_return_sum) is not pd.Series
                 or not 1 <= len(abnormal_return_sum) <= 256
                 or not abnormal_return_sum.index.is_unique
                 or any(type(asset) is not str or not asset.strip()
@@ -134,7 +144,7 @@ def cumulative_arithmetic_event_residual(
     """
     if type(horizon_source_sessions) is not int or horizon_source_sessions not in (1, 5):
         raise ValueError("event CAR requires explicitly modeled 1 or 5 source sessions")
-    if (not isinstance(daily_residuals, pd.DataFrame)
+    if (type(daily_residuals) is not pd.DataFrame
             or not 1 <= len(daily_residuals.columns) <= 256
             or len(daily_residuals) * len(daily_residuals.columns) > 2_000_000
             or not isinstance(daily_residuals.index, pd.DatetimeIndex)
