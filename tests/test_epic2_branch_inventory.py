@@ -1,7 +1,8 @@
-"""Tests for the complete EPIC #2 remote-branch provenance inventory."""
+"""Tests for the tree-based EPIC #2 remote-branch provenance inventory."""
 
 from __future__ import annotations
 
+import csv
 import json
 import subprocess
 from pathlib import Path
@@ -29,7 +30,7 @@ def _commit(repo: Path, path: str, content: str, message: str) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-def test_inventory_records_ancestry_last_commit_open_pr_and_relevance(
+def test_inventory_uses_current_tree_diff_and_keeps_ancestry_as_metadata(
     tmp_path: Path,
 ) -> None:
     _git(tmp_path, "init", "-b", "main")
@@ -50,24 +51,9 @@ def test_inventory_records_ancestry_last_commit_open_pr_and_relevance(
     )
 
     _git(tmp_path, "update-ref", "refs/remotes/origin/main", main_sha)
-    _git(
-        tmp_path,
-        "update-ref",
-        "refs/remotes/origin/feature/e2e-runner",
-        feature_sha,
-    )
-    _git(
-        tmp_path,
-        "update-ref",
-        "refs/remotes/origin/feature/e2e-alias",
-        feature_sha,
-    )
-    _git(
-        tmp_path,
-        "update-ref",
-        "refs/remotes/origin/unrelated/root",
-        unrelated_sha,
-    )
+    _git(tmp_path, "update-ref", "refs/remotes/origin/feature/e2e-runner", feature_sha)
+    _git(tmp_path, "update-ref", "refs/remotes/origin/feature/e2e-alias", feature_sha)
+    _git(tmp_path, "update-ref", "refs/remotes/origin/unrelated/root", unrelated_sha)
 
     result = inventory_branches(
         tmp_path,
@@ -83,32 +69,44 @@ def test_inventory_records_ancestry_last_commit_open_pr_and_relevance(
     rows = {row["branch"]: row for row in result["branches"]}
 
     assert result["main_sha"] == main_sha
+    assert result["main_tree_sha"]
     assert result["summary"]["branch_count"] == 4
     assert result["summary"]["unique_head_count"] == 3
     assert result["summary"]["duplicate_head_references"] == 1
+    assert result["summary"]["unique_tree_count"] == 3
+    assert result["summary"]["duplicate_tree_reference_count"] == 1
+    assert result["summary"]["tree_identical_to_main_count"] == 1
+
     assert rows["main"]["ancestry"] == "same-as-main"
+    assert rows["main"]["tree_identical_to_main"] is True
+    assert rows["main"]["changed_paths"] == []
     assert rows["feature/e2e-runner"]["ancestry"] == "diverged"
     assert rows["feature/e2e-runner"]["ahead_of_main"] == 1
     assert rows["feature/e2e-runner"]["behind_main"] == 1
     assert rows["feature/e2e-runner"]["e2e_relevant"] is True
     assert rows["feature/e2e-runner"]["last_commit_subject"] == "E2E probe"
+    assert rows["feature/e2e-runner"]["changed_file_count"] == 2
+    assert "tests/test_e2e_probe.py" in rows["feature/e2e-runner"]["changed_paths"]
     assert rows["feature/e2e-runner"]["open_pull_requests"] == [
         {
             "number": 42,
             "url": "https://github.com/example/repo/pull/42",
         }
     ]
+
     assert rows["feature/e2e-alias"]["head_sha"] == feature_sha
+    assert rows["feature/e2e-alias"]["tree_sha"] == rows["feature/e2e-runner"]["tree_sha"]
     assert rows["unrelated/root"]["head_sha"] == unrelated_sha
     assert rows["unrelated/root"]["ancestry"] == "unrelated"
     assert rows["unrelated/root"]["ahead_of_main"] is None
-    assert rows["unrelated/root"]["e2e_relevant"] is None
-    assert rows["unrelated/root"]["relevance_basis"] == "unknown-no-common-ancestor"
-    assert rows["unrelated/root"]["relevant_paths"] == []
+    assert rows["unrelated/root"]["tree_identical_to_main"] is False
+    assert "README-unrelated.md" in rows["unrelated/root"]["changed_paths"]
+    assert rows["unrelated/root"]["e2e_relevant"] is False
+    assert rows["unrelated/root"]["relevance_basis"] == "none"
     assert base_sha != main_sha
 
 
-def test_inventory_writes_machine_and_human_readable_reports(tmp_path: Path) -> None:
+def test_inventory_writes_tree_and_content_delta_fields(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-b", "main")
@@ -121,9 +119,20 @@ def test_inventory_writes_machine_and_human_readable_reports(tmp_path: Path) -> 
     output = tmp_path / "reports"
     write_reports(result, output)
 
-    payload = json.loads((output / "branch-inventory.json").read_text())
+    payload = json.loads((output / "branch-inventory.json").read_text(encoding="utf-8"))
+    assert payload["schema"] == "rfa/epic2-branch-inventory/2"
     assert payload["summary"]["branch_count"] == 1
-    assert "branch-inventory.csv" in {path.name for path in output.iterdir()}
-    markdown = (output / "branch-inventory.md").read_text()
-    assert "same-as-main" in markdown
-    assert sha in payload["main_sha"]
+    assert payload["main_tree_sha"]
+    assert payload["branches"][0]["tree_identical_to_main"] is True
+
+    with (output / "branch-inventory.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows
+    assert "tree_sha" in rows[0]
+    assert "file_count" in rows[0]
+    assert "changed_file_count" in rows[0]
+    assert "changed_paths" in rows[0]
+
+    markdown = (output / "branch-inventory.md").read_text(encoding="utf-8")
+    assert "Tree SHA" in markdown
+    assert "Content changes are computed by comparing current Git trees directly." in markdown
