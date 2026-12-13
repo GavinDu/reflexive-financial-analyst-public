@@ -48,19 +48,21 @@ def test_end_to_end_json_pipe(tmp_path):
             {
                 "allocation": {
                     "es_budget": 0.20,
-                    "w_max": [0.8, 0.8],
-                    "mu": [0.01, 0.01],
-                    "cost": [0.0, 0.0],
+                    "w_max": [0.8, 0.8, 0.8],
+                    "mu": [0.01, 0.01, 0.0],
+                    "cost": [0.0, 0.0, 0.0],
                 },
             }
         )
     )
+    # Scenario assets must match the synthetic book exactly; a book position
+    # missing from the scenarios is never silently dropped.
     doc = {
         "schema": "rfa/1",
         "asof": "2026-10-30",
         "scenarios": {
-            "assets": ["SPY", "CASH"],
-            "returns": [[0.01, 0.0], [-0.02, 0.0], [0.01, 0.0]],
+            "assets": ["IAU", "BTC-USD", "CASH"],
+            "returns": [[0.01, 0.02, 0.0], [-0.02, -0.05, 0.0], [0.01, 0.03, 0.0]],
         },
     }
     book = subprocess.run(

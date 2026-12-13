@@ -17,6 +17,7 @@ from reflexive.research.final_target_risk import (
     FinalTargetRiskPolicy,
     assess_final_target,
 )
+from rfa.gate_cost_presence import candidate_cost_receipt_gap
 
 
 def _number(value: object) -> float:
@@ -157,6 +158,12 @@ def apply(doc: dict) -> dict:
         reasons.append("missing_or_invalid_final_target_policy")
     if proposal.get("status") != "candidate":
         reasons.append("proposal_not_candidate")
+    # Missing cost receipts are UNKNOWN, not valid $0 research economics.
+    # Present (including malformed) evaluations are handled by the strict
+    # numeric component reconciler below; never silently waive it.
+    missing_cost = candidate_cost_receipt_gap(proposal, doc.get("tax_costs"))
+    if missing_cost is not None:
+        reasons.append(missing_cost)
     if budget is None:
         reasons.append("missing_es_budget")
     else:
@@ -229,26 +236,55 @@ def apply(doc: dict) -> dict:
         reasons.append("missing_or_invalid_final_target_evidence")
     if controls.get("halt_new_risk") is not False:
         reasons.append("new_risk_halt_not_explicitly_cleared")
-    if tax_eval:
-        if tax_eval.get("blocked_sales"):
-            reasons.append("tax_lot_data_missing_for_sale")
-        else:
-            try:
-                cost = _number(tax_eval.get("estimated_all_in_cost") or 0.0)
-                benefit = proposal.get(
-                    "expected_benefit", proposal.get("net_expected_return")
+    if "evaluation" in tax_costs:
+        # An explicitly supplied tax evaluation is untrusted: no falsy
+        # zero substitution and no acceptance of a total below its own
+        # stated tax + trading costs. This checks local arithmetic only.
+        try:
+            if not isinstance(tax_eval, dict):
+                raise ValueError("tax evaluation must be a mapping")  # noqa: TRY004
+            blocked = tax_eval["blocked_sales"]
+            if (
+                not isinstance(blocked, list)
+                or len(blocked) > 1000
+                or any(
+                    type(symbol) is not str or not symbol.strip() for symbol in blocked
                 )
-                total = _number((doc.get("book") or {})["total_market_value"])
-                if cost < 0:
-                    raise ValueError("negative cost")
-                if (
-                    benefit is not None
-                    and cost > 0
-                    and _number(benefit) * total < 2 * cost
-                ):
-                    reasons.append("benefit_less_than_2x_all_in_cost")
-            except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
-                reasons.append("invalid_tax_or_benefit_evidence")
+                or len(set(blocked)) != len(blocked)
+            ):
+                raise ValueError("invalid blocked tax-lot symbols")
+            if blocked:
+                # A blocked sale is never an executable candidate; the
+                # tax evaluator intentionally leaves its estimates null.
+                reasons.append("tax_lot_data_missing_for_sale")
+            else:
+                estimated_tax = _number(tax_eval["estimated_tax"])
+                trading_cost = _number(tax_eval["estimated_trading_cost"])
+                all_in = _number(tax_eval["estimated_all_in_cost"])
+                if min(estimated_tax, trading_cost, all_in) < 0:
+                    raise ValueError("negative tax or trading cost")
+                if abs(all_in - math.fsum([estimated_tax, trading_cost])) > 0.01:
+                    reasons.append("tax_cost_components_do_not_reconcile")
+                if all_in > 0:
+                    benefit = proposal.get(
+                        "expected_benefit", proposal.get("net_expected_return")
+                    )
+                    if benefit is None:
+                        raise ValueError("missing positive-cost economic benefit")
+                    expected = _number(benefit)
+                    if expected < 0:
+                        raise ValueError("negative projected economic benefit")
+                    total = _number((doc.get("book") or {})["total_market_value"])
+                    benefit_notional = expected * total
+                    required_notional = 2.0 * all_in
+                    if not math.isfinite(benefit_notional) or not math.isfinite(
+                        required_notional
+                    ):
+                        raise ValueError("overflowed modeled tax cost or benefit")
+                    if benefit_notional < required_notional:
+                        reasons.append("benefit_less_than_2x_all_in_cost")
+        except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+            reasons.append("invalid_tax_or_benefit_evidence")
     checks_passed = (
         not reasons
         and bool(screen["numeric_screen_passed"])

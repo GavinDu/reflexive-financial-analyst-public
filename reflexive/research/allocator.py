@@ -25,8 +25,101 @@ human APPROVE via the registry, ledger records forecast + weights).
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
+from scipy import sparse
 from scipy.optimize import linprog
+
+
+def _strict_number(value: object, name: str) -> float:
+    """Require a genuinely numeric, finite scalar; never bool/text coercion."""
+    if type(value) not in (int, float) and not (
+        isinstance(value, (np.integer, np.floating)) and not isinstance(value, np.bool_)
+    ):
+        raise ValueError(f"{name} must be a real number")
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} overflows a finite real") from exc
+    if not math.isfinite(result):
+        raise ValueError(f"{name} must be finite")
+    return result
+
+
+def _strict_numeric_array(source: object, rank: int, name: str) -> np.ndarray:
+    """Convert typed numeric input only, rejecting bool/text/object arrays."""
+    if isinstance(source, np.ndarray):
+        if (rank == 1 and source.size > 1000) or (
+            rank == 2
+            and (
+                source.ndim != 2
+                or source.shape[0] > 10000
+                or source.shape[1] > 1000
+                or source.size > 250000
+            )
+        ):
+            raise ValueError(f"{name} exceeds dense LP input limits")
+        raw = source
+    elif type(source) in (list, tuple):
+        if rank == 1 and len(source) > 1000:
+            raise ValueError(f"{name} vector too large")
+        if rank == 2 and (
+            not source
+            or len(source) > 10000
+            or type(source[0]) not in (list, tuple)
+            or len(source[0]) > 1000
+            or len(source) * len(source[0]) > 250000
+        ):
+            raise ValueError(f"{name} exceeds dense LP input limits")
+        if rank == 1:
+            if any(
+                type(item) not in (int, float)
+                and not isinstance(item, (np.integer, np.floating))
+                for item in source
+            ):
+                raise ValueError(f"{name} contains non-numeric entries")
+        else:
+            if any(type(row) not in (list, tuple) for row in source):
+                raise ValueError(f"{name} must be 2D numeric rows")
+            for row in source:
+                if any(
+                    type(item) not in (int, float)
+                    and not isinstance(item, (np.integer, np.floating))
+                    for item in row
+                ):
+                    raise ValueError(f"{name} contains non-numeric entries")
+        try:
+            raw = np.asarray(source)
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ValueError(f"{name} is ragged or nonnumeric") from exc
+    else:
+        raise ValueError(f"{name} must be a numeric array")
+    if raw.ndim != rank or raw.dtype.kind not in "iuf":
+        raise ValueError(f"{name} must have typed numeric rank {rank}")
+    try:
+        values = raw.astype(float, copy=True)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError(f"{name} cannot be represented as finite numbers") from exc
+    if not np.isfinite(values).all():
+        raise ValueError(f"{name} contains nonfinite values")
+    return values
+
+
+def _strict_bool_mask(source: object, n: int) -> np.ndarray:
+    if isinstance(source, np.ndarray):
+        if source.ndim != 1 or source.dtype.kind != "b":
+            raise ValueError("sell_allowed must be an actual boolean vector")
+        result = source.astype(bool, copy=True)
+    elif type(source) in (list, tuple) and all(
+        type(value) is bool or isinstance(value, np.bool_) for value in source
+    ):
+        result = np.asarray(source, dtype=bool)
+    else:
+        raise ValueError("sell_allowed must be an actual boolean vector")
+    if len(result) != n:
+        raise ValueError("sell_allowed length mismatch")
+    return result
 
 
 def cvar_allocate(
@@ -44,52 +137,118 @@ def cvar_allocate(
     """Solve the CVaR-budgeted allocation LP. Returns a dict with the
     proposed weights, turnover, realized CVaR and net expected return,
     or None if the LP is infeasible/fails."""
+    # Sparse CVaR scenario blocks avoid allocating a dense S x S identity.
+    # Bound actual source cells and session count before constructing LP rows.
+    if type(R) in (list, tuple) and len(R) > 10000:
+        raise ValueError("bounded CVaR scenario budget exceeded")
+    if isinstance(R, np.ndarray) and (
+        R.ndim != 2 or R.shape[0] > 10000 or R.size > 250000
+    ):
+        raise ValueError("bounded CVaR scenario budget exceeded")
+    R = _strict_numeric_array(R, 2, "scenario_returns")
     S, N = R.shape
-    # Sell variables make tax/cost charges conditional on reductions in weight.
-    # Every pre-existing constraint row is explicitly zero-padded for them.
-    nv = 3 * N + 1 + S
-    sell_cost = np.zeros(N) if sell_cost is None else np.asarray(sell_cost, dtype=float)
+    if not (1 <= S <= 10000 and 1 <= N <= 1000 and S * N <= 250000):
+        raise ValueError("invalid bounded CVaR scenario geometry")
+    if np.any(R < -1.0):
+        raise ValueError("impossible long-only asset price returns")
+    mu = _strict_numeric_array(mu, 1, "mu")
+    w_prev = _strict_numeric_array(w_prev, 1, "w_prev")
+    cost = _strict_numeric_array(cost, 1, "cost")
+    w_max = _strict_numeric_array(w_max, 1, "w_max")
+    if any(vec.size != N for vec in (mu, w_prev, cost, w_max)):
+        raise ValueError("CVaR vector length mismatch")
+    if np.any(w_prev < 0) or np.any(w_prev > 1) or abs(math.fsum(w_prev) - 1.0) > 1e-8:
+        raise ValueError("prior book must be funded long-only weights")
+    if np.any(cost < 0) or np.any(cost > 1) or np.any(w_max < 0) or np.any(w_max > 1):
+        raise ValueError("CVaR cost or position bounds out of range")
+    if math.fsum(w_max) < 1.0 - 1e-8:
+        raise ValueError("CVaR maximum weights cannot fund a portfolio")
+    es_budget = _strict_number(es_budget, "es_budget")
+    alpha = _strict_number(alpha, "alpha")
+    if not 0 <= es_budget <= 1 or not 0 < alpha < 1:
+        raise ValueError("CVaR budget/confidence must be admissible")
+    if turnover_cap is not None:
+        turnover_cap = _strict_number(turnover_cap, "turnover_cap")
+        if not 0 <= turnover_cap <= 2:
+            raise ValueError("CVaR turnover cap is out of range")
+    sell_cost = (
+        np.zeros(N, dtype=float)
+        if sell_cost is None
+        else _strict_numeric_array(sell_cost, 1, "sell_cost")
+    )
+    if len(sell_cost) != N or np.any(sell_cost < 0) or np.any(sell_cost > 1):
+        raise ValueError("sell_cost must be a bounded finite fraction vector")
     sell_allowed = (
         np.ones(N, dtype=bool)
         if sell_allowed is None
-        else np.asarray(sell_allowed, dtype=bool)
+        else _strict_bool_mask(sell_allowed, N)
     )
-    c = np.concatenate(
-        [-np.asarray(mu), np.asarray(cost), [0.0], np.zeros(S), sell_cost]
-    )
+    # Sell variables make tax/cost charges conditional on reductions in weight.
+    # Every pre-existing constraint row is explicitly zero-padded for them.
+    nv = 3 * N + 1 + S
+    c = np.concatenate([-mu, cost, [0.0], np.zeros(S), sell_cost])
     A, b = [], []
-    # u_s + R_s.w + zeta >= 0
+    # Variables x=[w(N), t(N), zeta, u(S), sell(N)].
+    # Use CSR for the SxS slack identity: dense np.eye(S) would consume
+    # O(S^2) bytes and make long, point-in-time replay impractical.
+    I = sparse.eye(N, format="csr")
+    blank = sparse.csr_matrix((S, N))
     A.append(
-        np.hstack(
-            [-R, np.zeros((S, N)), -np.ones((S, 1)), -np.eye(S), np.zeros((S, N))]
+        sparse.hstack(
+            [
+                -sparse.csr_matrix(R),
+                blank,
+                -sparse.csr_matrix(np.ones((S, 1))),
+                -sparse.eye(S, format="csr"),
+                blank,
+            ],
+            format="csr",
         )
     )
     b.append(np.zeros(S))
-    # CVaR budget
-    row = np.zeros(nv)
-    row[2 * N] = 1.0
-    row[2 * N + 1 : 2 * N + 1 + S] = 1.0 / ((1 - alpha) * S)
-    A.append(row[None, :])
+    # CVaR budget zeta + sum(u_s)/((1-alpha)*S) <= es_budget.
+    tail_columns = np.arange(2 * N + 1, 2 * N + 1 + S)
+    budget_cols = np.concatenate(([2 * N], tail_columns))
+    budget_data = np.concatenate(([1.0], np.full(S, 1.0 / ((1 - alpha) * S))))
+    A.append(
+        sparse.csr_matrix(
+            (budget_data, (np.zeros(S + 1, dtype=int), budget_cols)), shape=(1, nv)
+        )
+    )
     b.append([es_budget])
-    # |w - w_prev| <= t
-    I, Z = np.eye(N), np.zeros((N, 1 + S + N))
-    A.append(np.hstack([I, -I, Z]))
-    b.append(np.asarray(w_prev))
-    A.append(np.hstack([-I, -I, Z]))
-    b.append(-np.asarray(w_prev))
+    # Absolute turnover |w-w_prev| <= t.
+    Z = sparse.csr_matrix((N, 1 + S + N))
+    A.append(sparse.hstack([I, -I, Z], format="csr"))
+    b.append(w_prev)
+    A.append(sparse.hstack([-I, -I, Z], format="csr"))
+    b.append(-w_prev)
     if turnover_cap is not None:
-        row = np.zeros(nv)
-        row[N : 2 * N] = 1.0
-        A.append(row[None, :])
+        A.append(
+            sparse.csr_matrix(
+                (np.ones(N), (np.zeros(N, dtype=int), np.arange(N, 2 * N))),
+                shape=(1, nv),
+            )
+        )
         b.append([turnover_cap])
-    # sell_i >= w_prev_i - w_i, or w_i - sell_i <= w_prev_i
-    sell_rows = np.zeros((N, nv))
-    sell_rows[:, :N] = I
-    sell_rows[:, 2 * N + 1 + S :] = -I
-    A.append(sell_rows)
-    b.append(np.asarray(w_prev))
-    Aeq = np.zeros((1, nv))
-    Aeq[0, :N] = 1.0
+    # True sell-only tax: -w_i-sell_i <= -w_prev_i.
+    A.append(
+        sparse.hstack(
+            [
+                -I,
+                sparse.csr_matrix((N, N + 1 + S)),
+                -I,
+            ],
+            format="csr",
+        )
+    )
+    b.append(-w_prev)
+    Aeq = sparse.hstack(
+        [
+            sparse.csr_matrix(np.ones((1, N))),
+            sparse.csr_matrix((1, nv - N)),
+        ],
+        format="csr",
+    )
     sell_bounds = [(0, None) if allowed else (0, 0) for allowed in sell_allowed]
     bounds = (
         [(0, m) for m in w_max]
@@ -100,26 +259,39 @@ def cvar_allocate(
     )
     r = linprog(
         c,
-        A_ub=np.vstack(A),
+        A_ub=sparse.vstack(A, format="csr"),
         b_ub=np.concatenate([np.atleast_1d(x) for x in b]),
         A_eq=Aeq,
         b_eq=[1.0],
         bounds=bounds,
         method="highs",
     )
-    if not r.success:
+    if not r.success or r.x is None or r.x.shape != (nv,) or not np.isfinite(r.x).all():
         return None
     w = r.x[:N]
+    if abs(math.fsum(w) - 1.0) > 1e-6 or np.any(w < -1e-7) or np.any(w > w_max + 1e-7):
+        return None
+    turnover = float(np.abs(w - w_prev).sum())
+    risk = float(r.x[2 * N] + r.x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S))
+    expected = float(mu @ w)
+    trading = float(cost @ np.abs(w - w_prev))
+    tax = float(sell_cost @ r.x[2 * N + 1 + S :])
+    net = float(expected - trading - tax)
+    if not all(math.isfinite(x) for x in (turnover, risk, expected, trading, tax, net)):
+        return None
+    if (
+        risk > es_budget + 1e-6
+        or trading < -1e-7
+        or tax < -1e-7
+        or (turnover_cap is not None and turnover > turnover_cap + 1e-6)
+    ):
+        return None
     return {
         "w": w,
-        "turnover": float(np.abs(w - w_prev).sum()),
-        "cvar": float(
-            r.x[2 * N] + r.x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S)
-        ),
-        "expected_return": float(mu @ w),
-        "trading_cost": float(cost @ np.abs(w - w_prev)),
-        "tax_cost": float(sell_cost @ r.x[2 * N + 1 + S :]),
-        "net_exp_ret": float(
-            mu @ w - cost @ np.abs(w - w_prev) - sell_cost @ r.x[2 * N + 1 + S :]
-        ),
+        "turnover": turnover,
+        "cvar": risk,
+        "expected_return": expected,
+        "trading_cost": trading,
+        "tax_cost": tax,
+        "net_exp_ret": net,
     }
