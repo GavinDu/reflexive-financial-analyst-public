@@ -1,4 +1,9 @@
-"""P51: Nautilus CLI/native order model, indexed funding and lookahead checks."""
+"""Nautilus engine through rfa-backtest: main's v2 path fails closed on close-only CSVs.
+
+A plain close-price CSV carries no volume, so NautilusTrader 2.x has no
+liquidity to fill against and main refuses the run instead of inventing
+fills. The refactor branch expected a filled report from NautilusTrader 1.231.
+"""
 import json
 import subprocess
 import sys
@@ -11,6 +16,7 @@ import pytest
 pytest.importorskip("nautilus_trader")
 from importlib.metadata import version
 
+from reflexive.research.nautilus import NautilusOrderExecutionError
 from rfa.backtest import apply
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def fixture(tmp_path):
     dates = pd.bdate_range("2026-04-01", periods=70, tz="UTC")
     close = pd.DataFrame({
-        "SPY": np.linspace(100.0, 115.0, len(dates)),
-        "GLD": np.linspace(120.0, 123.0, len(dates)),
+        "SPY": np.round(np.linspace(100.0, 115.0, len(dates)), 2),
+        "GLD": np.round(np.linspace(120.0, 123.0, len(dates)), 2),
     }, index=dates)
     target = pd.DataFrame({
         "SPY": [0.35, 0.25],
@@ -33,33 +39,28 @@ def fixture(tmp_path):
     return prices, weights, dates
 
 
-def test_nautilus_public_cli_and_python_reports_are_identical(tmp_path):
+def test_nautilus_close_only_csv_fails_closed_in_python_and_cli(tmp_path):
     assert version("nautilus_trader") == "2.0.0rc10"
-    prices, weights, dates = fixture(tmp_path)
+    prices, weights, _ = fixture(tmp_path)
     doc = {"schema": "rfa/1"}
-    out = apply(doc, prices=prices, weights=weights,
-                engine="nautilus", benchmark="SPY")
-    report = out["backtest"]
-    assert report["status"] == "research_only"
-    assert report["stats"]["n_days"] == len(dates)
-    assert report["nautilus_comparison"]["n_compared_sessions"] == len(dates)
-    assert report["nautilus_comparison"]["parity_certified"] is False
-    assert report["nautilus_comparison"]["broker_execution_allowed"] is False
-    assert report["broker_execution_allowed"] is False
+    with pytest.raises(NautilusOrderExecutionError,
+                       match="rejected or incompletely filled"):
+        apply(doc, prices=prices, weights=weights,
+              engine="nautilus", benchmark="SPY")
     cmd = [
         sys.executable, "scripts/rfa-backtest", "--prices", str(prices),
         "--weights", str(weights), "--engine", "nautilus",
         "--benchmark", "SPY",
     ]
     result = subprocess.run(
-        cmd, input=json.dumps(doc), text=True, capture_output=True, cwd=ROOT, check=False)
-    assert result.returncode == 0, result.stderr
-    cli = json.loads(result.stdout)["backtest"]
-    assert cli["stats"] == report["stats"]
-    assert cli["nautilus_comparison"] == report["nautilus_comparison"]
+        cmd, input=json.dumps(doc), text=True, capture_output=True, cwd=ROOT,
+        check=False)
+    assert result.returncode != 0
+    assert "rejected or incompletely filled" in result.stderr
+    assert result.stdout == ""
 
 
-def test_nautilus_flat_first_observed_gap_cannot_be_harvested(tmp_path):
+def test_nautilus_first_observed_gap_cannot_be_harvested(tmp_path):
     dates = pd.bdate_range("2026-04-01", periods=8, tz="UTC")
     close = pd.DataFrame({"SPY": [100., 200., 400., 400., 400.,
                                  400., 400., 400.]}, index=dates)
@@ -67,12 +68,11 @@ def test_nautilus_flat_first_observed_gap_cannot_be_harvested(tmp_path):
     prices, targets = tmp_path / "p.csv", tmp_path / "w.csv"
     close.to_csv(prices)
     target.to_csv(targets)
-    out = apply({"schema": "rfa/1"}, prices=prices, weights=targets,
-                engine="nautilus")
-    assert out["backtest"]["stats"]["n_days"] == len(dates)
-    # No inventory existed when the first and second close were observed.
-    assert out["backtest"]["stats"]["total_return"] >= -0.01
-    assert out["backtest"]["broker_execution_allowed"] is False
+    # No modeled fill can capture the doubling: the run is refused outright.
+    with pytest.raises(NautilusOrderExecutionError,
+                       match="rejected or incompletely filled"):
+        apply({"schema": "rfa/1"}, prices=prices, weights=targets,
+              engine="nautilus")
 
 
 def test_nautilus_strategy_mode_refused_before_optional_import(tmp_path):
