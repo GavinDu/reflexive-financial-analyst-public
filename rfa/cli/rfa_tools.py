@@ -296,6 +296,136 @@ def paper_ledger_main(argv=None):
     )
 
 
+def backtest_main(argv=None):
+    """Offline research evaluation, never an execution or approval command."""
+    from rfa import backtest as research_backtest
+    p = _parser("rfa-backtest")
+    p.add_argument("--prices", required=True, help="CSV: datetime index, close prices by ticker")
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--weights", help="CSV of end-of-day TARGET weights, not filled positions")
+    group.add_argument("--strategy", choices=sorted(research_backtest.STRATEGIES))
+    p.add_argument("--cost-bps", type=float, default=5.0)
+    p.add_argument("--engine", choices=("canonical", "vectorbt", "nautilus", "compare"),
+                   default="canonical",
+                   help="research only: compare runs canonical+VectorBT+Nautilus; no venue fill proof")
+    p.add_argument("--benchmark", default="SPY")
+    p.add_argument("--train-days", type=int, default=756)
+    p.add_argument("--test-days", type=int, default=63)
+    p.add_argument("--manifest-dir", help="store content-addressed run manifests")
+    a = p.parse_args(argv)
+    dump_doc(research_backtest.apply(
+        _doc(a), prices=a.prices, weights=a.weights, strategy=a.strategy,
+        cost_bps=a.cost_bps, benchmark=a.benchmark,
+        train_days=a.train_days, test_days=a.test_days,
+        manifest_dir=a.manifest_dir, engine=a.engine))
+
+
+def calibrate_main(argv=None):
+    """Offline probability reliability audit: never authorizes trades."""
+    from rfa import calibration
+    p = _parser("rfa-calibrate")
+    sources = p.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--forecasts",
+                         help="JSON array: issued_at,label_available_at,score,outcome")
+    sources.add_argument("--ledger-db",
+                         help="research-only immutable as-of forecast evidence SQLite")
+    p.add_argument("--train-fraction", type=float, default=0.7)
+    p.add_argument("--min-train", type=int, default=80)
+    p.add_argument("--min-test", type=int, default=40)
+    p.add_argument("--rolling", action="store_true",
+                   help="evaluate repeated prior-label-only chronological folds")
+    p.add_argument("--test-size", type=int, default=20)
+    a = p.parse_args(argv)
+    dump_doc(calibration.apply(_doc(a), forecasts=a.forecasts,
+                               ledger_db=a.ledger_db,
+                               train_fraction=a.train_fraction,
+                               min_train=a.min_train,
+                               min_test=a.min_test,
+                               rolling=a.rolling, test_size=a.test_size))
+
+
+def manifest_main(argv=None):
+    """Write a deterministic research run manifest and optionally audit it."""
+    from rfa import manifest
+    p = _parser("rfa-manifest")
+    p.add_argument("--files", required=True,
+                   help="JSON mapping of logical data source to local file")
+    p.add_argument("--manifest-dir", required=True)
+    p.add_argument("--audit-db", help="optional append-only local audit ledger")
+    a = p.parse_args(argv)
+    files = json.loads(Path(a.files).read_text())
+    if not isinstance(files, dict):
+        raise ValueError("--files must be a JSON mapping")  # noqa: TRY004
+    dump_doc(manifest.apply(_doc(a), files=files,
+                            manifest_dir=a.manifest_dir, audit_db=a.audit_db))
+
+
+def forecast_main(argv=None):
+    """Offline 21-session conditional gain/loss distribution; no auto trading."""
+    from rfa import forecast
+    p = _parser("rfa-forecast")
+    p.add_argument("--prices", required=True)
+    p.add_argument("--regimes", required=True)
+    p.add_argument("--weights", required=True)
+    p.add_argument("--horizon", type=int, default=21)
+    p.add_argument("--n-sim", type=int, default=4000)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--validate", action="store_true")
+    p.add_argument("--min-train", type=int, default=756)
+    a = p.parse_args(argv)
+    dump_doc(forecast.apply(
+        _doc(a), prices=a.prices, regimes=a.regimes, weights=a.weights,
+        horizon=a.horizon, n_sim=a.n_sim, seed=a.seed,
+        validate=a.validate, min_train=a.min_train))
+
+
+def research_main(argv=None):
+    """Read-only research registry inventory and artifact reports."""
+    from rfa import research
+    p = _parser("rfa-research")
+    p.add_argument("--registry-root", default="research")
+    p.add_argument("--candidate-id")
+    a = p.parse_args(argv)
+    dump_doc(research.apply(_doc(a), registry_root=a.registry_root,
+                            candidate_id=a.candidate_id))
+
+
+def vintages_main(argv=None):
+    """Read-only numeric macro/market vintage query as-of a decision time."""
+    from rfa import vintages
+    p = _parser("rfa-vintages")
+    p.add_argument("--db", required=True)
+    p.add_argument("--kind", choices=["macro", "market"])
+    p.add_argument("--series")
+    p.add_argument("--source")
+    a = p.parse_args(argv)
+    dump_doc(vintages.apply(_doc(a), db_path=a.db, kind=a.kind,
+                            series=a.series, source=a.source))
+
+
+def monitor_main(argv=None):
+    """Typed research observability report; never an execution permission."""
+    from rfa import monitoring
+    p = _parser("rfa-monitor")
+    p.add_argument("--snapshot", required=True)
+    p.add_argument("--policy", required=True)
+    p.add_argument("--now", help="explicit historical replay clock")
+    a = p.parse_args(argv)
+    dump_doc(monitoring.apply(
+        _doc(a), snapshot_path=a.snapshot, policy_path=a.policy, now=a.now))
+
+
+def vintage_import_main(argv=None):
+    """Atomic provider-export ingestion, never reconstructed historical availability."""
+    from rfa import vintage_import
+    p = _parser("rfa-vintage-import")
+    p.add_argument("--db", required=True)
+    p.add_argument("--provider-csv", required=True)
+    a = p.parse_args(argv)
+    dump_doc(vintage_import.apply(_doc(a), db_path=a.db,
+                                  provider_csv=a.provider_csv))
+
+
 def calendar_main(argv=None):
     """Read-only venue calendar report, never a trade or approval request."""
     from rfa import calendar

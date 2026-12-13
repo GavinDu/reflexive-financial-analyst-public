@@ -49,6 +49,14 @@ REVIEWED_ROUTES: dict[str, tuple[str, str]] = {
     "rfa-anomaly-scan": ("reflexive.platform.jobs.anomaly_scan:main", JOB),
     "rfa-calendar": ("rfa.cli.rfa_tools:calendar_main", LOCAL),
     "rfa-paper-ledger": ("rfa.cli.rfa_tools:paper_ledger_main", LOCAL),
+    "rfa-backtest": ("rfa.cli.rfa_tools:backtest_main", LOCAL),
+    "rfa-calibrate": ("rfa.cli.rfa_tools:calibrate_main", LOCAL),
+    "rfa-manifest": ("rfa.cli.rfa_tools:manifest_main", LOCAL),
+    "rfa-forecast": ("rfa.cli.rfa_tools:forecast_main", LOCAL),
+    "rfa-research": ("rfa.cli.rfa_tools:research_main", LOCAL),
+    "rfa-vintages": ("rfa.cli.rfa_tools:vintages_main", LOCAL),
+    "rfa-vintage-import": ("rfa.cli.rfa_tools:vintage_import_main", LOCAL),
+    "rfa-monitor": ("rfa.cli.rfa_tools:monitor_main", LOCAL),
     "rfa-e2e": ("rfa.e2e.runner:main", JOB),
 }
 
