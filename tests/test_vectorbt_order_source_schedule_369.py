@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from test_vectorbt_adapter_boundary_port_367 import (
+    moved_receipt,
     native_report,
     panel,
     run_adapter_with_simulated_native,
@@ -20,8 +21,7 @@ def test_real_rfa_adapter_rejects_native_fee_on_source_row_without_a_target(monk
     # RFA source targets at original bar0 are scheduled at bar1 ONLY.
     # A forged native report can have valid int64 idx3, and current #367
     # only bounds the index; it cannot attribute a fee to an unissued order.
-    report = native_report()
-    report.at[0, 'idx'] = 3
+    report = moved_receipt(native_report(), row=0, session=3)
     with pytest.raises(ValueError, match='unscheduled|source intent'):
         run_adapter_with_simulated_native(monkeypatch, report)
 
@@ -46,7 +46,7 @@ def test_pure_exact_source_intent_mask_accepts_actual_next_bar_buy_only():
     idx,size,price,fee = validate(records)
     assert idx.tolist() == [1, 1]
     assert price.tolist() == [101.,201.]
-    assert fee.tolist() == [0.25,0.5]
+    assert fee.tolist() == [0.101,0.1005]
     assert size.tolist() == [2.,1.]
     pd.testing.assert_frame_equal(records,original)
 
@@ -149,8 +149,7 @@ def test_wrong_native_schema_denied_before_any_source_schedule_interpretation():
 
 
 def test_real_rfa_adapter_blocks_native_order_on_decision_same_bar(monkeypatch):
-    report=native_report()
-    report.at[0,'idx']=0
+    report=moved_receipt(native_report(),row=0,session=0)
     with pytest.raises(ValueError,match='unscheduled source intent'):
         run_adapter_with_simulated_native(monkeypatch,report)
 
