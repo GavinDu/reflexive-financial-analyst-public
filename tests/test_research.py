@@ -116,7 +116,8 @@ def test_full_promotion_flow_approve(close, tmp_path):
         cand.id, close, build_state_from_frames, reg, train_days=504, test_days=63
     )
     assert {"oos_risk", "regimes", "benchmark", "gates", "all_passed"} <= set(report)
-    assert len(report["gates"]) == 6
+    assert len(report["gates"]) == 7
+    assert report["gates"][-1]["gate"] == "deflated_sharpe"
     assert reg.get(cand.id).status == "backtested"
     assert (tmp_path / "research" / "reports" / f"{cand.id}.json").exists()
 
