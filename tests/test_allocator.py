@@ -18,6 +18,9 @@ def scenarios():
     S = 3000
     g = rng.standard_t(5, S) * 0.032 + 0.004  # gold
     b = rng.standard_t(3, S) * 0.12 + 0.01  # btc
+    # A long-only position cannot lose more than 100%: the allocator rejects
+    # such draws, so floor the fat t(3) tail at -95%.
+    b = np.maximum(b, -0.95)
     c = np.full(S, 0.0033)  # cash
     return np.column_stack([g, b, c])
 

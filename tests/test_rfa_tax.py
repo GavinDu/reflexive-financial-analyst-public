@@ -62,6 +62,9 @@ def test_prepare_blocks_missing_lots_and_evaluate_prices_sales(tmp_path):
 def test_allocator_sell_tax_is_conditional_and_zero_pads_constraints():
     rng = np.random.default_rng(4)
     returns = rng.normal(0.0, 0.01, (100, 2))
+    # CASH is the funding bucket: its price returns and expected return are
+    # zero (main's final-target screen and backtest already enforce this).
+    returns[:, 1] = 0.0
     doc = {
         "schema": "rfa/1",
         "book": {
@@ -73,9 +76,9 @@ def test_allocator_sell_tax_is_conditional_and_zero_pads_constraints():
         },
         "policy": {
             "allocation": {
-                "es_budget": 0.2,
+                "es_budget": 0.005,
                 "w_max": [1.0, 1.0],
-                "mu": [0.0, 0.05],
+                "mu": [0.0, 0.0],
                 "cost": [0.0, 0.0],
             }
         },
@@ -88,7 +91,8 @@ def test_allocator_sell_tax_is_conditional_and_zero_pads_constraints():
     }
     out = apply_allocate(doc)
     assert out["proposal"]["status"] == "candidate"
-    assert out["proposal"]["tax_cost"] >= 0
+    # The tight ES budget forces a risk-driven IAU sale, which is taxed.
+    assert out["proposal"]["tax_cost"] > 0
     assert (
         out["proposal"]["net_expected_return"]
         <= out["proposal"]["expected_return"] + 1e-12
