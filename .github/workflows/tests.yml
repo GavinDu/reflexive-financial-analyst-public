@@ -336,7 +336,7 @@ jobs:
       - name: Run same-input cross-engine comparisons
         run: |
           set -o pipefail
-          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_engine_comparison_contract.py tests/test_tri_engine_atomic.py 2>&1 | tee cross-engine-output.txt
+          bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q tests/test_engine_comparison_contract.py tests/test_tri_engine_atomic.py tests/test_vectorbt_engine.py tests/test_nautilus_cli_engine.py tests/test_backtest_compare_engine.py 2>&1 | tee cross-engine-output.txt
       - name: Upload cross-engine test evidence
         if: always()
         uses: actions/upload-artifact@v6
