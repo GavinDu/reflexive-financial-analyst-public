@@ -44,6 +44,9 @@ from .risk import (
     regime_report,
     walk_forward,
 )
+from .risk import risk_report as _risk_report
+
+risk_report = _risk_report
 
 # Promotion thresholds. Conservative by design: the sandbox exists to say no.
 DEFAULT_THRESHOLDS = {

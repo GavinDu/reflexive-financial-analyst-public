@@ -40,6 +40,8 @@ def _finite_number(value: object, *, integer: bool = False) -> float | int:
 def _utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("order timestamp must be a string")
+    if "Z" in value[:-1]:
+        raise ValueError("order timestamp contains embedded Z")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamps must include timezone")

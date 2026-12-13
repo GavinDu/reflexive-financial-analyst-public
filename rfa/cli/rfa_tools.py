@@ -22,9 +22,9 @@ def _doc(args):
 def _mapping(path: str | None) -> dict[str, Any]:
     if not path:
         return {}
-    value = load_source_yaml(path, context="RFA sidecar") or {}
+    value = load_source_yaml(path, context="RFA sidecar")
     if not isinstance(value, dict):
-        raise TypeError(f"{path} must contain a mapping")
+        raise ValueError(f"{path} must contain a mapping")  # noqa: TRY004 - preserve the RFA input contract
     return value
 
 
@@ -64,6 +64,9 @@ def scenarios_main(argv=None):
     p.add_argument("--returns", help="YAML/JSON with assets and returns")
     a = p.parse_args(argv)
     source = _mapping(a.returns) if a.returns else {}
+    for field in ("returns", "assets"):
+        if field in source and source[field] is None:
+            raise ValueError(f"scenario sidecar {field} must not be null")
     dump_doc(scenarios.apply(_doc(a), source.get("returns"), source.get("assets")))
 
 

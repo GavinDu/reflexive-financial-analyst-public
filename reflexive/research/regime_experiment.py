@@ -25,6 +25,8 @@ from scipy.special import expit, logsumexp
 def _clock(text: str) -> datetime:
     if not isinstance(text, str):
         raise TypeError("experiment clock must be a string")
+    if "Z" in text[:-1]:
+        raise ValueError("regime clock contains embedded Z")
     try:
         value = datetime.fromisoformat(text)
     except ValueError as exc:

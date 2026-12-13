@@ -54,6 +54,8 @@ def scan(
 def _strict_utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise TypeError("anomaly scan asof requires an explicit UTC offset")
+    if "Z" in value[:-1]:
+        raise ValueError("anomaly timestamp contains embedded Z")
     try:
         parsed = datetime.fromisoformat(value)
     except ValueError as exc:

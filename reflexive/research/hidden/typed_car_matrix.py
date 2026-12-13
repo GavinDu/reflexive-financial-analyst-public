@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .event_car import ArithmeticResidualCAR
+from .event_car import ArithmeticResidualCAR, _require_one_source_session_per_utc_day
 from .events import EventRecord
 
 _CAR_SCHEMA = "rfa/event-response/arithmetic-residual-car/v1"
@@ -89,6 +89,8 @@ def build_source_mature_car_h5(
             or decision_asof.tz is None
             or source_sessions.get_indexer([decision_asof])[0] < 0):
         raise ValueError("typed CAR matrix decision clock must be an observed source session")
+    decision_position = source_sessions.get_indexer([decision_asof])[0]
+    _require_one_source_session_per_utc_day(source_sessions[:decision_position + 1])
 
     seen: set[str] = set()
     ids: list[str] = []

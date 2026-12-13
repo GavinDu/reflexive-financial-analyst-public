@@ -61,6 +61,13 @@ def _news_number(value: object, field: str, lower: float, upper: float) -> float
     return parsed
 
 
+def _question_mapping(doc: dict[str, Any]) -> dict:
+    question = doc.get("question", {})
+    if not isinstance(question, dict):
+        raise ValueError("invalid untrusted news question shape")  # noqa: TRY004 - preserve the RFA input contract
+    return question
+
+
 def _news_text(value: object, field: str, limit: int = 8192) -> str:
     if type(value) is not str or not value.strip() or len(value) > limit:
         raise ValueError(f"invalid untrusted news {field}: bounded text required")
@@ -69,7 +76,7 @@ def _news_text(value: object, field: str, limit: int = 8192) -> str:
 
 def _validated_news_rows(q: dict) -> list[dict]:
     """Preserve publisher text as data; reject forged authority and bad metrics."""
-    if "retrieved_news" not in q or q["retrieved_news"] is None:
+    if "retrieved_news" not in q:
         return []
     news = q["retrieved_news"]
     if not isinstance(news, dict) or set(news) - _NEWS_ENVELOPE_FIELDS:
@@ -143,9 +150,7 @@ def _validated_news_rows(q: dict) -> list[dict]:
 
 
 def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    q = doc.get("question") or {}
-    if not isinstance(q, dict):
-        raise TypeError("untrusted news question must be a mapping")
+    q = _question_mapping(doc)
     kind = q.get("kind")
     # News vendor timestamps and editorial reliability are UNATTESTED.
     # These rows remain *unobserved* VOI, never calibrated posterior updates.
@@ -176,6 +181,32 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
             }
         else:
             result = {"H1": "unknown", "H2": "unknown", "H3": "unknown"}
+        hypotheses = doc.get("hypotheses", {})
+        hypothesis_rows = (
+            hypotheses.get("hypotheses", []) if isinstance(hypotheses, dict) else []
+        )
+        hypothesis_ids = [
+            hypothesis.get("id")
+            for hypothesis in hypothesis_rows
+            if isinstance(hypothesis, dict) and isinstance(hypothesis.get("id"), str)
+        ]
+        if hypothesis_ids != ["H1", "H2", "H3"]:
+            result = {ident: "unknown" for ident in hypothesis_ids}
+        for hypothesis in hypothesis_rows:
+            if not isinstance(hypothesis, dict) or hypothesis.get("id") not in result:
+                continue
+            predictions = hypothesis.get("predictions", [])
+            if not isinstance(predictions, list):
+                continue
+            for prediction in predictions:
+                if (not isinstance(prediction, dict)
+                        or prediction.get("observation_id") != row["id"]):
+                    continue
+                direction = prediction.get("direction")
+                if direction == "positive_for_hypothesis":
+                    result[hypothesis["id"]] = "support"
+                elif direction == "negative_for_hypothesis":
+                    result[hypothesis["id"]] = "contradict"
         out.append(
             {
                 "id": row["id"],
@@ -192,37 +223,41 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _scenario_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    q = doc.get("question") or {}
+    q = _question_mapping(doc)
     if q.get("kind") != "market_crash_scenario":
         return []
+    hypotheses = doc.get("hypotheses", {})
+    hypothesis_rows = (
+        hypotheses.get("hypotheses", []) if isinstance(hypotheses, dict) else []
+    )
+    hypothesis_ids = [
+        hypothesis.get("id")
+        for hypothesis in hypothesis_rows
+        if isinstance(hypothesis, dict) and isinstance(hypothesis.get("id"), str)
+    ]
+    defaults = [
+        {"H1": "support", "H2": "support", "H3": "support"},
+        {"H1": "support", "H2": "support", "H3": "support"},
+        {"H1": "support", "H2": "unknown", "H3": "support"},
+    ]
+    if hypothesis_ids != ["H1", "H2", "H3"]:
+        defaults = [{ident: "unknown" for ident in hypothesis_ids} for _ in defaults]
+    specs = [
+        ("scenario:liquidity-shock", 2.5, 0.6, "scenario-assumption:liquidity-shock"),
+        ("scenario:crypto-leverage", 3.0, 0.65, "scenario-assumption:crypto-leverage"),
+        ("scenario:gold-defense", 1.8, 0.5, "scenario-assumption:gold-defense"),
+    ]
     return [
         {
-            "id": "scenario:liquidity-shock",
+            "id": ident,
             "family": "scenario",
             "observed": False,
-            "likelihood_ratio": 2.5,
-            "reliability": 0.6,
-            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
-            "source_id": "scenario-assumption:liquidity-shock",
-        },
-        {
-            "id": "scenario:crypto-leverage",
-            "family": "scenario",
-            "observed": False,
-            "likelihood_ratio": 3.0,
-            "reliability": 0.65,
-            "hypothesis_results": {"H1": "support", "H2": "support", "H3": "support"},
-            "source_id": "scenario-assumption:crypto-leverage",
-        },
-        {
-            "id": "scenario:gold-defense",
-            "family": "scenario",
-            "observed": False,
-            "likelihood_ratio": 1.8,
-            "reliability": 0.5,
-            "hypothesis_results": {"H1": "support", "H2": "unknown", "H3": "support"},
-            "source_id": "scenario-assumption:gold-defense",
-        },
+            "likelihood_ratio": likelihood,
+            "reliability": reliability,
+            "hypothesis_results": result,
+            "source_id": source_id,
+        }
+        for (ident, likelihood, reliability, source_id), result in zip(specs, defaults)
     ]
 
 
@@ -281,12 +316,23 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
     out = deepcopy(doc)
     if book is not None:
         out["book"] = deepcopy(book)
-    q = out.get("question") or {}
-    observations = list((out.get("evidence") or {}).get("observations", []))
-    existing = {x.get("id") for x in observations}
+    q = _question_mapping(out)
+    observations = list(bayes.observation_inventory(out))
+    existing: dict[str, dict[str, Any]] = {}
+    for item in observations:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise ValueError("evidence observation requires a data object with an id")  # noqa: TRY004 - preserve the RFA input contract
+        if item["id"] in existing:
+            raise ValueError(f"duplicate evidence observation {item['id']}")
+        existing[item["id"]] = item
     for item in _news_observations(out) + _scenario_observations(out):
-        if item["id"] not in existing:
+        ident = item["id"]
+        if ident in existing:
+            if existing[ident].get("observed") is not False or existing[ident] != item:
+                raise ValueError(f"conflicting generated evidence observation {ident}")
+        else:
             observations.append(item)
+            existing[ident] = item
     out["evidence"] = {"observations": observations}
     evaluated = bayes.apply(out)
     evaluated["answer"] = {

@@ -34,6 +34,8 @@ def _number(value: object) -> float:
 def _time(value: object) -> datetime:
     if not isinstance(value, str):
         raise TypeError("timestamp must be an offset-aware string")
+    if "Z" in value[:-1]:
+        raise ValueError("gate timestamp contains embedded Z")
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
         raise ValueError("timestamp must have an offset")
