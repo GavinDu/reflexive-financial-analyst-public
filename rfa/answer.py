@@ -104,6 +104,12 @@ def _validated_news_rows(q: dict) -> list[dict]:
     if not isinstance(rows, list) or len(rows) > _MAX_NEWS_EVENTS:
         raise ValueError("invalid untrusted news event inventory")
     seen: set[str] = set()
+    # Distinct row IDs cannot turn the SAME local news dedup identity or
+    # revision receipt into multiple independent observations. No
+    # cross-publisher independence is inferred even for different keys.
+    seen_dedup: set[str] = set()
+    seen_receipts: set[str] = set()
+    seen_payloads: set[str] = set()
     for row in rows:
         if not isinstance(row, dict) or set(row) - _NEWS_EVENT_FIELDS:
             raise ValueError("invalid untrusted news event fields")
@@ -133,6 +139,32 @@ def _validated_news_rows(q: dict) -> list[dict]:
                 raise ValueError("invalid untrusted news entities")
             for item in entities:
                 _news_text(item, "entity", limit=160)
+        # These are local SHA-256 strings, never vendor signatures. A
+        # malformed digest must not become a plausible provenance label.
+        for digest_field in ("local_revision_receipt_sha256", "local_payload_sha256"):
+            if digest_field in row:
+                value = row[digest_field]
+                if (
+                    type(value) is not str
+                    or len(value) != 64
+                    or any(c not in "0123456789abcdef" for c in value)
+                ):
+                    raise ValueError(f"invalid untrusted news {digest_field} digest")
+        for key, seen_values in (
+            ("dedup_key", seen_dedup),
+            ("local_revision_receipt_sha256", seen_receipts),
+            # Multiple IDs and revisions must not launder identical source
+            # payload bytes into independent Bayesian observations.
+            ("local_payload_sha256", seen_payloads),
+        ):
+            if key in row:
+                value = _news_text(row[key], key, limit=2048)
+                if value in seen_values:
+                    raise ValueError(
+                        f"duplicate untrusted news {key}: one source receipt "
+                        "cannot count as independent evidence"
+                    )
+                seen_values.add(value)
         for key, expected in (
             ("data_only", True),
             ("model_evidence_eligible", False),
@@ -199,8 +231,10 @@ def _news_observations(doc: dict[str, Any]) -> list[dict[str, Any]]:
             if not isinstance(predictions, list):
                 continue
             for prediction in predictions:
-                if (not isinstance(prediction, dict)
-                        or prediction.get("observation_id") != row["id"]):
+                if (
+                    not isinstance(prediction, dict)
+                    or prediction.get("observation_id") != row["id"]
+                ):
                     continue
                 direction = prediction.get("direction")
                 if direction == "positive_for_hypothesis":
@@ -335,6 +369,41 @@ def apply(doc: dict[str, Any], *, book: dict[str, Any] | None = None) -> dict[st
             existing[ident] = item
     out["evidence"] = {"observations": observations}
     evaluated = bayes.apply(out)
+    # This stage consumes untrusted publisher/LLM data. Even if the caller
+    # supplies a pre-existing signed-looking approval, the returned answer
+    # MUST NOT reissue or launder it as a current authorization. Actual
+    # portfolio risk and human release are separate, freshly validated gates.
+    evaluated["new_risk_authorized"] = False
+    evaluated["broker_execution_allowed"] = False
+    evaluated["tool_execution_allowed"] = False
+    evaluated["order_submission_authorized"] = False
+    for alias in ("act", "human_approval_attested", "release_approved"):
+        if alias in evaluated:
+            evaluated[alias] = False
+    if "gate" in evaluated:
+        evaluated["gate"] = {
+            "act": False,
+            "new_risk_authorized": False,
+            "broker_execution_allowed": False,
+            "reason_codes": ["untrusted_answer_is_not_risk_approval"],
+        }
+    if "execution_gate" in evaluated:
+        evaluated["execution_gate"] = {
+            "paper_plan_valid": False,
+            "new_risk_authorized": False,
+            "broker_execution_allowed": False,
+            "reason_codes": ["untrusted_answer_is_not_execution_approval"],
+        }
+    if "order_plan" in evaluated:
+        evaluated["order_plan"] = {
+            "status": "not_ready",
+            "orders": [],
+            "new_risk_authorized": False,
+            "broker_execution_allowed": False,
+            "order_submission_authorized": False,
+            "reason_code": "untrusted_answer_cannot_reissue_orders",
+        }
+    evaluated.pop("brief", None)
     evaluated["answer"] = {
         "schema": "rfa/answer/1",
         "case_id": (q.get("case_id") or ""),
