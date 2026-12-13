@@ -27,8 +27,25 @@ def native_report():
                              ('size','f8'),('price','f8'),('fees','f8'),('side','i8')])
     values['id']=[0,1];values['col']=[0,1];values['idx']=[1,1]
     values['size']=[2.,1.];values['price']=[101.,201.]
-    values['fees']=[0.25,0.5];values['side']=[0,0]
+    # Fees follow the adapter's exact native fee rate (cost_bps=5): #549.
+    values['fees']=values['size']*values['price']*5./10_000.;values['side']=[0,0]
     return pd.DataFrame.from_records(values)
+
+
+def moved_receipt(records, *, row, session):
+    """Move one receipt to another session at that session's source close.
+
+    The fee and price stay consistent with the source close (#549/#553), so
+    the only defect left is the unscheduled session itself.
+    """
+    prices, __ = panel()
+    out = records.copy(deep=True)
+    col = int(out.at[row, 'col'])
+    price = float(prices.iloc[session, col])
+    out.at[row, 'idx'] = session
+    out.at[row, 'price'] = price
+    out.at[row, 'fees'] = float(out.at[row, 'size']) * price * 5. / 10_000.
+    return out
 
 
 def run_adapter_with_simulated_native(monkeypatch, records):
@@ -69,7 +86,7 @@ def test_real_adapter_uses_checked_order_rows_and_correct_fee_session(monkeypatc
     out=run_adapter_with_simulated_native(monkeypatch,native_report())
     assert out['stats']['n_orders']==2
     assert out['modeled_fee_fraction'].iloc[0]==0
-    assert out['modeled_fee_fraction'].iloc[1]==pytest.approx(.75/1e6)
+    assert out['modeled_fee_fraction'].iloc[1]==pytest.approx(.2015/1e6)
     assert out['modeled_turnover_fraction'].iloc[1]==pytest.approx(403/1e6)
     assert not out['broker_execution_allowed']
     assert not out['promotion_authorized']

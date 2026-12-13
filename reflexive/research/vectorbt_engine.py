@@ -149,14 +149,19 @@ def run_vectorbt_backtest(close: pd.DataFrame, weights: pd.DataFrame,
         raise ValueError("vectorbt invalid modeled share holdings")
     held_weights = positions.mul(close).div(value, axis=0)
     orders = portfolio.orders.records
-    n_orders = len(orders)
     fee_usd = np.zeros(len(close), dtype=float)
     notional_usd = np.zeros(len(close), dtype=float)
     # Validate even an EMPTY native record object against the pinned v1.2.1
     # schema, before any modeled source-session fee/turnover attribution.
     # In particular idx=1.9 must never be coerced into valid source bar 1.
+    # Source fee economics are defined by this exact from_orders call:
+    # proportional fee rate cost_bps/10_000 and no configured fixed fee, and
+    # each native fill price must equal that session's observed source close.
+    # The same validated private receipt determines the modeled order count.
     idx, size, px, fee = validated_vectorbt_order_schedule(
-        orders, scheduled, source_index=close.index, source_assets=close.columns)
+        orders, scheduled, source_index=close.index, source_assets=close.columns,
+        expected_cost_bps=cost_bps, observed_close_prices=close)
+    n_orders = len(idx)
     if n_orders:
         fee_usd = np.bincount(idx, weights=fee, minlength=len(close))
         notional_usd = np.bincount(idx, weights=size * px,
