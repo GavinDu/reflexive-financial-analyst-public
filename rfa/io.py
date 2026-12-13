@@ -36,6 +36,7 @@ TOP_LEVEL_KEYS = (
     "exploration",
     "proposal",
     "tax_costs",
+    "axioms",
     "gate",
     "brief",
     "quotes",

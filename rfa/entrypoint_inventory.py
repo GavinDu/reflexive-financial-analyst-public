@@ -33,6 +33,7 @@ REVIEWED_ROUTES: dict[str, tuple[str, str]] = {
     "rfa-strategic": ("rfa.cli.rfa_tools:strategic_main", LOCAL),
     "rfa-allocate": ("rfa.cli.rfa_tools:allocate_main", LOCAL),
     "rfa-tax": ("rfa.cli.rfa_tools:tax_main", LOCAL),
+    "rfa-axioms": ("rfa.cli.rfa_tools:axioms_main", LOCAL),
     "rfa-constrain": ("rfa.cli.rfa_tools:constrain_main", LOCAL),
     "rfa-gate": ("rfa.cli.rfa_tools:gate_main", LOCAL),
     "rfa-brief": ("rfa.cli.rfa_tools:brief_main", LOCAL),

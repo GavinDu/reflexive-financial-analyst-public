@@ -124,6 +124,42 @@ def _mapping_or_deny(value: object, reason: str, reasons: list[str]) -> dict:
     return value
 
 
+def _axiom_reasons(doc: dict, reasons: list[str]) -> list[str] | None:
+    """Add blocking reasons from an optional axioms section.
+
+    Axioms can only add blocking reasons. They never clear another gate
+    reason, and warn-level findings stay outside the reason codes.
+    """
+    if "axioms" not in doc:
+        return None
+    section = doc["axioms"]
+    if not isinstance(section, dict):
+        reasons.append("malformed_axioms")
+        return []
+    if section.get("status") != "ready":
+        reasons.append("axioms_invalid")
+    violations = section.get("violations", [])
+    if not isinstance(violations, list) or len(violations) > 1000:
+        reasons.append("malformed_axioms")
+        return []
+    warnings: list[str] = []
+    for item in violations:
+        if (
+            not isinstance(item, dict)
+            or type(item.get("id")) is not str
+            or not item["id"].strip()
+            or len(item["id"]) > 128
+        ):
+            reasons.append("malformed_axioms")
+            continue
+        if item.get("severity") == "warn":
+            warnings.append(item["id"])
+        else:
+            # Unknown severities fail closed as blocking.
+            reasons.append(f"axiom_violation:{item['id']}")
+    return sorted(set(warnings))
+
+
 def apply(doc: dict) -> dict:
     """Fail-closed advisory screen; ALL outputs are non-authorizing."""
     if not isinstance(doc, dict):
@@ -285,6 +321,7 @@ def apply(doc: dict) -> dict:
                         reasons.append("benefit_less_than_2x_all_in_cost")
         except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
             reasons.append("invalid_tax_or_benefit_evidence")
+    axiom_warnings = _axiom_reasons(doc, reasons)
     checks_passed = (
         not reasons
         and bool(screen["numeric_screen_passed"])
@@ -317,4 +354,6 @@ def apply(doc: dict) -> dict:
         "scenario_source_truth_attested": False,
         "quote_source_truth_attested": False,
     }
+    if axiom_warnings is not None:
+        out["gate"]["axiom_warnings"] = axiom_warnings
     return out
