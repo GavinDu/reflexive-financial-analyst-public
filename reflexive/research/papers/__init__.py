@@ -1,7 +1,11 @@
-"""Paper-driven research pipeline (work in progress, research only).
+"""Paper-driven research pipeline. Research only; nothing here is live.
 
-Done: intake (typed paper records, deterministic screen) and sandbox
-(static isolation checks). Planned: fates (integrate / keep independent /
-discard), fate approval gate and the daily orchestrator. See the GitHub
-issue that tracks this branch.
+- intake: typed paper records and a deterministic implementability screen
+- sandbox: static isolation checks for candidate code
+- fates: integrate / keep independent / discard, decided by a fixed rule on
+  post-publication evidence with selection-bias controls
+- approval: the human approval gate (the only path out of the sandbox)
+- pipeline: the daily run; produces recommendations, never live changes
+
+Design review: docs/research/paper-pipeline-review-2026-12-13.md
 """

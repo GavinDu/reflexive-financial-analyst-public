@@ -1,6 +1,6 @@
 # Design review: paper-driven research pipeline (2026-12-13)
 
-Status: work in progress on branch `feat/paper-pipeline-review`. Research only; nothing here changes the live flow.
+Branch `feat/paper-pipeline-review`. Research only; nothing here changes the live flow.
 
 ## What exists on main (e0d3eb5)
 - `reflexive/research/registry.py`: sandbox registry, walk-forward promotion protocol, human approval gate.
@@ -20,6 +20,25 @@ Status: work in progress on branch `feat/paper-pipeline-review`. Research only; 
 9. **Sandbox isolation.** Candidate targets were any importable path. Added a sandbox package and a static AST guard (no IO, network, subprocess, broker, platform, registry or approval imports). It is not an OS sandbox.
 10. **Provenance.** Reports lacked code, params and data hashes. Reports now carry code and params hashes and the trial count; data panel hash and vintage still wait on the provider schema thread.
 11. **Docs.** `risk.walk_forward` says "anchored" but uses a rolling window.
+
+## What the branch builds
+- `papers/intake.py`: typed paper record; deterministic screen. Hard gates: future-dated, under 365 days of post-publication history, data unavailable, duplicate idea (fingerprint, checked against the trial ledger), too many free parameters, implausible turnover. Fixed score (holdout length, simplicity, method reproducibility, turnover) that ignores claimed Sharpe; daily cap of 3.
+- `papers/sandbox.py` + `sandbox_candidates/`: candidates must live in the sandbox package and pass a static AST check before they run.
+- `papers/fates.py`: fixed fate rule on post-publication evidence only:
+  1. under 252 holdout days -> discard (INSUFFICIENT_HOLDOUT)
+  2. effect not reproduced inside the paper's sample -> discard (REPLICATION_FAILED)
+  3. net mean <= 0 at 2x cost -> discard (COST_FRAGILE)
+  4. no standalone edge: deflated Sharpe < 0.95 or excess over the B1-sized baseline not significant after Holm across the day -> discard
+  5. a 10% blend into the main flow improves it significantly (Holm) and worsens max drawdown by at most 2 points -> integrate
+  6. standalone edge and |correlation with main| <= 0.5 -> keep independent
+  7. otherwise -> discard (REDUNDANT_WITH_MAIN)
+- `papers/approval.py`: review case bound to the recommendation hash; only allowlisted humans approve; latest review wins; `integrate_into_main` is the only way into the live set and writes the same binding as `finalize_promotion`. `AuthorizedFate` cannot be constructed directly.
+- `papers/pipeline.py`: daily run with injected builder and evaluator (no data-layer dependency); writes frozen reports and an append-only `paper_runs.jsonl`. A test checks statically that it never imports the approval writers or sets `promoted`.
+- `selection_bias.py`, `approvals.py`, registry hardening as listed in the findings.
+
+## Still open
+- The evaluator that turns a candidate plus provider data into an `EvidenceBundle` (including the B1-sized baseline series and the data panel hash/vintage) waits on the provider data schema.
+- `reflexive/platform/daily.py` should pass a `Store` to `promoted_features` so the latest-review check runs in the daily loop.
 
 ## Limits
 Approval enforcement is in-process Python. A process that can write the investigation store can still forge a review row; signing would need a key the pipeline never holds.

@@ -205,7 +205,10 @@ def walk_forward(
     macro: pd.DataFrame | None = None,
     freq: int = 252,
 ) -> dict:
-    """Anchored walk-forward with frozen weights (see module docstring).
+    """Rolling-window walk-forward with frozen weights (see module docstring).
+
+    Each fold uses the trailing ``train_days`` sessions, not an anchored
+    expanding window.
 
     build_state(close_slice, volume_slice, macro_slice) -> MarketState
     weight_fn(state) -> DataFrame of target weights (same contract as
