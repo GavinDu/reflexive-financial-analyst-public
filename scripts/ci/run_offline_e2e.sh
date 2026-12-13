@@ -23,30 +23,12 @@ if ! command -v sudo >/dev/null 2>&1; then
   echo "sudo is required to enforce OS-level offline E2E isolation" >&2
   exit 2
 fi
-if ! command -v iptables >/dev/null 2>&1 || ! command -v ip6tables >/dev/null 2>&1; then
-  echo "iptables and ip6tables are required; refusing a Python-only offline claim" >&2
-  exit 2
-fi
-
-cleanup() {
-  sudo -n iptables -w 5 -D OUTPUT -j REJECT 2>/dev/null || true
-  sudo -n ip6tables -w 5 -D OUTPUT -j REJECT 2>/dev/null || true
-}
-trap cleanup EXIT
-
-echo "RFA_E2E_NETWORK_GUARD: applying IPv4 egress block" >&2
-if ! sudo -n iptables -w 5 -I OUTPUT 1 -j REJECT; then
-  echo "RFA_E2E_NETWORK_GUARD: failed to acquire IPv4 xtables lock within 5 seconds" >&2
-  exit 2
-fi
-echo "RFA_E2E_NETWORK_GUARD: IPv4 egress block active" >&2
-echo "RFA_E2E_NETWORK_GUARD: applying IPv6 egress block" >&2
-if ! sudo -n ip6tables -w 5 -I OUTPUT 1 -j REJECT; then
-  echo "RFA_E2E_NETWORK_GUARD: failed to acquire IPv6 xtables lock within 5 seconds" >&2
-  exit 2
-fi
-echo "RFA_E2E_NETWORK_GUARD: IPv6 egress block active" >&2
-echo "RFA_E2E_NETWORK_GUARD: starting offline command" >&2
+for tool in unshare setpriv; do
+  if ! command -v "${tool}" >/dev/null 2>&1; then
+    echo "${tool} is required; refusing a Python-only offline claim" >&2
+    exit 2
+  fi
+done
 
 if [[ "${1:-}" == "--" ]]; then
   shift
@@ -54,7 +36,39 @@ if [[ "${1:-}" == "--" ]]; then
     echo "offline command passthrough requires a command after --" >&2
     exit 2
   fi
-  "$@"
+  command_argv=("$@")
 else
-  rfa-e2e "$@"
+  command_argv=(rfa-e2e "$@")
 fi
+
+# OS-level isolation: the command runs in a fresh network namespace whose
+# only interface is a downed loopback, so every IPv4/IPv6 connection,
+# including loopback, fails exactly as the former host-wide OUTPUT REJECT
+# rules did. Unlike host-wide iptables rules, the namespace leaves the CI
+# runner's own control-plane connection untouched, so long suites can report
+# step progress, honour timeouts and upload evidence. Privileges are dropped
+# back to the invoking user before the command starts.
+uid="$(id -u)"
+gid="$(id -g)"
+echo "RFA_E2E_NETWORK_GUARD: entering isolated network namespace" >&2
+exec sudo -n --preserve-env env "PATH=${PATH}" "HOME=${HOME}" \
+  unshare --net -- \
+  setpriv --reuid="${uid}" --regid="${gid}" --init-groups -- \
+  bash -c '
+    if python3 - <<"PY" 2>/dev/null
+import socket
+for family, address in ((socket.AF_INET, ("1.1.1.1", 443)), (socket.AF_INET6, ("2606:4700:4700::1111", 443))):
+    try:
+        socket.socket(family, socket.SOCK_STREAM).connect(address)
+    except OSError:
+        continue
+    raise SystemExit(0)
+raise SystemExit(1)
+PY
+    then
+      echo "RFA_E2E_NETWORK_GUARD: egress still reachable inside namespace" >&2
+      exit 2
+    fi
+    echo "RFA_E2E_NETWORK_GUARD: egress blocked; starting offline command" >&2
+    exec "$@"
+  ' rfa-offline "${command_argv[@]}"
