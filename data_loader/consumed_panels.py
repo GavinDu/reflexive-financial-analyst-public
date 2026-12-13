@@ -102,6 +102,8 @@ def read_consumed_eod_csv(
                     raise ValueError("consumed EOD CSV exceeds bounded row inventory")
                 if len(row) != len(header):
                     raise ValueError("consumed EOD CSV row length mismatch")
+                if "Z" in row[0][:-1]:
+                    raise ValueError("consumed EOD CSV asof contains embedded Z")
                 try:
                     dt = datetime.fromisoformat(row[0])
                 except ValueError as exc:
