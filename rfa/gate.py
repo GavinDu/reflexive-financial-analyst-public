@@ -17,7 +17,12 @@ from reflexive.research.final_target_risk import (
     FinalTargetRiskPolicy,
     assess_final_target,
 )
+from rfa.constrain import apply as verify_constraints
 from rfa.gate_cost_presence import candidate_cost_receipt_gap
+
+# Hypothesis or research probabilities are not validated risk-on alpha. A
+# caller-set calibration flag is not enough to treat them as approved.
+UNAPPROVED_SIGNAL_SOURCES = frozenset({"llm", "bayes", "news", "hidden", "research_alpha"})
 
 
 def _number(value: object) -> float:
@@ -114,6 +119,32 @@ def _book_prior(doc: dict, assets: list[str], cutoff: datetime) -> list[float]:
     return prior
 
 
+def _scenario_coverage_reasons(scenarios: dict, n_rows: int) -> list[str]:
+    """Check that declared historical and stress rows account for every row.
+
+    Main's screen accepts a matrix with no declared counts. When a producer
+    (such as rfa-scenarios) declares them, they must be exact JSON integers,
+    never bool, text or float, and must account for every row. This is a
+    consistency check only; it does not attest any provider source.
+    """
+    reasons: list[str] = []
+    if scenarios.get("source") == "policy_stress_only":
+        reasons.append("missing_historical_returns")
+    if "historical_count" not in scenarios and "stress_count" not in scenarios:
+        return reasons
+    n_hist = scenarios.get("historical_count")
+    n_stress = scenarios.get("stress_count", 0)
+    if (
+        type(n_hist) is not int
+        or n_hist < 1
+        or type(n_stress) is not int
+        or n_stress < 0
+        or n_hist + n_stress != n_rows
+    ):
+        reasons.append("inconsistent_historical_scenario_coverage")
+    return reasons
+
+
 def _mapping_or_deny(value: object, reason: str, reasons: list[str]) -> dict:
     """Normalize untrusted nested document structure without approving it."""
     if value is None:
@@ -194,6 +225,11 @@ def apply(doc: dict) -> dict:
         reasons.append("missing_or_invalid_final_target_policy")
     if proposal.get("status") != "candidate":
         reasons.append("proposal_not_candidate")
+    if (
+        proposal.get("signal_source") in UNAPPROVED_SIGNAL_SOURCES
+        or proposal.get("research_alpha") is True
+    ):
+        reasons.append("unapproved_research_alpha")
     # Missing cost receipts are UNKNOWN, not valid $0 research economics.
     # Present (including malformed) evaluations are handled by the strict
     # numeric component reconciler below; never silently waive it.
@@ -218,6 +254,8 @@ def apply(doc: dict) -> dict:
                 returns = []
             else:
                 returns = scenarios["returns"]
+                if type(returns) is list:
+                    reasons.extend(_scenario_coverage_reasons(scenarios, len(returns)))
             screen = assess_final_target(
                 assets=assets,
                 weights=weights,
@@ -244,6 +282,14 @@ def apply(doc: dict) -> dict:
                 and empirical > _number(budget) + 1e-12
             ):
                 reasons.append("es_budget_exceeded")
+            # A mutable constraint_status field is not independent proof.
+            # Re-check the exact final weights against the hard limits.
+            rechecked = verify_constraints(doc).get("proposal") or {}
+            if (
+                rechecked.get("status") != "candidate"
+                or rechecked.get("constraint_status") != "passed"
+            ):
+                reasons.append("hard_constraints_rejected_on_recheck")
             cutoff = _time(doc["asof"])
             prior = _book_prior(doc, assets, cutoff)
             new_weights = [_number(w) for w in weights]

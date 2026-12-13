@@ -133,6 +133,7 @@ def cvar_allocate(
     turnover_cap=None,
     sell_cost=None,
     sell_allowed=None,
+    w_min=None,
 ):
     """Solve the CVaR-budgeted allocation LP. Returns a dict with the
     proposed weights, turnover, realized CVaR and net expected return,
@@ -163,6 +164,20 @@ def cvar_allocate(
         raise ValueError("CVaR cost or position bounds out of range")
     if math.fsum(w_max) < 1.0 - 1e-8:
         raise ValueError("CVaR maximum weights cannot fund a portfolio")
+    # Hard policy floors are LP bounds. Changing weights after the solve would
+    # leave the stored CVaR, costs and turnover describing another portfolio.
+    w_min = (
+        np.zeros(N, dtype=float)
+        if w_min is None
+        else _strict_numeric_array(w_min, 1, "w_min")
+    )
+    if (
+        w_min.size != N
+        or np.any(w_min < 0)
+        or np.any(w_min > w_max + 1e-12)
+        or math.fsum(w_min) > 1.0 + 1e-8
+    ):
+        raise ValueError("CVaR minimum weights are out of range")
     es_budget = _strict_number(es_budget, "es_budget")
     alpha = _strict_number(alpha, "alpha")
     if not 0 <= es_budget <= 1 or not 0 < alpha < 1:
@@ -251,7 +266,7 @@ def cvar_allocate(
     )
     sell_bounds = [(0, None) if allowed else (0, 0) for allowed in sell_allowed]
     bounds = (
-        [(0, m) for m in w_max]
+        [(float(lo), float(hi)) for lo, hi in zip(w_min, w_max)]
         + [(0, None)] * N
         + [(None, None)]
         + [(0, None)] * S
@@ -269,7 +284,11 @@ def cvar_allocate(
     if not r.success or r.x is None or r.x.shape != (nv,) or not np.isfinite(r.x).all():
         return None
     w = r.x[:N]
-    if abs(math.fsum(w) - 1.0) > 1e-6 or np.any(w < -1e-7) or np.any(w > w_max + 1e-7):
+    if (
+        abs(math.fsum(w) - 1.0) > 1e-6
+        or np.any(w < w_min - 1e-7)
+        or np.any(w > w_max + 1e-7)
+    ):
         return None
     turnover = float(np.abs(w - w_prev).sum())
     risk = float(r.x[2 * N] + r.x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S))
