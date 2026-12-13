@@ -1,0 +1,412 @@
+"""Simulated evidence for paper candidates: news data plus synthetic holdings.
+
+This is a test bench, not a market. Prices and the main-flow holdings are
+generated from a seed. News comes from a provider through the data contract
+(``data_loader.providers``), for example the ``daily-news-data-1`` snapshots,
+read point in time. Nothing here touches the live flow, and no real data is
+written into the repository.
+
+What it is for: running the daily paper pipeline end to end, and checking that
+the fate rule recovers a known answer. ``news_beta`` plants an effect of known
+size in the synthetic returns (``news_beta=0`` is the null world, where every
+candidate should be discarded).
+
+Two ways to place the news on the calendar:
+
+- ``mode="asof"``: each event at its real knowledge time. The real archive is
+  short, so a post-publication holdout built on it will usually be too short
+  for the fate rule, and the honest outcome is INSUFFICIENT_HOLDOUT.
+- ``mode="replay"``: the real events' attributes (tickers, sentiment,
+  severity, reliability) are resampled onto the synthetic calendar, so the
+  pipeline sees years of news-shaped input. The world's provenance records
+  that the dates are synthetic.
+
+Point-in-time rules:
+
+- An event's knowledge time is the later of its publication time and the
+  generation time of the snapshot that delivered it, so a backfilled event
+  is not used before the provider actually had it.
+- An event is first usable at the close of the first session strictly after
+  its knowledge date. Weights set at a close earn the next session's return.
+- Candidate weights are computed on the full panel and then recomputed on
+  truncated panels; any change at a checkpoint means the candidate used data
+  from after that date, and the candidate is discarded as LOOKAHEAD_DETECTED.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import inspect
+import json
+import re
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+
+import numpy as np
+import pandas as pd
+
+from data_loader.news import NewsEvent
+from data_loader.providers.contract import DataProvider, select_snapshots_asof
+
+from ..registry import Candidate
+from .fates import EvidenceBundle
+from .intake import IdeaSpec
+from .pipeline import CandidateBuild, DailyRunResult, EvaluationRejected, run_daily
+from .sandbox import SANDBOX_PACKAGE, check_target
+
+TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")
+
+
+@dataclass(frozen=True)
+class KnownNews:
+    """A news event with the time the provider first had it."""
+
+    knowledge_time: datetime
+    event: NewsEvent
+    snapshot_id: str = ""
+
+    @property
+    def score(self) -> float:
+        e = self.event
+        return float(e.sentiment) * float(e.severity) * float(e.reliability)
+
+
+def load_news_asof(
+    provider: DataProvider, dataset_id: str, asof: datetime
+) -> tuple[list[KnownNews], list[dict]]:
+    """Events a decision at ``asof`` could have used, with snapshot provenance."""
+    if asof.tzinfo is None:
+        raise ValueError("asof must be timezone-aware")
+    manifests = select_snapshots_asof(
+        provider.list_snapshots(dataset_id, until=asof), asof
+    )
+    out: list[KnownNews] = []
+    prov: list[dict] = []
+    for m in manifests:
+        snap = provider.read_snapshot(dataset_id, m.snapshot_id)
+        prov.append({"snapshot_id": m.snapshot_id,
+                     "generated_at": m.generated_at.isoformat(),
+                     "content_sha256": m.content_sha256})
+        for ev in snap.records:
+            if not isinstance(ev, NewsEvent):
+                continue
+            kt = max(ev.published_at, m.generated_at)
+            if kt <= asof:
+                out.append(KnownNews(kt, ev, m.snapshot_id))
+    out.sort(key=lambda k: (k.knowledge_time, k.event.dedup_key))
+    return out, prov
+
+
+def news_universe(news: Iterable[KnownNews], *, min_mentions: int = 2,
+                  max_size: int = 12) -> list[str]:
+    """Ticker-like entities mentioned at least ``min_mentions`` times."""
+    counts: dict[str, int] = {}
+    for k in news:
+        for ent in set(k.event.entities):
+            if TICKER_RE.match(ent):
+                counts[ent] = counts.get(ent, 0) + 1
+    ranked = sorted((t for t, c in counts.items() if c >= min_mentions),
+                    key=lambda t: (-counts[t], t))
+    return ranked[:max_size]
+
+
+def replay_news(
+    news: Sequence[KnownNews], dates: pd.DatetimeIndex, *, tickers: Sequence[str],
+    events_per_day: float = 1.0, seed: int = 0,
+) -> list[KnownNews]:
+    """Resample real event attributes onto a synthetic calendar.
+
+    Only events that mention a ticker in ``tickers`` are used. Each synthetic
+    event keeps its source event's entities, sentiment, severity and
+    reliability, and is known at 21:00 UTC on its synthetic session.
+    """
+    pool = [k for k in news if any(e in tickers for e in k.event.entities)]
+    if not pool:
+        return []
+    rng = np.random.default_rng(seed)
+    out: list[KnownNews] = []
+    for d in dates:
+        for _ in range(int(rng.poisson(events_per_day))):
+            src = pool[int(rng.integers(len(pool)))]
+            kt = datetime.combine(d.date(), time(21, 0), tzinfo=UTC)
+            ev = src.event.model_copy(update={
+                "published_at": kt, "fetched_at": kt,
+                "dedup_key": f"replay|{d.date()}|{len(out)}",
+            })
+            out.append(KnownNews(kt, ev, "replay:" + src.snapshot_id))
+    return out
+
+
+def news_signal_panel(
+    news: Iterable[KnownNews], dates: pd.DatetimeIndex, tickers: Sequence[str],
+    *, half_life_days: float = 3.0,
+) -> pd.DataFrame:
+    """Decayed news score per ticker, as known at each session's close.
+
+    An event counts from the first session strictly after its knowledge date.
+    """
+    raw = pd.DataFrame(0.0, index=dates, columns=list(tickers))
+    idx = dates.normalize()
+    for k in news:
+        day = pd.Timestamp(k.knowledge_time.astimezone(UTC).date())
+        pos = int(idx.searchsorted(day, side="right"))
+        if pos >= len(dates):
+            continue
+        for ent in set(k.event.entities):
+            if ent in raw.columns:
+                raw.iat[pos, raw.columns.get_loc(ent)] += k.score
+    alpha = 1.0 - 0.5 ** (1.0 / half_life_days)
+    return raw.ewm(alpha=alpha, adjust=False).mean()
+
+
+def synthetic_prices(
+    dates: pd.DatetimeIndex, tickers: Sequence[str], *, seed: int = 0,
+    news_panel: pd.DataFrame | None = None, news_beta: float = 0.0,
+    market_vol: float = 0.010, idio_vol: float = 0.015, drift: float = 0.0002,
+) -> pd.DataFrame:
+    """One-factor synthetic closes; the next session's return carries
+    ``news_beta * news_panel`` (the planted effect, zero in the null world)."""
+    rng = np.random.default_rng(seed)
+    n, m = len(dates), len(tickers)
+    rets = (drift + rng.normal(0, market_vol, (n, 1))
+            + rng.normal(0, idio_vol, (n, m)))
+    if news_panel is not None and news_beta:
+        lagged = news_panel.reindex(index=dates, columns=list(tickers)).shift(1)
+        rets = rets + news_beta * lagged.fillna(0.0).to_numpy()
+    rets = np.clip(rets, -0.5, 0.5)
+    close = 100.0 * np.cumprod(1.0 + rets, axis=0)
+    return pd.DataFrame(close, index=dates, columns=list(tickers))
+
+
+def synthetic_holdings(
+    dates: pd.DatetimeIndex, tickers: Sequence[str], *, seed: int = 0,
+    n_names: int | None = None, rebalance_days: int = 21, cash: float = 0.05,
+) -> pd.DataFrame:
+    """Long-only main-flow position weights, re-drawn every ``rebalance_days``.
+
+    Each rebalance holds ``n_names`` tickers with Dirichlet weights summing to
+    ``1 - cash``; weights stay fixed between rebalances.
+    """
+    rng = np.random.default_rng(seed)
+    m = len(tickers)
+    k = max(1, min(n_names or max(m // 2, 1), m))
+    w = np.zeros((len(dates), m))
+    current = np.zeros(m)
+    for i in range(len(dates)):
+        if i % max(rebalance_days, 1) == 0:
+            current = np.zeros(m)
+            pick = rng.choice(m, size=k, replace=False)
+            current[pick] = rng.dirichlet(np.ones(k)) * (1.0 - cash)
+        w[i] = current
+    return pd.DataFrame(w, index=dates, columns=list(tickers))
+
+
+def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
+                     ) -> tuple[pd.Series, pd.Series]:
+    """Gross return and turnover; weights at a close earn the next session."""
+    w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
+    rets = close.pct_change(fill_method=None).fillna(0.0)
+    held = w.shift(1).fillna(0.0)
+    gross = (held * rets).sum(axis=1)
+    turnover = held.diff().abs().sum(axis=1).fillna(held.abs().sum(axis=1))
+    return gross, turnover
+
+
+def equal_weight(close: pd.DataFrame, gross_exposure: float = 1.0,
+                 rebalance_days: int = 21) -> pd.DataFrame:
+    w = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
+    w.iloc[::max(rebalance_days, 1)] = gross_exposure / max(close.shape[1], 1)
+    return w.ffill().fillna(0.0)
+
+
+def _frame_sha(df: pd.DataFrame) -> str:
+    h = hashlib.sha256()
+    h.update(json.dumps([str(c) for c in df.columns]).encode())
+    h.update(df.index.strftime("%Y-%m-%d").str.cat(sep=",").encode())
+    h.update(np.ascontiguousarray(df.to_numpy(dtype=float).round(12)).tobytes())
+    return h.hexdigest()
+
+
+@dataclass(frozen=True)
+class SimulationWorld:
+    """Everything an evaluator may read, with its provenance."""
+
+    close: pd.DataFrame
+    holdings: pd.DataFrame
+    news: pd.DataFrame
+    asof: date
+    provenance: dict = field(default_factory=dict)
+    coverage_start: date | None = None  # first date the news actually covers
+
+    def sha256(self) -> str:
+        body = json.dumps({
+            "close": _frame_sha(self.close), "holdings": _frame_sha(self.holdings),
+            "news": _frame_sha(self.news), "asof": self.asof.isoformat(),
+            "coverage_start": str(self.coverage_start),
+            "provenance": self.provenance,
+        }, sort_keys=True, default=str)
+        return hashlib.sha256(body.encode()).hexdigest()
+
+
+def build_world(
+    news: Sequence[KnownNews], *, asof: date, start: date = date(2018, 1, 1),
+    tickers: Sequence[str] | None = None, mode: str = "replay",
+    news_beta: float = 0.0, seed: int = 0, events_per_day: float = 1.0,
+    half_life_days: float = 3.0, snapshot_provenance: Sequence[dict] = (),
+) -> SimulationWorld:
+    """Synthetic prices and holdings around point-in-time news."""
+    if mode not in ("asof", "replay"):
+        raise ValueError("mode must be 'asof' or 'replay'")
+    cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
+    news = [k for k in news if k.knowledge_time <= cutoff]
+    tickers = list(tickers or news_universe(news))
+    if not tickers:
+        raise ValueError("no tickers: pass tickers= or provide news that names some")
+    dates = pd.bdate_range(start, asof)
+    placed = (replay_news(news, dates, tickers=tickers, seed=seed + 1,
+                          events_per_day=events_per_day)
+              if mode == "replay" else list(news))
+    panel = news_signal_panel(placed, dates, tickers, half_life_days=half_life_days)
+    close = synthetic_prices(dates, tickers, seed=seed, news_panel=panel,
+                             news_beta=news_beta)
+    holdings = synthetic_holdings(dates, tickers, seed=seed + 2)
+    coverage = (dates[0].date() if mode == "replay" or not news
+                else min(k.knowledge_time for k in news).date())
+    provenance = {
+        "schema": "rfa/paper-simulation/1",
+        "synthetic_prices": True, "synthetic_holdings": True,
+        "news_mode": mode, "news_dates_synthetic": mode == "replay",
+        "news_beta": news_beta, "seed": seed, "events_per_day": events_per_day,
+        "half_life_days": half_life_days, "tickers": tickers,
+        "source_events": len(news), "placed_events": len(placed),
+        "snapshots": list(snapshot_provenance),
+        "coverage_start": coverage.isoformat(),
+    }
+    return SimulationWorld(close=close, holdings=holdings, news=panel,
+                           asof=asof, provenance=provenance, coverage_start=coverage)
+
+
+class LookAheadError(EvaluationRejected):
+    def __init__(self, detail: str):
+        super().__init__(("LOOKAHEAD_DETECTED",), detail)
+
+
+def _resolve(target: str):
+    problems = check_target(target)
+    if problems:
+        raise EvaluationRejected(("SANDBOX_VIOLATION", *problems), target)
+    module, _, attr = target.rpartition(".")
+    if not module.startswith(SANDBOX_PACKAGE + "."):
+        raise EvaluationRejected(("SANDBOX_VIOLATION",), target)
+    return getattr(importlib.import_module(module), attr)
+
+
+@dataclass
+class SimulatedEvaluator:
+    """Builds an EvidenceBundle for a candidate from a SimulationWorld.
+
+    The candidate function is called with the inputs it names among
+    ``close``, ``news`` and ``holdings`` (panels up to the close of each
+    date), plus the candidate's params.
+    """
+
+    world: SimulationWorld
+    cost_bps: float = 5.0
+    lookahead_checkpoints: int = 4
+    tolerance: float = 1e-9
+    resolver: Callable[[str], Callable] = field(default=None)  # type: ignore[assignment]
+
+    def __post_init__(self):
+        if self.resolver is None:
+            self.resolver = _resolve
+
+    def _weights(self, fn, params: dict, end: int | None = None) -> pd.DataFrame:
+        names = set(inspect.signature(fn).parameters)
+        inputs = {"close": self.world.close, "news": self.world.news,
+                  "holdings": self.world.holdings}
+        kwargs = {k: (v if end is None else v.iloc[:end])
+                  for k, v in inputs.items() if k in names}
+        w = fn(**kwargs, **params)
+        if not isinstance(w, pd.DataFrame):
+            raise EvaluationRejected(("BAD_CANDIDATE_OUTPUT",), "weights must be a DataFrame")
+        return w.reindex(columns=self.world.close.columns).fillna(0.0)
+
+    def _check_causal(self, fn, params: dict, full: pd.DataFrame, start: int) -> None:
+        n = len(self.world.close)
+        if n - start < 3 or self.lookahead_checkpoints <= 0:
+            return
+        cuts = np.linspace(start + 1, n - 1, self.lookahead_checkpoints, dtype=int)
+        for cut in sorted({int(c) for c in cuts}):
+            part = self._weights(fn, params, end=cut)
+            day = self.world.close.index[cut - 1]
+            a = full.loc[day].to_numpy(dtype=float)
+            b = part.reindex(index=[day]).fillna(0.0).iloc[0].to_numpy(dtype=float)
+            if not np.allclose(a, b, atol=self.tolerance, rtol=0):
+                raise LookAheadError(f"weights on {day.date()} change when later data is removed")
+
+    def __call__(self, cand: Candidate, idea: IdeaSpec) -> EvidenceBundle:
+        fn = self.resolver(cand.target)
+        params = dict(cand.params or {})
+        close = self.world.close
+        full = self._weights(fn, params)
+        hs = pd.Timestamp(idea.paper.holdout_start())
+        start = int(close.index.searchsorted(hs, side="left"))
+        self._check_causal(fn, params, full, max(start - 1, 0))
+
+        gross, turnover = portfolio_series(full, close)
+        exposure = float(full.abs().sum(axis=1).loc[full.index >= hs].mean() or 0.0)
+        base_g, base_t = portfolio_series(equal_weight(close, exposure or 1.0), close)
+        main_g, main_t = portfolio_series(self.world.holdings, close)
+        c = self.cost_bps / 1e4
+        baseline = base_g - c * base_t
+        main = main_g - c * main_t
+
+        covered = (close.index >= pd.Timestamp(self.world.coverage_start)
+                   if self.world.coverage_start else np.ones(len(close), bool))
+        rep_mask = covered & (close.index < pd.Timestamp(idea.paper.sample_end)
+                              + timedelta(days=1))
+        # Only days the news covers count: before coverage the candidate sees
+        # no news and its zero returns would say nothing about the idea.
+        hold = covered & (close.index >= hs)
+        # The first holdout session's return was earned by weights set before
+        # the holdout started, so it is dropped.
+        hold &= np.arange(len(close)) > start
+        d = close.index[hold]
+        return EvidenceBundle(
+            candidate_id=cand.id, paper_key=idea.paper.key,
+            holdout_start=hs.strftime("%Y-%m-%d"),
+            dates=tuple(d.strftime("%Y-%m-%d")),
+            gross=tuple(map(float, gross[hold])),
+            turnover=tuple(map(float, turnover[hold])),
+            baseline=tuple(map(float, baseline[hold])),
+            main=tuple(map(float, main[hold])),
+            replication=tuple(map(float, gross[rep_mask].iloc[1:])),
+            claimed_sign=1 if (idea.claimed_sharpe or 1.0) >= 0 else -1,
+            cost_bps=self.cost_bps,
+            data_panel_sha256=self.world.sha256(),
+            data_vintage_asof=self.world.asof.isoformat(),
+        )
+
+
+def simulate_daily(
+    *, provider: DataProvider, dataset_id: str, ideas: Sequence[IdeaSpec],
+    build_candidate: Callable[[IdeaSpec], CandidateBuild], registry,
+    asof: date, mode: str = "replay", news_beta: float = 0.0, seed: int = 0,
+    tickers: Sequence[str] | None = None, cost_bps: float = 5.0,
+    available_datasets: Sequence[str] = ("prices", "news", "holdings"),
+    now: str | None = None,
+) -> tuple[DailyRunResult, SimulationWorld]:
+    """One simulated pipeline day: provider news as of ``asof``, synthetic
+    prices and holdings, then the ordinary daily run. Research only."""
+    cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
+    news, prov = load_news_asof(provider, dataset_id, cutoff)
+    world = build_world(news, asof=asof, tickers=tickers, mode=mode,
+                        news_beta=news_beta, seed=seed, snapshot_provenance=prov)
+    result = run_daily(
+        asof=asof, ideas=ideas, available_datasets=available_datasets,
+        registry=registry, build_candidate=build_candidate,
+        evaluate=SimulatedEvaluator(world, cost_bps=cost_bps), now=now,
+    )
+    return result, world

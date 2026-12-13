@@ -44,6 +44,19 @@ from .intake import IdeaSpec, ScreenPolicy, screen_ideas
 from .sandbox import check_target
 
 
+class EvaluationRejected(Exception):
+    """Raised by an evaluator when a candidate cannot be fairly evaluated.
+
+    The candidate is discarded with these reason codes instead of being
+    assessed, for example LOOKAHEAD_DETECTED.
+    """
+
+    def __init__(self, reason_codes: tuple[str, ...], detail: str = ""):
+        super().__init__(f"{', '.join(reason_codes)}: {detail}")
+        self.reason_codes = tuple(reason_codes)
+        self.detail = detail
+
+
 @dataclass(frozen=True)
 class CandidateBuild:
     name: str
@@ -61,14 +74,16 @@ class DailyRunResult:
     live_effect: bool = False
 
 
-def _sandbox_discard(cid: str, paper_key: str, problems: list[str], now: str):
+def _sandbox_discard(cid: str, paper_key: str, problems: list[str], now: str,
+                     *, lead: str = "SANDBOX_VIOLATION",
+                     policy_version: str = "sandbox-check/1"):
     return FateRecommendation(
         candidate_id=cid,
         paper_key=paper_key,
         fate=Fate.DISCARD,
-        reason_codes=("SANDBOX_VIOLATION", *problems),
+        reason_codes=tuple(dict.fromkeys((lead, *problems))),
         metrics={},
-        policy_version="sandbox-check/1",
+        policy_version=policy_version,
         evidence_sha256="",
         recommended_at=now,
         requires_human_approval=False,
@@ -116,7 +131,14 @@ def run_daily(
             early.append((cand, _sandbox_discard(cand.id, idea.paper.key, problems, now)))
             continue
         cand.code_sha256 = module_source_sha256(build.target)
-        ev = evaluate(cand, idea)
+        try:
+            ev = evaluate(cand, idea)
+        except EvaluationRejected as exc:
+            codes = list(exc.reason_codes) or ["EVALUATION_REJECTED"]
+            early.append((cand, _sandbox_discard(
+                cand.id, idea.paper.key, codes[1:], now, lead=codes[0],
+                policy_version="evaluation-check/1")))
+            continue
         if ev.candidate_id != cand.id or ev.paper_key != idea.paper.key:
             raise ValueError("evaluator returned evidence for a different candidate")
         if ev.holdout_start < idea.paper.holdout_start().isoformat():
