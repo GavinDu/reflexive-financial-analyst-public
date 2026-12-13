@@ -235,3 +235,57 @@ def test_news_incremental_effectiveness_uses_matched_price_only_folds():
     assert result["mean_ll_gain"] == pytest.approx(0.10)
     assert result["ci95_lower"] > 0
     assert result["verdict"] == "EFFECTIVE"
+
+
+def test_mvp_with_only_immature_events_does_not_invent_analog_or_scenarios(
+        monkeypatch):
+    """#177: no eligible five-session response is inconclusive, not 0%."""
+    from reflexive.research.hidden import events
+    close = _synth(n_days=600)
+    # Every event appears within the last four observations; all 5d
+    # responses are right-censored regardless of its historical state.
+    monkeypatch.setattr(
+        events, "detect_price_shocks",
+        lambda panel, **kwargs: [
+            {"date": stamp, "label": "immature synthetic shock",
+             "event_type": "price_shock", "confidence": 0.8}
+            for stamp in panel.index[-4:]
+        ],
+    )
+    result = run_mvp(
+        close=close, assets=ASSETS, news_events=[],
+        n_factors=3, horizon=5,
+    )
+    assert result["n_events"] == 0
+    assert result["n_incomplete_response_events_excluded"] == 4
+    assert result["synthetic"] is None
+    assert result["groups"] == {}
+    assert result["scenarios"] == {}
+    assert result["kl_report"].empty
+    assert result["broker_execution_allowed"] is False
+
+
+def test_one_session_mvp_uses_one_session_evidence_at_every_analog_boundary(
+        monkeypatch):
+    """#177: 1d peers and contradictions must not silently use 5d responses."""
+    from reflexive.research.hidden import events
+
+    original = events.build_event_matrix
+    horizons = []
+
+    def recorded_matrix(source_events, assets, horizon="5d"):
+        horizons.append(horizon)
+        return original(source_events, assets, horizon=horizon)
+
+    monkeypatch.setattr(events, "build_event_matrix", recorded_matrix)
+    result = run_mvp(
+        close=_synth(n_days=600), assets=ASSETS,
+        news_events=[], n_factors=3, horizon=1,
+    )
+    assert result["n_events"] > 0
+    assert result["synthetic"] is not None
+    assert result["synthetic"]["horizon"] == "1d"
+    assert len(horizons) >= 2  # group matrix, synthetic, contradictions
+    assert set(horizons) == {"1d"}
+    assert result["broker_execution_allowed"] is False
+
