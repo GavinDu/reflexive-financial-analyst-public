@@ -98,6 +98,10 @@ def _validate_label(value: object) -> tuple[tuple[str, datetime], dict, datetime
         sessions.append(parsed_day)
     if not sessions[0] < sessions[1] < sessions[2]:
         raise ValueError("decision/entry/exit source sessions are not strictly ordered")
+    if len({value["decision_source_id"], value["entry_source_id"],
+            value["exit_source_id"]}) != 3:
+        # Distinct session dates cannot reuse one source receipt as a new bar.
+        raise ValueError("label repeats observed source identity across sessions")
     clocks = {field: _timestamp(value[field], field) for field in _TIME_FIELDS}
     ordered = [clocks[field] for field in _TIME_FIELDS]
     if not (
