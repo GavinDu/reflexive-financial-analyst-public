@@ -129,6 +129,52 @@ def apply(doc: dict) -> dict:
                 )
         lines.append(f"- CVaR: {_pct(proposal.get('cvar'))}")
         lines.append(f"- Turnover: {_pct(proposal.get('turnover'))}")
+    axioms_section = doc.get("axioms")
+    if axioms_section:
+        if not isinstance(axioms_section, dict):
+            raise TypeError("RFA brief axioms section must be a mapping")
+        checked = axioms_section.get("checked") or []
+        violations = axioms_section.get("violations") or []
+        if not isinstance(checked, list) or not isinstance(violations, list):
+            raise TypeError("RFA brief axiom results must be lists")
+        if len(checked) > 1000 or len(violations) > 1000:
+            raise ValueError("RFA brief axiom results exceed limit")
+        lines.extend(
+            [
+                "",
+                "## Axioms",
+                (f"Registry: **{_display(axioms_section.get('status', 'unknown'), 'axiom status')}**"
+                f" · {len(checked)} checks run · {len(violations)} violations"),
+            ]
+        )
+        for item in violations:
+            if not isinstance(item, dict):
+                raise TypeError("RFA brief axiom violation must be a mapping")
+            lines.append(
+                f"- {_display(item.get('severity'), 'axiom severity', limit=32).upper()} "
+                f"{_display(item.get('id'), 'axiom id', limit=128)}: "
+                f"{_display(item.get('title'), 'axiom title')} "
+                f"({_display(item.get('detail'), 'axiom detail')})"
+            )
+        unenforced = _display_list(axioms_section.get("unenforced") or [], "unenforced axioms")
+        if unenforced:
+            lines.append("Declared but not enforced yet: " + ", ".join(unenforced))
+        advisory = axioms_section.get("advisory") or []
+        if not isinstance(advisory, list) or len(advisory) > 1000:
+            raise ValueError("invalid RFA brief advisory axioms")
+        if advisory:
+            lines.append(
+                "Candidates (not binding): "
+                + ", ".join(
+                    _display(a.get("id") if isinstance(a, dict) else None, "axiom id", limit=128)
+                    for a in advisory
+                )
+            )
+        validation = axioms_section.get("validation") or {}
+        if not isinstance(validation, dict):
+            raise TypeError("RFA brief axiom validation must be a mapping")
+        for error in _display_list(validation.get("errors") or [], "axiom registry errors"):
+            lines.append(f"- REGISTRY ERROR: {error}")
     if tax:
         lines.append("")
         lines.append("## Taxes and costs")

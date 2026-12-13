@@ -1,0 +1,13 @@
+# Append-only promotion ledger. A status change for any empirical or strategy axiom is only
+# valid if a matching event exists here. Never edit past events; add a new one.
+#
+# Allowed transitions:  (none) -> shadow -> probation -> active ;  any -> retired ;
+#                       probation|active -> shadow (demotion).
+# Promotion needs non-empty `evidence` (a pre-registered test result, not a backtest you tuned)
+# and at least min_days in the previous stage. Defaults below are policy: edit and review them.
+config:
+  min_days: {shadow: 90, probation: 90}
+  fragile_max_status: probation
+events:
+  - {id: S-TREND-FILTER, date: 2026-11-10, from: null, to: shadow, evidence: "Opened as a candidate; no results yet", reason: "seeded from literature"}
+  - {id: S-LT-HOLD-TAX, date: 2026-11-10, from: null, to: shadow, evidence: "Statutory rate gap; implementation not yet built", reason: "seeded"}

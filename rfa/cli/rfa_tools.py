@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -108,6 +109,29 @@ def tax_main(argv=None):
     else:
         out = tax.evaluate(doc)
     dump_doc(out)
+
+
+def axioms_main(argv=None):
+    from datetime import UTC, datetime
+
+    from rfa import axioms
+
+    p = _parser("rfa-axioms")
+    p.add_argument("--axioms", default="data/axioms/axioms.yaml")
+    p.add_argument("--ledger", default="data/axioms/ledger.yaml")
+    p.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="print the registry validation report and exit 1 on errors",
+    )
+    a = p.parse_args(argv)
+    if a.validate_only:
+        report = axioms.validate(
+            axioms.load_registry(a.axioms), axioms.load_ledger(a.ledger), datetime.now(UTC).date()
+        )
+        print(json.dumps(report, indent=2))
+        raise SystemExit(1 if report["errors"] else 0)
+    dump_doc(axioms.apply(_doc(a), a.axioms, a.ledger))
 
 
 def constrain_main(argv=None):
