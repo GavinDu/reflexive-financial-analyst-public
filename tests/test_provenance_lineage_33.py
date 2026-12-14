@@ -146,7 +146,7 @@ def test_redistribution_needs_known_license():
 
 def test_naive_timestamp_rejected_and_offsets_normalised_to_utc():
     with pytest.raises(ValueError, match="explicit UTC offset"):
-        _source(generated_at=datetime(2026, 12, 10, 20, 30))  # noqa: DTZ001
+        _source(generated_at="2026-12-10T20:30:00")
     ny = timezone(timedelta(hours=-5))
     src = _source(generated_at=datetime(2026, 12, 10, 15, 30, tzinfo=ny))
     assert src.generated_at == datetime(2026, 12, 10, 20, 30, tzinfo=UTC)
