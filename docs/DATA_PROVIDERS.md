@@ -113,9 +113,14 @@ untyped text extension to news events.
 - `origin_id` is the stable clustering key for common information origin.
   Reposts and quotes retain their relationship metadata; they must not be
   counted as independent origins merely because they have different URLs.
+- `select_content_asof` selects the latest immutable revision that was
+  actually usable by a cutoff. It applies both the snapshot knowledge time and
+  each record's first-usable time, so late-delivered corrections cannot rewrite
+  an earlier replay.
 - `validate_research_graph` checks revision uniqueness, supersession lineage,
   content relationships, claim references, stance references and provenance
-  consistency for a complete selected cohort.
+  consistency for a complete selected cohort. Reposts must retain the
+  original information-origin key.
 
 The records are schemas and synthetic-test contracts only. This change does
 not collect social/video data, infer audience demographics, implement a
