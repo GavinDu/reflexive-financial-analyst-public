@@ -839,6 +839,27 @@ def test_content_asof_replay_respects_availability_fetch_snapshot_and_ingestion_
     # A source correction is known, but RFA had not ingested it yet.
     assert select_content_asof(snapshots, "2026-12-01T08:13:00Z") == [original]
     assert select_content_asof(snapshots, "2026-12-01T08:16:00Z") == [corrected]
+    unlicensed = _content(
+        content_id="unlicensed-story",
+        revision_id="unlicensed-story-r1",
+        license_id="unknown",
+    )
+    expired = _content(
+        content_id="expired-story",
+        revision_id="expired-story-r1",
+        retention_until="2026-12-01T08:10:00Z",
+    )
+    extra_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s3",
+            generated_at="2026-12-01T08:12:00Z",
+            record_count=2,
+            status="complete",
+        ),
+        records=(unlicensed, expired),
+    )
+    assert select_content_asof((extra_snapshot,), "2026-12-01T08:16:00Z") == []
     with pytest.raises(ValueError, match="explicit UTC offset"):
         select_content_asof(snapshots, "2026-12-01T08:16:00")
 
@@ -848,8 +869,14 @@ def test_repost_must_keep_same_information_origin():
     repost = _content(
         content_id="story-repost",
         revision_id="story-repost-r1",
+        reposted_from_content_id="story-1",
+    )
+    validate_research_graph((original, repost), (), ())
+    independent_copy = _content(
+        content_id="story-repost-2",
+        revision_id="story-repost-2-r1",
         origin_id="different-origin",
         reposted_from_content_id="story-1",
     )
     with pytest.raises(ValueError, match="retain the original information origin"):
-        validate_research_graph((original, repost), (), ())
+        validate_research_graph((original, independent_copy), (), ())
