@@ -780,10 +780,22 @@ def test_research_graph_validates_revisions_relations_claims_and_stances():
         validate_research_graph((original,), (_claim(content_revision_id="missing"),), ())
     with pytest.raises(ValueError, match="source/origin"):
         validate_research_graph((original,), (_claim(origin_id="different-origin"),), ())
+    with pytest.raises(ValueError, match="before its content was usable"):
+        validate_research_graph(
+            (original,),
+            (_claim(observed_at="2026-12-01T08:01:30Z"),),
+            (),
+        )
     with pytest.raises(ValueError, match="unknown claim"):
         validate_research_graph((original,), (_claim(),), (_stance(claim_id="missing"),))
     with pytest.raises(ValueError, match="provenance must match"):
         validate_research_graph((original,), (_claim(),), (_stance(origin_id="repost-origin"),))
+    with pytest.raises(ValueError, match="before its claim"):
+        validate_research_graph(
+            (original,),
+            (_claim(),),
+            (_stance(observed_at="2026-12-01T08:02:30Z"),),
+        )
 
 
 def test_research_graph_requires_superseded_revision_to_share_content_identity():
