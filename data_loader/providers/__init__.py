@@ -29,6 +29,7 @@ from .schema import (
     StanceObservation,
     Visibility,
     export_json_schemas,
+    select_content_asof,
     validate_research_graph,
 )
 from .sync import NewsSyncReport, sync_news_to_db
@@ -58,6 +59,7 @@ __all__ = [
     "check_provider_conformance",
     "descriptor_for",
     "export_json_schemas",
+    "select_content_asof",
     "select_snapshots_asof",
     "sync_news_to_db",
     "validate_research_graph",
