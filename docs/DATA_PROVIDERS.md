@@ -60,6 +60,9 @@ type has one implementation:
 |---|---|---|
 | `news_event` | `data_loader.news.NewsEvent` | rejects unknown fields; scores bounded; provenance and license fields |
 | `observation` | `data_loader.vintages.VintageValue` | numeric series with observation, publication and fetch times |
+| `content_item` | `ContentItem` | immutable content revision, first-available/fetched/ingested clocks, source/origin IDs, content digest and license/retention controls |
+| `claim` | `Claim` | typed subject-predicate-object proposition linked to one content revision, with polarity and extractor version |
+| `stance_observation` | `StanceObservation` | versioned endorse/reject/neutral/unclear stance linked to a claim and the originating content |
 
 A `Snapshot` validates the manifest and records together: record count,
 record type, every record's `fetched_at <= generated_at`, and for news every
@@ -81,6 +84,51 @@ record type, every record's `fetched_at <= generated_at`, and for news every
   that changes meaning or makes old payloads invalid bumps
   `record_schema_version` for that kind (or the contract version for
   manifests), and providers declare which version they emit.
+
+## Public-belief content, claims and stances
+
+The contract adds record schema version 1 for `content_item`, `claim` and
+`stance_observation`. These are separate dataset kinds; they are not an
+untyped text extension to news events.
+
+- `ContentItem` identifies a stable `content_id` and immutable `revision_id`.
+  Corrections create a new revision and may name `supersedes_revision_id`;
+  prior revisions remain addressable. `parent_content_id`,
+  `quoted_content_id` and `reposted_from_content_id` preserve relationship
+  edges without treating copies as independent origins.
+- `published_at` is publication time, `available_at` is provider-attested
+  first availability, `fetched_at` is provider fetch time, and optional
+  `ingested_at` is the RFA ingestion clock. A historical decision may not
+  use a record before all applicable clocks, including the containing
+  snapshot's `generated_at`. Provider availability must never be substituted
+  for actual RFA ingestion time.
+- Missing first-availability or known license metadata fails closed for
+  point-in-time research eligibility. Content is private and non-redistributable
+  by default. Redistribution requires public visibility and a known license;
+  consumers can check `public_export_eligible` before emitting content into
+  public artifacts. Attribution and retention constraints travel with each
+  content revision.
+- `Claim` stores a typed subject/predicate/object proposition, polarity,
+  confidence and extractor version, and must reference a known content
+  revision. `StanceObservation` stores a versioned stance on that claim;
+  its content, source and origin must agree with the claim provenance.
+- `origin_id` is the stable clustering key for common information origin.
+  Reposts and quotes retain their relationship metadata; they must not be
+  counted as independent origins merely because they have different URLs.
+- `select_content_asof` selects the latest immutable revision that was
+  actually usable by a cutoff. It applies both the snapshot knowledge time and
+  each record's first-usable time, so late-delivered corrections cannot rewrite
+  an earlier replay.
+- `validate_research_graph` checks revision uniqueness, supersession lineage,
+  content relationships, claim references, stance references and provenance
+  consistency for a complete selected cohort. Reposts must retain the
+  original information-origin key.
+
+The records are schemas and synthetic-test contracts only. This change does
+not collect social/video data, infer audience demographics, implement a
+sentiment model, or create a predictive feature. Schema files are generated
+from the Pydantic models by `python -m data_loader.providers schema
+schemas/data-contract`.
 
 ## Provider interface
 
