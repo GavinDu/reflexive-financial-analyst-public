@@ -706,7 +706,7 @@ def test_content_item_preserves_distinct_knowledge_clocks_and_private_defaults()
         ({"ingested_at": "2026-12-01T08:01:00Z"}, "ingested_at cannot precede"),
         ({"content_sha256": "bad"}, "SHA-256"),
         ({"visibility": "private", "redistribution_allowed": True}, "private content"),
-        ({"visibility": "public", "redistribution_allowed": True}, "known license"),
+        ({"visibility": "public", "redistribution_allowed": True, "license_id": "unknown"}, "known license"),
         ({"parent_content_id": "story-1"}, "cannot point to the same content"),
         ({"revision_id": "story-1-r1", "supersedes_revision_id": "story-1-r1"}, "supersede itself"),
     ],
