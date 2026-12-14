@@ -6,7 +6,8 @@
         "private"
       ],
       "title": "Visibility",
-      "type": "string"
+      "type": "string",
+      "description": "Whether a dataset's records may appear in public artifacts."
     }
   },
   "additionalProperties": false,
@@ -183,5 +184,6 @@
   "title": "ContentItem",
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "rfa/data-contract/1/record-content-item.v1.schema.json"
+  "$id": "rfa/data-contract/1/record-content-item.v1.schema.json",
+  "description": "One immutable source-content revision with separate knowledge clocks."
 }
