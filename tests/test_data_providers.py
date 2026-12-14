@@ -14,6 +14,10 @@ from pydantic import ValidationError
 
 from data_loader.news import NewsDB, NewsEvent
 from data_loader.providers import (
+    RECORD_SCHEMA_VERSIONS,
+    Claim,
+    ClaimPolarity,
+    ContentItem,
     DatasetDescriptor,
     NewsSnapshotDirectoryProvider,
     ProviderError,
@@ -22,11 +26,15 @@ from data_loader.providers import (
     Snapshot,
     SnapshotManifest,
     SnapshotStatus,
+    Stance,
+    StanceObservation,
     Visibility,
     check_provider_conformance,
     export_json_schemas,
+    select_content_asof,
     select_snapshots_asof,
     sync_news_to_db,
+    validate_research_graph,
 )
 from data_loader.providers.cli import main as cli_main
 from data_loader.vintages import VintageValue
@@ -527,8 +535,17 @@ def test_published_json_schemas_match_models(tmp_path):
     assert sorted(p.name for p in published.glob("*.json")) == sorted(expected)
     for name, schema in expected.items():
         on_disk = json.loads((published / name).read_text(encoding="utf-8"))
-        assert on_disk == json.loads(json.dumps(schema)), (
-            f"{name} is stale; run `python -m data_loader.providers schema schemas/data-contract`"
+        normalized = json.loads(json.dumps(schema))
+        differences = [
+            key for key in sorted(set(on_disk) | set(normalized))
+            if on_disk.get(key) != normalized.get(key)
+        ]
+        assert not differences, (
+            f"{name} is stale; differing schema sections: "
+            + json.dumps({
+                key: {"published": on_disk.get(key), "generated": normalized.get(key)}
+                for key in differences
+            }, sort_keys=True)
         )
     assert cli_main(["schema", str(tmp_path / "out")]) == 0
 
@@ -626,3 +643,290 @@ def test_conformance_survives_providers_that_raise():
 
     assert "list_snapshots raised OSError" in check_provider_conformance(Broken()).summary()
     assert "datasets() raised RuntimeError" in check_provider_conformance(NoDatasets()).summary()
+
+
+def _content(**overrides):
+    fields = {
+        "content_id": "story-1",
+        "revision_id": "story-1-r1",
+        "source_id": "wire_a",
+        "origin_id": "origin-1",
+        "published_at": "2026-12-01T08:00:00Z",
+        "available_at": "2026-12-01T08:01:00Z",
+        "fetched_at": "2026-12-01T08:02:00Z",
+        "content_sha256": SHA,
+        "text": "Synthetic source content, not a real news item.",
+        "license_id": "license-test",
+    }
+    fields.update(overrides)
+    return ContentItem(**fields)
+
+
+def _claim(**overrides):
+    fields = {
+        "claim_id": "claim-1",
+        "content_id": "story-1",
+        "content_revision_id": "story-1-r1",
+        "source_id": "wire_a",
+        "origin_id": "origin-1",
+        "subject": "Company A",
+        "predicate": "announced",
+        "object": "a synthetic transaction",
+        "polarity": "asserted",
+        "observed_at": "2026-12-01T08:03:00Z",
+        "extractor_version": "extractor-v1",
+        "confidence": 0.8,
+    }
+    fields.update(overrides)
+    return Claim(**fields)
+
+
+def _stance(**overrides):
+    fields = {
+        "stance_id": "stance-1",
+        "claim_id": "claim-1",
+        "content_id": "story-1",
+        "content_revision_id": "story-1-r1",
+        "source_id": "wire_a",
+        "origin_id": "origin-1",
+        "stance": "endorses",
+        "observed_at": "2026-12-01T08:04:00Z",
+        "method_version": "stance-v1",
+        "confidence": 0.7,
+    }
+    fields.update(overrides)
+    return StanceObservation(**fields)
+
+
+def test_content_item_preserves_distinct_knowledge_clocks_and_private_defaults():
+    item = _content()
+    assert item.published_at < item.available_at < item.fetched_at
+    assert item.ingested_at is None
+    assert item.visibility is Visibility.PRIVATE
+    assert item.redistribution_allowed is False
+    assert item.point_in_time_eligible
+    assert not item.public_export_eligible
+    assert not _content(license_id="unknown").point_in_time_eligible
+    public = _content(
+        visibility="public",
+        redistribution_allowed=True,
+        license_id="cc-by-4.0",
+    )
+    assert public.public_export_eligible
+    assert not _content(visibility="public").public_export_eligible
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"available_at": "2026-12-01T07:59:00Z"}, "available_at cannot precede"),
+        ({"fetched_at": "2026-12-01T08:00:00Z"}, "fetched_at cannot precede"),
+        ({"ingested_at": "2026-12-01T08:01:00Z"}, "ingested_at cannot precede"),
+        ({"content_sha256": "bad"}, "SHA-256"),
+        ({"visibility": "private", "redistribution_allowed": True}, "private content"),
+        ({"visibility": "public", "redistribution_allowed": True, "license_id": "unknown"}, "known license"),
+        ({"parent_content_id": "story-1"}, "cannot point to the same content"),
+        ({"revision_id": "story-1-r1", "supersedes_revision_id": "story-1-r1"}, "supersede itself"),
+    ],
+)
+def test_content_item_rejects_invalid_time_license_and_lineage(overrides, message):
+    with pytest.raises(ValidationError, match=message):
+        _content(**overrides)
+
+
+def test_content_item_requires_explicit_offsets_and_known_first_availability():
+    with pytest.raises(ValidationError, match="explicit UTC offset"):
+        _content(available_at="2026-12-01T08:01:00")
+    with pytest.raises(ValidationError):
+        _content(available_at=None)
+    assert not _content(license_id="unverified").point_in_time_eligible
+
+
+def test_content_snapshot_rejects_records_not_yet_available_or_fetched():
+    descriptor = _descriptor(record_kind="content_item")
+    manifest = _manifest(generated_at="2026-12-01T08:03:00Z", record_count=1)
+    Snapshot(descriptor=descriptor, manifest=manifest, records=(_content(),))
+    late = _content(available_at="2026-12-01T08:04:00Z", fetched_at="2026-12-01T08:05:00Z")
+    with pytest.raises(ValidationError, match="first available after"):
+        Snapshot(descriptor=descriptor, manifest=manifest, records=(late,))
+
+
+def test_claim_and_stance_models_are_versioned_typed_and_bounded():
+    claim = _claim()
+    stance = _stance()
+    assert claim.polarity is ClaimPolarity.ASSERTED
+    assert stance.stance is Stance.ENDORSES
+    with pytest.raises(ValidationError):
+        _claim(confidence=1.01)
+    with pytest.raises(ValidationError):
+        _stance(confidence=-0.01)
+    with pytest.raises(ValidationError):
+        _claim(observed_at="2026-12-01T08:03:00")
+
+
+def test_research_graph_validates_revisions_relations_claims_and_stances():
+    original = _content()
+    revised = _content(
+        revision_id="story-1-r2",
+        available_at="2026-12-01T08:10:00Z",
+        fetched_at="2026-12-01T08:11:00Z",
+        supersedes_revision_id="story-1-r1",
+        text="Corrected synthetic source content.",
+    )
+    quoted = _content(
+        content_id="story-2",
+        revision_id="story-2-r1",
+        origin_id="origin-2",
+        parent_content_id="story-1",
+        quoted_content_id="story-1",
+    )
+    validate_research_graph((original, revised, quoted), (_claim(),), (_stance(),))
+    with pytest.raises(ValueError, match="duplicate content revision"):
+        validate_research_graph((original, original), (), ())
+    changed_origin = _content(
+        revision_id="story-1-r2",
+        available_at="2026-12-01T08:10:00Z",
+        fetched_at="2026-12-01T08:11:00Z",
+        origin_id="new-origin",
+    )
+    with pytest.raises(ValueError, match="preserve source and origin"):
+        validate_research_graph((original, changed_origin), (), ())
+    with pytest.raises(ValueError, match="unknown related content"):
+        validate_research_graph((_content(parent_content_id="missing"),), (), ())
+    with pytest.raises(ValueError, match="unknown content revision"):
+        validate_research_graph((original,), (_claim(content_revision_id="missing"),), ())
+    with pytest.raises(ValueError, match="source/origin"):
+        validate_research_graph((original,), (_claim(origin_id="different-origin"),), ())
+    with pytest.raises(ValueError, match="before its content was usable"):
+        validate_research_graph(
+            (original,),
+            (_claim(observed_at="2026-12-01T08:01:30Z"),),
+            (),
+        )
+    with pytest.raises(ValueError, match="unknown claim"):
+        validate_research_graph((original,), (_claim(),), (_stance(claim_id="missing"),))
+    with pytest.raises(ValueError, match="provenance must match"):
+        validate_research_graph((original,), (_claim(),), (_stance(origin_id="repost-origin"),))
+    with pytest.raises(ValueError, match="before its claim"):
+        validate_research_graph(
+            (original,),
+            (_claim(),),
+            (_stance(observed_at="2026-12-01T08:02:30Z"),),
+        )
+
+
+def test_research_graph_requires_superseded_revision_to_share_content_identity():
+    old = _content()
+    new = _content(
+        content_id="story-2",
+        revision_id="story-2-r1",
+        supersedes_revision_id="story-1-r1",
+    )
+    with pytest.raises(ValueError, match="same content"):
+        validate_research_graph((old, new), (), ())
+
+
+def test_new_record_kinds_are_exported_in_contract_registry_and_schemas():
+    assert RECORD_SCHEMA_VERSIONS[RecordKind.CONTENT_ITEM] == 1
+    assert RECORD_SCHEMA_VERSIONS[RecordKind.CLAIM] == 1
+    assert RECORD_SCHEMA_VERSIONS[RecordKind.STANCE_OBSERVATION] == 1
+    schemas = export_json_schemas()
+    assert "record-content-item.v1.schema.json" in schemas
+    assert "record-claim.v1.schema.json" in schemas
+    assert "record-stance-observation.v1.schema.json" in schemas
+    assert DatasetDescriptor(
+        provider_id="p", dataset_id="content", record_kind="content_item",
+        record_schema_version=1, title="Content"
+    ).record_model is ContentItem
+
+
+
+def test_content_asof_replay_respects_availability_fetch_snapshot_and_ingestion_clocks():
+    descriptor = _descriptor(record_kind="content_item")
+    original = _content()
+    original_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            generated_at="2026-12-01T08:03:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(original,),
+    )
+    corrected = _content(
+        revision_id="story-1-r2",
+        available_at="2026-12-01T08:10:00Z",
+        fetched_at="2026-12-01T08:11:00Z",
+        ingested_at="2026-12-01T08:15:00Z",
+        supersedes_revision_id="story-1-r1",
+        text="Corrected synthetic content.",
+    )
+    corrected_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s2",
+            generated_at="2026-12-01T08:12:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(corrected,),
+    )
+    snapshots = (original_snapshot, corrected_snapshot)
+    assert select_content_asof(snapshots, "2026-12-01T08:09:00Z") == [original]
+    # A source correction is known, but RFA had not ingested it yet.
+    assert select_content_asof(snapshots, "2026-12-01T08:13:00Z") == [original]
+    assert select_content_asof(snapshots, "2026-12-01T08:16:00Z") == [corrected]
+    conflicting_revision = _content(text="Different bytes under the same revision ID.")
+    conflict_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s-conflict",
+            generated_at="2026-12-01T08:17:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(conflicting_revision,),
+    )
+    with pytest.raises(ValueError, match="conflicting payloads"):
+        select_content_asof((original_snapshot, conflict_snapshot), "2026-12-01T08:18:00Z")
+    unlicensed = _content(
+        content_id="unlicensed-story",
+        revision_id="unlicensed-story-r1",
+        license_id="unknown",
+    )
+    expired = _content(
+        content_id="expired-story",
+        revision_id="expired-story-r1",
+        retention_until="2026-12-01T08:10:00Z",
+    )
+    extra_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s3",
+            generated_at="2026-12-01T08:12:00Z",
+            record_count=2,
+            status="complete",
+        ),
+        records=(unlicensed, expired),
+    )
+    assert select_content_asof((extra_snapshot,), "2026-12-01T08:16:00Z") == []
+    with pytest.raises(ValueError, match="explicit UTC offset"):
+        select_content_asof(snapshots, "2026-12-01T08:16:00")
+
+
+def test_repost_must_keep_same_information_origin():
+    original = _content()
+    repost = _content(
+        content_id="story-repost",
+        revision_id="story-repost-r1",
+        reposted_from_content_id="story-1",
+    )
+    validate_research_graph((original, repost), (), ())
+    independent_copy = _content(
+        content_id="story-repost-2",
+        revision_id="story-repost-2-r1",
+        origin_id="different-origin",
+        reposted_from_content_id="story-1",
+    )
+    with pytest.raises(ValueError, match="retain the original information origin"):
+        validate_research_graph((original, independent_copy), (), ())

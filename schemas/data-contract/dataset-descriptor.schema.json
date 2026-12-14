@@ -4,7 +4,10 @@
       "description": "Record families a provider may publish.",
       "enum": [
         "news_event",
-        "observation"
+        "observation",
+        "content_item",
+        "claim",
+        "stance_observation"
       ],
       "title": "RecordKind",
       "type": "string"
