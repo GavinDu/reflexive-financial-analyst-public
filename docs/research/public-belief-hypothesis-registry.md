@@ -37,6 +37,6 @@ edits; new hypotheses go into a successor cohort with a new protocol version.
 
 * No hypotheses are seeded. The 20 to 30 target is the maintainer's to fill
   with resolvable questions.
-* Phase 1 (news-only belief series) builds on the content, claim and stance
-  records from #110 and follows once those are on main.
+* Phase 1, the news-only belief series, is in
+  [public-belief-phase1-series.md](public-belief-phase1-series.md).
 * The blinded stance labelling and Cohen's kappa check need human labels.
