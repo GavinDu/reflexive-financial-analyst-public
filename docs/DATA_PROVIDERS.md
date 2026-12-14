@@ -169,6 +169,40 @@ python -m data_loader.providers schema schemas/data-contract   # regenerate JSON
 An as-of sync refuses a non-empty database, so an older view can never
 overwrite newer revisions in the live store.
 
+### Observations into `VintageStore`
+
+`observation` datasets load into `VintageStore` through
+`data_loader.providers.observation_sync`:
+
+```bash
+python -m data_loader.providers sync-observations my-desk closes --db vintages.sqlite3
+python -m data_loader.providers sync-observations my-desk closes \
+    --db replay.sqlite3 --asof 2026-12-10T21:00:00Z        # fresh replay store
+```
+
+* **Live sync** stamps new revisions with the store's own ingestion clock and
+  refuses a snapshot generated after that clock.
+* **Replay store** (`--asof`) must start empty. It records each snapshot at its
+  own `generated_at`, so `VintageStore.asof(t)` returns what was knowable at
+  any `t` up to the cutoff; snapshots generated later are never read.
+* **Corrections** are new `revision_ref`s for the same observation; both
+  versions stay, so a late correction never rewrites an earlier replay. Reusing
+  a `revision_ref` for a different value fails closed.
+* **Supersession.** A replay still applies a superseded snapshot (it was
+  knowable before its replacement). A live sync skips a snapshot that a later
+  one already replaced, and refuses a snapshot older than one already synced.
+  A replacement must restate or revise every observation it replaces, because
+  the store cannot retract a value.
+* **Idempotent.** Re-running a sync changes nothing. Each synced snapshot gets
+  an append-only provenance receipt (provider, dataset, snapshot, content
+  digest, provider revision, licence, knowledge clock, import batch) in the
+  same SQLite file; `sync_receipts()` verifies them.
+* Refusals raise `ObservationSyncError` with a stable `code`:
+  `wrong_record_kind`, `replay_store_not_empty`, `snapshot_from_future`,
+  `snapshot_tampered`, `receipt_tampered`, `revision_conflict`,
+  `retraction_unsupported`, `late_snapshot_out_of_order`,
+  `partial_snapshot_refused` (with `--require-complete`), `store_rejected`.
+
 ## The news snapshot adapter
 
 `NewsSnapshotDirectoryProvider(root)` reads a local checkout laid out as
@@ -190,8 +224,6 @@ overwrite newer revisions in the live store.
 
 ## Not yet covered
 
-* An `observation` sync into `VintageStore` (the contract already serves the
-  records; no consumer needs the bridge yet).
 * A record kind for published opinions or claims (social media, analyst
   views) for the hypothesis-evidence research track. It would be added as a
   new `RecordKind` with its own model and version, without touching existing
