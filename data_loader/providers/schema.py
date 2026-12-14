@@ -498,15 +498,15 @@ class Snapshot(BaseModel):
                 raise ValueError(
                     f"record {i} is {type(record).__name__}, expected {model.__name__}"
                 )
-            known_at = getattr(record, "fetched_at", None)
-            if known_at is not None and known_at > m.generated_at:
-                raise ValueError(
-                    f"record {i} was fetched after its snapshot was generated"
-                )
             available_at = getattr(record, "available_at", None)
             if available_at is not None and available_at > m.generated_at:
                 raise ValueError(
                     f"record {i} was first available after its snapshot was generated"
+                )
+            known_at = getattr(record, "fetched_at", None)
+            if known_at is not None and known_at > m.generated_at:
+                raise ValueError(
+                    f"record {i} was fetched after its snapshot was generated"
                 )
             observed_at = getattr(record, "observed_at", None)
             if observed_at is not None and observed_at > m.generated_at:
