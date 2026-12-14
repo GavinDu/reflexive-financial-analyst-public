@@ -55,7 +55,7 @@ SCENARIOS = {
 }
 
 
-def _evaluator(seed_base: int = 0):
+def _evaluator(seed_base: int = 0, evidence_kind: str = "post_publication_oos"):
     def evaluate(cand, idea):
         mean, main_mean, n = SCENARIOS[idea.paper.paper_id]
         rng = np.random.default_rng(seed_base + int(idea.paper.paper_id))
@@ -70,6 +70,7 @@ def _evaluator(seed_base: int = 0):
             turnover=tuple([0.02] * n), baseline=tuple(map(float, base)),
             main=tuple(map(float, main)), replication=(0.001, 0.002, 0.0),
             data_panel_sha256="0" * 64, data_vintage_asof="2026-12-12",
+            evidence_kind=evidence_kind, lineage_sha256="1" * 64,
         )
     return evaluate
 
@@ -79,11 +80,12 @@ def _build(idea):
                           params={"lookback": 252})
 
 
-def _run(tmp_path, ideas=None, build=_build):
+def _run(tmp_path, ideas=None, build=_build, evidence_kind="post_publication_oos"):
     reg = Registry(tmp_path / "research")
     ideas = ideas or [_idea(k, f"idea {k}") for k in SCENARIOS]
     res = run_daily(asof=ASOF, ideas=ideas, available_datasets=["prices"],
-                    registry=reg, build_candidate=build, evaluate=_evaluator())
+                    registry=reg, build_candidate=build,
+                    evaluate=_evaluator(evidence_kind=evidence_kind))
     return reg, res
 
 
@@ -150,6 +152,21 @@ def test_integrate_requires_human_approval(tmp_path):
         assert [c.id for c in reg.promoted_features(store)] == [cand.id]
         # A later rejection revokes the live status.
         fate_approval.record_fate_review(rec, store, "reject", "Gavin", POLICY)
+        assert reg.promoted_features(store) == []
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("kind", ["synthetic", "replication"])
+def test_approved_synthetic_or_replication_evidence_cannot_enter_main(tmp_path, kind):
+    reg, res = _run(tmp_path, evidence_kind=kind)
+    rec = next(r for r in res.recommendations if r.fate == Fate.INTEGRATE)
+    store = Store(":memory:")
+    try:
+        fate_approval.open_fate_review(rec, store)
+        fate_approval.record_fate_review(rec, store, "approve", "Gavin", POLICY)
+        with pytest.raises(PermissionError, match="post-publication"):
+            fate_approval.integrate_into_main(rec, reg, store, POLICY)
         assert reg.promoted_features(store) == []
     finally:
         store.close()

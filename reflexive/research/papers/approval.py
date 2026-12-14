@@ -170,6 +170,15 @@ def integrate_into_main(
     report = json.loads(Path(cand.report_path).read_text())
     if (report.get("recommendation") or {}).get("sha256") != auth.recommendation_sha256:
         raise PermissionError("report does not carry the approved recommendation")
+    evidence = report.get("evidence") or {}
+    if evidence.get("evidence_kind") != "post_publication_oos" or not evidence.get(
+        "lineage_sha256"
+    ):
+        # Synthetic calibration and in-sample replication are never a
+        # real-market edge (#106), whatever a reviewer approved.
+        raise PermissionError(
+            "only post-publication out-of-sample evidence with lineage can enter main"
+        )
     cand.approval = {
         "report_sha256": report_sha,
         "code_sha256": cand.code_sha256 or module_source_sha256(cand.target),
