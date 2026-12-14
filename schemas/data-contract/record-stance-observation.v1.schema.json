@@ -83,5 +83,6 @@
   "title": "StanceObservation",
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "rfa/data-contract/1/record-stance-observation.v1.schema.json"
+  "$id": "rfa/data-contract/1/record-stance-observation.v1.schema.json",
+  "description": "A versioned source stance on a claim; not an audience-demographic proxy."
 }
