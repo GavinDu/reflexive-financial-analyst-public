@@ -155,6 +155,11 @@ def test_daily_persists_complete_verifiable_provenance_artifact(
     assert artifact["commit_sha"] is None or isinstance(artifact["commit_sha"], str)
     assert artifact["price_source_use_receipts"]
     assert artifact["macro_source_use_receipts"]
+    # Issue #33: the state's lineage envelope re-derives from these receipts.
+    assert artifact["lineage"]["verified"] is True
+    assert artifact["lineage"]["lineage_sha256"] == (
+        result["data_provenance"]["lineage"]["lineage_sha256"]
+    )
 
     payload = {key: value for key, value in artifact.items() if key != "artifact_sha256"}
     expected = sha256(
