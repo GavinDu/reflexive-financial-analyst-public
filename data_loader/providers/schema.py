@@ -39,17 +39,18 @@ class RecordKind(str, Enum):
 
     NEWS_EVENT = "news_event"
     OBSERVATION = "observation"
+    CONTENT_ITEM = "content_item"
+    CLAIM = "claim"
+    STANCE_OBSERVATION = "stance_observation"
 
-
-RECORD_MODELS: dict[RecordKind, type[BaseModel]] = {
-    RecordKind.NEWS_EVENT: NewsEvent,
-    RecordKind.OBSERVATION: VintageValue,
-}
 
 # Bump a kind's version only when its record model changes incompatibly.
 RECORD_SCHEMA_VERSIONS: dict[RecordKind, int] = {
     RecordKind.NEWS_EVENT: 1,
     RecordKind.OBSERVATION: 1,
+    RecordKind.CONTENT_ITEM: 1,
+    RecordKind.CLAIM: 1,
+    RecordKind.STANCE_OBSERVATION: 1,
 }
 
 
@@ -88,6 +89,215 @@ def _slug(value: str, field: str) -> str:
             "at most 128 characters"
         )
     return value
+
+
+
+class ClaimPolarity(str, Enum):
+    ASSERTED = "asserted"
+    NEGATED = "negated"
+    UNCERTAIN = "uncertain"
+
+
+class Stance(str, Enum):
+    ENDORSES = "endorses"
+    REJECTS = "rejects"
+    NEUTRAL = "neutral"
+    UNCLEAR = "unclear"
+
+
+class ContentItem(BaseModel):
+    """One immutable source-content revision with separate knowledge clocks."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    content_id: str = Field(min_length=1, max_length=256)
+    revision_id: str = Field(min_length=1, max_length=256)
+    source_id: str
+    origin_id: str = Field(min_length=1, max_length=256)
+    published_at: datetime
+    available_at: datetime
+    fetched_at: datetime
+    ingested_at: datetime | None = None
+    content_sha256: str
+    text: str = Field(min_length=1, max_length=100_000)
+    language: str = "und"
+    canonical_url: str | None = None
+    parent_content_id: str | None = None
+    quoted_content_id: str | None = None
+    reposted_from_content_id: str | None = None
+    supersedes_revision_id: str | None = None
+    license_id: str = "unknown"
+    visibility: Visibility = Visibility.PRIVATE
+    redistribution_allowed: bool = False
+    attribution_required: bool = True
+    retention_until: datetime | None = None
+
+    @field_validator("source_id")
+    @classmethod
+    def _source_slug(cls, value):
+        return _slug(value, "source_id")
+
+    @field_validator(
+        "published_at", "available_at", "fetched_at", "ingested_at",
+        "retention_until", mode="before"
+    )
+    @classmethod
+    def _timestamps(cls, value, info):
+        return _aware_utc(value, info.field_name)
+
+    @field_validator("content_sha256")
+    @classmethod
+    def _digest(cls, value):
+        if not _SHA256.fullmatch(value):
+            raise ValueError("content_sha256 must be a lowercase SHA-256 digest")
+        return value
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.available_at < self.published_at:
+            raise ValueError("available_at cannot precede published_at")
+        if self.fetched_at < self.available_at:
+            raise ValueError("fetched_at cannot precede first available time")
+        if self.ingested_at is not None and self.ingested_at < self.fetched_at:
+            raise ValueError("ingested_at cannot precede fetched_at")
+        if self.retention_until is not None and self.retention_until < self.available_at:
+            raise ValueError("retention_until cannot precede available_at")
+        if self.redistribution_allowed:
+            if self.visibility is Visibility.PRIVATE:
+                raise ValueError("private content cannot be redistributable")
+            if self.license_id.strip().lower() in _UNKNOWN_LICENSES:
+                raise ValueError("redistribution requires a known license_id")
+        if self.content_id in {
+            self.parent_content_id, self.quoted_content_id,
+            self.reposted_from_content_id,
+        }:
+            raise ValueError("content relationships cannot point to the same content")
+        if self.supersedes_revision_id == self.revision_id:
+            raise ValueError("a revision cannot supersede itself")
+        return self
+
+    @property
+    def point_in_time_eligible(self) -> bool:
+        return (
+            self.available_at is not None
+            and self.fetched_at is not None
+            and self.license_id.strip().lower() not in _UNKNOWN_LICENSES
+        )
+
+
+class Claim(BaseModel):
+    """A typed proposition extracted from one immutable content revision."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    claim_id: str = Field(min_length=1, max_length=256)
+    content_id: str = Field(min_length=1, max_length=256)
+    content_revision_id: str = Field(min_length=1, max_length=256)
+    source_id: str
+    origin_id: str = Field(min_length=1, max_length=256)
+    subject: str = Field(min_length=1, max_length=512)
+    predicate: str = Field(min_length=1, max_length=512)
+    object: str = Field(min_length=1, max_length=2048)
+    polarity: ClaimPolarity
+    observed_at: datetime
+    extractor_version: str = Field(min_length=1, max_length=128)
+    confidence: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("source_id")
+    @classmethod
+    def _source_slug(cls, value):
+        return _slug(value, "source_id")
+
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def _timestamp(cls, value):
+        return _aware_utc(value, "observed_at")
+
+
+class StanceObservation(BaseModel):
+    """A versioned source stance on a claim; not an audience-demographic proxy."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    stance_id: str = Field(min_length=1, max_length=256)
+    claim_id: str = Field(min_length=1, max_length=256)
+    content_id: str = Field(min_length=1, max_length=256)
+    content_revision_id: str = Field(min_length=1, max_length=256)
+    source_id: str
+    origin_id: str = Field(min_length=1, max_length=256)
+    stance: Stance
+    observed_at: datetime
+    method_version: str = Field(min_length=1, max_length=128)
+    confidence: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("source_id")
+    @classmethod
+    def _source_slug(cls, value):
+        return _slug(value, "source_id")
+
+    @field_validator("observed_at", mode="before")
+    @classmethod
+    def _timestamp(cls, value):
+        return _aware_utc(value, "observed_at")
+
+
+RECORD_MODELS: dict[RecordKind, type[BaseModel]] = {
+    RecordKind.NEWS_EVENT: NewsEvent,
+    RecordKind.OBSERVATION: VintageValue,
+    RecordKind.CONTENT_ITEM: ContentItem,
+    RecordKind.CLAIM: Claim,
+    RecordKind.STANCE_OBSERVATION: StanceObservation,
+}
+
+
+def validate_research_graph(content_items, claims, stances) -> None:
+    """Validate cross-dataset references and revision lineage for a PIT cohort."""
+    revisions = {}
+    latest_content_ids = set()
+    for item in content_items:
+        if item.revision_id in revisions:
+            raise ValueError(f"duplicate content revision {item.revision_id!r}")
+        revisions[item.revision_id] = item
+        latest_content_ids.add(item.content_id)
+
+    for item in content_items:
+        for relation in (
+            item.parent_content_id, item.quoted_content_id,
+            item.reposted_from_content_id,
+        ):
+            if relation is not None and relation not in latest_content_ids:
+                raise ValueError(f"unknown related content {relation!r}")
+        if item.supersedes_revision_id is not None:
+            prior = revisions.get(item.supersedes_revision_id)
+            if prior is None or prior.content_id != item.content_id:
+                raise ValueError("superseded revision must belong to the same content")
+
+    claim_by_id = {}
+    for claim in claims:
+        if claim.claim_id in claim_by_id:
+            raise ValueError(f"duplicate claim {claim.claim_id!r}")
+        claim_by_id[claim.claim_id] = claim
+        item = revisions.get(claim.content_revision_id)
+        if item is None or item.content_id != claim.content_id:
+            raise ValueError("claim references an unknown content revision")
+        if claim.source_id != item.source_id or claim.origin_id != item.origin_id:
+            raise ValueError("claim source/origin must match its content revision")
+
+    stance_ids = set()
+    for stance in stances:
+        if stance.stance_id in stance_ids:
+            raise ValueError(f"duplicate stance {stance.stance_id!r}")
+        stance_ids.add(stance.stance_id)
+        claim = claim_by_id.get(stance.claim_id)
+        if claim is None:
+            raise ValueError("stance references an unknown claim")
+        if (
+            stance.content_id != claim.content_id
+            or stance.content_revision_id != claim.content_revision_id
+            or stance.source_id != claim.source_id
+            or stance.origin_id != claim.origin_id
+        ):
+            raise ValueError("stance provenance must match its claim and content")
 
 
 class DatasetDescriptor(BaseModel):
@@ -227,6 +437,16 @@ class Snapshot(BaseModel):
             if known_at is not None and known_at > m.generated_at:
                 raise ValueError(
                     f"record {i} was fetched after its snapshot was generated"
+                )
+            available_at = getattr(record, "available_at", None)
+            if available_at is not None and available_at > m.generated_at:
+                raise ValueError(
+                    f"record {i} was first available after its snapshot was generated"
+                )
+            observed_at = getattr(record, "observed_at", None)
+            if observed_at is not None and observed_at > m.generated_at:
+                raise ValueError(
+                    f"record {i} was observed after its snapshot was generated"
                 )
             published = getattr(record, "published_at", None)
             if (
