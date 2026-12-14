@@ -31,6 +31,7 @@ from data_loader.providers import (
     Visibility,
     check_provider_conformance,
     export_json_schemas,
+    select_content_asof,
     select_snapshots_asof,
     sync_news_to_db,
     validate_research_graph,
@@ -800,3 +801,55 @@ def test_new_record_kinds_are_exported_in_contract_registry_and_schemas():
         provider_id="p", dataset_id="content", record_kind="content_item",
         record_schema_version=1, title="Content"
     ).record_model is ContentItem
+
+
+
+def test_content_asof_replay_respects_availability_fetch_snapshot_and_ingestion_clocks():
+    descriptor = _descriptor(record_kind="content_item")
+    original = _content()
+    original_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            generated_at="2026-12-01T08:03:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(original,),
+    )
+    corrected = _content(
+        revision_id="story-1-r2",
+        available_at="2026-12-01T08:10:00Z",
+        fetched_at="2026-12-01T08:11:00Z",
+        ingested_at="2026-12-01T08:15:00Z",
+        supersedes_revision_id="story-1-r1",
+        text="Corrected synthetic content.",
+    )
+    corrected_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s2",
+            generated_at="2026-12-01T08:12:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(corrected,),
+    )
+    snapshots = (original_snapshot, corrected_snapshot)
+    assert select_content_asof(snapshots, "2026-12-01T08:09:00Z") == [original]
+    # A source correction is known, but RFA had not ingested it yet.
+    assert select_content_asof(snapshots, "2026-12-01T08:13:00Z") == [original]
+    assert select_content_asof(snapshots, "2026-12-01T08:16:00Z") == [corrected]
+    with pytest.raises(ValueError, match="explicit UTC offset"):
+        select_content_asof(snapshots, "2026-12-01T08:16:00")
+
+
+def test_repost_must_keep_same_information_origin():
+    original = _content()
+    repost = _content(
+        content_id="story-repost",
+        revision_id="story-repost-r1",
+        origin_id="different-origin",
+        reposted_from_content_id="story-1",
+    )
+    with pytest.raises(ValueError, match="retain the original information origin"):
+        validate_research_graph((original, repost), (), ())
