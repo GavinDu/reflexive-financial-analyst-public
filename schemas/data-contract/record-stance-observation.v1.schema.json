@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "Stance": {
+      "enum": [
+        "endorses",
+        "rejects",
+        "neutral",
+        "unclear"
+      ],
+      "title": "Stance",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "stance_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Stance Id",
+      "type": "string"
+    },
+    "claim_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Claim Id",
+      "type": "string"
+    },
+    "content_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Content Id",
+      "type": "string"
+    },
+    "content_revision_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Content Revision Id",
+      "type": "string"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "origin_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Origin Id",
+      "type": "string"
+    },
+    "stance": {
+      "$ref": "#/$defs/Stance"
+    },
+    "observed_at": {
+      "format": "date-time",
+      "title": "Observed At",
+      "type": "string"
+    },
+    "method_version": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Method Version",
+      "type": "string"
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    }
+  },
+  "required": [
+    "stance_id",
+    "claim_id",
+    "content_id",
+    "content_revision_id",
+    "source_id",
+    "origin_id",
+    "stance",
+    "observed_at",
+    "method_version",
+    "confidence"
+  ],
+  "title": "StanceObservation",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rfa/data-contract/1/record-stance-observation.v1.schema.json",
+  "description": "A versioned source stance on a claim; not an audience-demographic proxy."
+}

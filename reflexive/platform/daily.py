@@ -31,6 +31,7 @@ from data_loader import top_news_events
 from data_loader.market import fetch_fred as fetch_macro
 from data_loader.market import fetch_offhours
 from data_loader.market import fetch_prices_sequential as fetch_prices
+from data_loader.provenance_lineage import summarize_lineage
 
 from ..bayes.investigate.store import Store
 from ..bayes.ledger import PredictionLedger
@@ -163,6 +164,9 @@ def _summarize_data_provenance(provenance: dict) -> dict:
             "use_receipts_sha256": macro_uses["sha256"],
             "sources": macro_uses["sources"],
         },
+        # Issue #33: a provenance envelope carried on MarketState is
+        # re-verified here and exposed only as bounded identities and digests.
+        "lineage": summarize_lineage(provenance.get("lineage")),
     }
 
 
@@ -632,6 +636,18 @@ def render_briefing(r: dict) -> str:
             f"use receipts {item.get('use_receipt_count', 0)}; "
             f"use-receipt SHA-256 **{digest}**"
         )
+    lineage = provenance.get("lineage")
+    if lineage:
+        if not lineage.get("verified"):
+            L.append("- Lineage: **failed verification**; not used as evidence")
+        else:
+            gaps = "complete" if lineage.get("complete") else "incomplete"
+            L.append(
+                f"- Lineage: {len(lineage.get('sources', []))} sources, "
+                f"{len(lineage.get('transforms', []))} transforms; "
+                f"validation **{lineage.get('validation')}**; provenance **{gaps}**; "
+                f"lineage SHA-256 **{lineage.get('lineage_sha256')}**"
+            )
 
     s = r["holdings_summary"] or {}
     L += [

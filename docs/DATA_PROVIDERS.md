@@ -60,6 +60,9 @@ type has one implementation:
 |---|---|---|
 | `news_event` | `data_loader.news.NewsEvent` | rejects unknown fields; scores bounded; provenance and license fields |
 | `observation` | `data_loader.vintages.VintageValue` | numeric series with observation, publication and fetch times |
+| `content_item` | `ContentItem` | immutable content revision, first-available/fetched/ingested clocks, source/origin IDs, content digest and license/retention controls |
+| `claim` | `Claim` | typed subject-predicate-object proposition linked to one content revision, with polarity and extractor version |
+| `stance_observation` | `StanceObservation` | versioned endorse/reject/neutral/unclear stance linked to a claim and the originating content |
 
 A `Snapshot` validates the manifest and records together: record count,
 record type, every record's `fetched_at <= generated_at`, and for news every
@@ -81,6 +84,51 @@ record type, every record's `fetched_at <= generated_at`, and for news every
   that changes meaning or makes old payloads invalid bumps
   `record_schema_version` for that kind (or the contract version for
   manifests), and providers declare which version they emit.
+
+## Public-belief content, claims and stances
+
+The contract adds record schema version 1 for `content_item`, `claim` and
+`stance_observation`. These are separate dataset kinds; they are not an
+untyped text extension to news events.
+
+- `ContentItem` identifies a stable `content_id` and immutable `revision_id`.
+  Corrections create a new revision and may name `supersedes_revision_id`;
+  prior revisions remain addressable. `parent_content_id`,
+  `quoted_content_id` and `reposted_from_content_id` preserve relationship
+  edges without treating copies as independent origins.
+- `published_at` is publication time, `available_at` is provider-attested
+  first availability, `fetched_at` is provider fetch time, and optional
+  `ingested_at` is the RFA ingestion clock. A historical decision may not
+  use a record before all applicable clocks, including the containing
+  snapshot's `generated_at`. Provider availability must never be substituted
+  for actual RFA ingestion time.
+- Missing first-availability or known license metadata fails closed for
+  point-in-time research eligibility. Content is private and non-redistributable
+  by default. Redistribution requires public visibility and a known license;
+  consumers can check `public_export_eligible` before emitting content into
+  public artifacts. Attribution and retention constraints travel with each
+  content revision.
+- `Claim` stores a typed subject/predicate/object proposition, polarity,
+  confidence and extractor version, and must reference a known content
+  revision. `StanceObservation` stores a versioned stance on that claim;
+  its content, source and origin must agree with the claim provenance.
+- `origin_id` is the stable clustering key for common information origin.
+  Reposts and quotes retain their relationship metadata; they must not be
+  counted as independent origins merely because they have different URLs.
+- `select_content_asof` selects the latest immutable revision that was
+  actually usable by a cutoff. It applies both the snapshot knowledge time and
+  each record's first-usable time, so late-delivered corrections cannot rewrite
+  an earlier replay.
+- `validate_research_graph` checks revision uniqueness, supersession lineage,
+  content relationships, claim references, stance references and provenance
+  consistency for a complete selected cohort. Reposts must retain the
+  original information-origin key.
+
+The records are schemas and synthetic-test contracts only. This change does
+not collect social/video data, infer audience demographics, implement a
+sentiment model, or create a predictive feature. Schema files are generated
+from the Pydantic models by `python -m data_loader.providers schema
+schemas/data-contract`.
 
 ## Provider interface
 
@@ -169,6 +217,40 @@ python -m data_loader.providers schema schemas/data-contract   # regenerate JSON
 An as-of sync refuses a non-empty database, so an older view can never
 overwrite newer revisions in the live store.
 
+### Observations into `VintageStore`
+
+`observation` datasets load into `VintageStore` through
+`data_loader.providers.observation_sync`:
+
+```bash
+python -m data_loader.providers sync-observations my-desk closes --db vintages.sqlite3
+python -m data_loader.providers sync-observations my-desk closes \
+    --db replay.sqlite3 --asof 2026-12-10T21:00:00Z        # fresh replay store
+```
+
+* **Live sync** stamps new revisions with the store's own ingestion clock and
+  refuses a snapshot generated after that clock.
+* **Replay store** (`--asof`) must start empty. It records each snapshot at its
+  own `generated_at`, so `VintageStore.asof(t)` returns what was knowable at
+  any `t` up to the cutoff; snapshots generated later are never read.
+* **Corrections** are new `revision_ref`s for the same observation; both
+  versions stay, so a late correction never rewrites an earlier replay. Reusing
+  a `revision_ref` for a different value fails closed.
+* **Supersession.** A replay still applies a superseded snapshot (it was
+  knowable before its replacement). A live sync skips a snapshot that a later
+  one already replaced, and refuses a snapshot older than one already synced.
+  A replacement must restate or revise every observation it replaces, because
+  the store cannot retract a value.
+* **Idempotent.** Re-running a sync changes nothing. Each synced snapshot gets
+  an append-only provenance receipt (provider, dataset, snapshot, content
+  digest, provider revision, licence, knowledge clock, import batch) in the
+  same SQLite file; `sync_receipts()` verifies them.
+* Refusals raise `ObservationSyncError` with a stable `code`:
+  `wrong_record_kind`, `replay_store_not_empty`, `snapshot_from_future`,
+  `snapshot_tampered`, `receipt_tampered`, `revision_conflict`,
+  `retraction_unsupported`, `late_snapshot_out_of_order`,
+  `partial_snapshot_refused` (with `--require-complete`), `store_rejected`.
+
 ## The news snapshot adapter
 
 `NewsSnapshotDirectoryProvider(root)` reads a local checkout laid out as
@@ -190,8 +272,6 @@ overwrite newer revisions in the live store.
 
 ## Not yet covered
 
-* An `observation` sync into `VintageStore` (the contract already serves the
-  records; no consumer needs the bridge yet).
 * A record kind for published opinions or claims (social media, analyst
   views) for the hypothesis-evidence research track. It would be added as a
   new `RecordKind` with its own model and version, without touching existing
