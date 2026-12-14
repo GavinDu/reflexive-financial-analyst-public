@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import sys
 from dataclasses import dataclass, field
@@ -17,6 +19,12 @@ from data_loader.market import (
     align_to_trading_calendar,
     fetch_fred,
     fetch_prices,
+)
+from data_loader.provenance_lineage import (
+    LineageError,
+    ProvenanceEnvelope,
+    ValidationStatus,
+    sources_from_uses,
 )
 from data_loader.source_vintage import (
     make_synthetic_price_vintage_records,
@@ -409,6 +417,20 @@ def build_state_from_frames(
             )
         ],
     }
+    state.data_provenance["lineage"], state.data_provenance["lineage_error"] = (
+        _state_lineage(
+            {
+                "prices": price_source_use_receipts,
+                "macro": macro_attrs.get("source_use_receipt_objects", []),
+            },
+            close=close,
+            macro=macro,
+            rules={
+                "price": price_vintage_status,
+                "macro": state.data_provenance["macro_availability_policy"],
+            },
+        )
+    )
     state_dict = {
         "close": close,
         "expectations": exp,
@@ -424,6 +446,55 @@ def build_state_from_frames(
     close.attrs.update(close_attrs)
     macro.attrs.update(macro_attrs)
     return state
+
+
+def _panel_sha256(frame: pd.DataFrame) -> str:
+    """Digest of a panel's columns, index and values (attrs ignored)."""
+    digest = hashlib.sha256(json.dumps([str(c) for c in frame.columns]).encode())
+    digest.update(
+        pd.util.hash_pandas_object(pd.DataFrame(frame, copy=False), index=True)
+        .to_numpy()
+        .tobytes()
+    )
+    return digest.hexdigest()
+
+
+def _state_lineage(uses_by_dataset, *, close, macro, rules):
+    """Provenance envelope (issue #33) binding the state's panels to their receipts.
+
+    Returns ``(envelope_dict, None)``, ``(None, None)`` when no source-use
+    receipts exist (unattested or synthetic input carries no lineage), or
+    ``(None, reason)`` when the receipts cannot form a valid envelope.
+    """
+    uses_by_dataset = {k: list(v) for k, v in uses_by_dataset.items() if v}
+    if not uses_by_dataset:
+        return None, None
+    try:
+        sources = sources_from_uses(uses_by_dataset)
+        decision = max(u.decision_asof for uses in uses_by_dataset.values() for u in uses)
+        tz = getattr(close.index, "tz", None)
+        panels = {"close": _panel_sha256(close), "macro": _panel_sha256(macro)}
+        envelope = (
+            ProvenanceEnvelope.from_sources(*sources, decision_asof=decision)
+            .then(
+                "build-market-state",
+                "1",
+                hashlib.sha256(json.dumps(panels, sort_keys=True).encode()).hexdigest(),
+                performed_at=decision,
+                parents=tuple(s.digest for s in sources),
+                params=panels,
+            )
+            .with_semantics(
+                instrument_map={str(c): str(c) for c in close.columns},
+                frequency="1d",
+                timezone=str(tz) if tz is not None else "session-date",
+                calendar="exchange-sessions",
+            )
+            .with_validation(ValidationStatus.PASSED, rules=rules, results=panels)
+        )
+    except (LineageError, ValueError, TypeError) as exc:
+        return None, f"lineage_unavailable: {exc}"[:300]
+    return envelope.model_dump(mode="json"), None
 
 
 def build_state(tickers=None, period="10y", fred_api_key=None):

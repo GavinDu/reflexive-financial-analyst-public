@@ -142,15 +142,34 @@ def _outputs(evaluator: Callable, spec: dict, inputs: dict[str, bytes]) -> tuple
     return report, evidence
 
 
+def _lineage_summary(lineage: object, artifact_digests: set[str]) -> dict:
+    """Verify a provenance envelope (issue #33) whose output is a replayed artifact."""
+    from data_loader.provenance_lineage import ProvenanceEnvelope
+
+    try:
+        envelope = ProvenanceEnvelope.model_validate(lineage)
+    except (ValueError, TypeError) as exc:
+        raise ReplayError("INVALID_LINEAGE", "provenance envelope does not verify") from exc
+    if envelope.output_sha256 not in artifact_digests:
+        raise ReplayError("LINEAGE_MISMATCH",
+                          "lineage output is not one of the replayed artifacts")
+    return envelope.public_summary()
+
+
 def create_local_manifest(root: Path, spec: dict, artifacts: Mapping[str, str],
                           evaluator: Callable, *,
-                          private_metadata: Mapping[str, str] | None = None) -> Path:
+                          private_metadata: Mapping[str, str] | None = None,
+                          lineage: object = None) -> Path:
     """Write canonical hash-bound fixture receipt; idempotent by content.
 
     The evaluator is trusted local code, not imported from untrusted manifests.
     
     private_metadata values are NOT placed in the manifest: only stable
     one-way public digests remain. Do not use low-entropy credentials here.
+
+    ``lineage`` is an optional provenance envelope whose final output digest
+    is the SHA-256 of one of the artifacts; its bounded public summary is
+    bound into the receipt, so the run can be traced back to its sources.
     """
     root = Path(root).resolve(strict=True)
     typed = _validate_spec(spec)
@@ -180,6 +199,9 @@ def create_local_manifest(root: Path, spec: dict, artifacts: Mapping[str, str],
                "evidence_sha256": _sha(_canonical(evidence)),
                "source_first_known_attested": False,
                "broker_execution_allowed": False}
+    if lineage is not None:
+        receipt["lineage"] = _lineage_summary(
+            lineage, {record["sha256"] for record in sources.values()})
     receipt_id = _sha(_canonical(receipt))
     payload = {**receipt, "manifest_id": receipt_id}
     serialized = _canonical(payload) + b"\n"
@@ -249,11 +271,17 @@ def replay_local_manifest(root: Path, manifest: Path, evaluator: Callable) -> di
         if len(data) != record["bytes"] or _sha(data) != record["sha256"]:
             raise ReplayError("CORRUPT_ARTIFACT", "source bytes do not match recorded revision")
         sources[role] = data
+    if "lineage" in obj:
+        summary = obj["lineage"]
+        if (type(summary) is not dict or not _is_hash(summary.get("lineage_sha256"))
+                or summary.get("output_sha256")
+                not in {record["sha256"] for record in source_map.values()}):
+            raise ReplayError("INVALID_MANIFEST", "lineage summary does not bind an artifact")
     report, evidence = _outputs(evaluator, typed, sources)
     if _sha(_canonical(report)) != obj["report_sha256"]:
         raise ReplayError("REPORT_MISMATCH", "replayed report differs from committed evidence")
     if _sha(_canonical(evidence)) != obj["evidence_sha256"]:
         raise ReplayError("EVIDENCE_MISMATCH", "replayed evidence differs from source run")
     return {"manifest_id": manifest_id, "report": report, "evidence": evidence,
-            "reproduced": True, "broker_execution_allowed": False,
+            "lineage": obj.get("lineage"), "reproduced": True, "broker_execution_allowed": False,
             "source_first_known_attested": False}

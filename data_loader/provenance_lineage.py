@@ -496,3 +496,81 @@ def summarize_lineage(raw: Any) -> dict | None:
     except (ValueError, TypeError):
         return {"verified": False}
     return {"verified": True, **envelope.public_summary()}
+
+
+# -- source-use receipts -> envelope sources ----------------------------------
+
+
+def sources_from_uses(uses_by_dataset: dict[str, Any]) -> tuple[SourceRef, ...]:
+    """Group verified ``SourceUseReceipt`` objects into envelope sources.
+
+    A state built from thousands of per-observation receipts would make an
+    unreadable envelope, so receipts are grouped by dataset, source, version,
+    licence and attestation. Each group's ``content_sha256`` is the digest of
+    its sorted use-receipt digests and ``ingestion_id`` the digest of its
+    sorted source-receipt digests, so the group can be re-derived from the
+    persisted receipt records (:func:`check_sources_from_uses`).
+    ``generated_at`` is the earliest availability in the group and
+    ``ingested_at`` the latest ingestion.
+    """
+    groups: dict[tuple, list] = {}
+    for dataset_id, uses in uses_by_dataset.items():
+        for use in uses:
+            v = use.vintage
+            attestation = (
+                Attestation.VENDOR_ATTESTED
+                if v.vendor_first_available_attested
+                else Attestation.LOCAL_FIRST_OBSERVED
+            )
+            key = (
+                dataset_id,
+                v.source_id.lower(),
+                v.source_version,
+                v.license_id,
+                bool(v.redistribution_allowed),
+                attestation,
+            )
+            groups.setdefault(key, []).append(use)
+    refs = []
+    for key in sorted(groups, key=lambda k: tuple(str(part) for part in k)):
+        dataset_id, source_id, version, license_id, redistributable, attestation = key
+        uses = groups[key]
+        refs.append(
+            SourceRef(
+                provider_id=source_id,
+                dataset_id=dataset_id,
+                snapshot_id=f"uses:{version}:{attestation.value}:{len(uses)}",
+                content_sha256=canonical_sha256(
+                    sorted(u.use_receipt_sha256 for u in uses)
+                ),
+                provider_revision=version,
+                generated_at=min(
+                    u.vintage.first_available_at
+                    or u.vintage.source_published_at
+                    or u.vintage.ingested_at
+                    for u in uses
+                ),
+                ingested_at=max(u.vintage.ingested_at for u in uses),
+                ingestion_id=canonical_sha256(
+                    sorted(u.vintage.source_receipt_sha256 for u in uses)
+                ),
+                attestation=attestation,
+                license_id=license_id,
+                redistribution_allowed=redistributable,
+            )
+        )
+    return tuple(refs)
+
+
+def check_sources_from_uses(
+    envelope: ProvenanceEnvelope, uses_by_dataset: dict[str, Any]
+) -> list[str]:
+    """Problems when the envelope's sources do not match these receipts exactly."""
+    expected = {s.digest for s in sources_from_uses(uses_by_dataset)}
+    actual = {s.digest for s in envelope.sources}
+    problems = []
+    if actual - expected:
+        problems.append(f"sources_without_receipts:{len(actual - expected)}")
+    if expected - actual:
+        problems.append(f"receipts_missing_from_lineage:{len(expected - actual)}")
+    return problems
