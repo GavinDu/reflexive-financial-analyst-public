@@ -535,8 +535,17 @@ def test_published_json_schemas_match_models(tmp_path):
     assert sorted(p.name for p in published.glob("*.json")) == sorted(expected)
     for name, schema in expected.items():
         on_disk = json.loads((published / name).read_text(encoding="utf-8"))
-        assert on_disk == json.loads(json.dumps(schema)), (
-            f"{name} is stale; run `python -m data_loader.providers schema schemas/data-contract`"
+        normalized = json.loads(json.dumps(schema))
+        differences = [
+            key for key in sorted(set(on_disk) | set(normalized))
+            if on_disk.get(key) != normalized.get(key)
+        ]
+        assert not differences, (
+            f"{name} is stale; differing schema sections: "
+            + json.dumps({
+                key: {"published": on_disk.get(key), "generated": normalized.get(key)}
+                for key in differences
+            }, sort_keys=True)
         )
     assert cli_main(["schema", str(tmp_path / "out")]) == 0
 
