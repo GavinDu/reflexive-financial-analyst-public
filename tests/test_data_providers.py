@@ -766,6 +766,14 @@ def test_research_graph_validates_revisions_relations_claims_and_stances():
     validate_research_graph((original, revised, quoted), (_claim(),), (_stance(),))
     with pytest.raises(ValueError, match="duplicate content revision"):
         validate_research_graph((original, original), (), ())
+    changed_origin = _content(
+        revision_id="story-1-r2",
+        available_at="2026-12-01T08:10:00Z",
+        fetched_at="2026-12-01T08:11:00Z",
+        origin_id="new-origin",
+    )
+    with pytest.raises(ValueError, match="preserve source and origin"):
+        validate_research_graph((original, changed_origin), (), ())
     with pytest.raises(ValueError, match="unknown related content"):
         validate_research_graph((_content(parent_content_id="missing"),), (), ())
     with pytest.raises(ValueError, match="unknown content revision"):
@@ -839,6 +847,19 @@ def test_content_asof_replay_respects_availability_fetch_snapshot_and_ingestion_
     # A source correction is known, but RFA had not ingested it yet.
     assert select_content_asof(snapshots, "2026-12-01T08:13:00Z") == [original]
     assert select_content_asof(snapshots, "2026-12-01T08:16:00Z") == [corrected]
+    conflicting_revision = _content(text="Different bytes under the same revision ID.")
+    conflict_snapshot = Snapshot(
+        descriptor=descriptor,
+        manifest=_manifest(
+            snapshot_id="s-conflict",
+            generated_at="2026-12-01T08:17:00Z",
+            record_count=1,
+            status="complete",
+        ),
+        records=(conflicting_revision,),
+    )
+    with pytest.raises(ValueError, match="conflicting payloads"):
+        select_content_asof((original_snapshot, conflict_snapshot), "2026-12-01T08:18:00Z")
     unlicensed = _content(
         content_id="unlicensed-story",
         revision_id="unlicensed-story-r1",
