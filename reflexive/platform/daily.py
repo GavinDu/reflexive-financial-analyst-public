@@ -32,6 +32,7 @@ from data_loader.market import fetch_fred as fetch_macro
 from data_loader.market import fetch_offhours
 from data_loader.market import fetch_prices_sequential as fetch_prices
 
+from ..bayes.investigate.store import Store
 from ..bayes.ledger import PredictionLedger
 from ..bayes.mispricing import mispricing_report, repricing_probability
 from ..core.config import UNIVERSE
@@ -335,6 +336,15 @@ def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) 
     }
 
 
+def _live_feature_names(research_root: str | Path) -> list[str]:
+    """Read live candidates against the current human-review store state."""
+    store = Store()
+    try:
+        return [c.name for c in Registry(research_root).promoted_features(store)]
+    finally:
+        store.close()
+
+
 def run_daily(
     holdings_path: str | Path = DEFAULT_HOLDINGS,
     briefing_dir: str | Path = BRIEFING_DIR,
@@ -493,7 +503,7 @@ def run_daily(
     )
     live_features = _safe(
         "live_features",
-        lambda: [c.name for c in Registry(research_root).promoted_features()],
+        lambda: _live_feature_names(research_root),
         errors,
     )
 
