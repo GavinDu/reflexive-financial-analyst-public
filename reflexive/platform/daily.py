@@ -32,8 +32,8 @@ from data_loader.market import fetch_fred as fetch_macro
 from data_loader.market import fetch_offhours
 from data_loader.market import fetch_prices_sequential as fetch_prices
 
-from ..bayes.ledger import PredictionLedger
 from ..bayes.investigate.store import Store
+from ..bayes.ledger import PredictionLedger
 from ..bayes.mispricing import mispricing_report, repricing_probability
 from ..core.config import UNIVERSE
 from ..core.events import detect_energy_shock
