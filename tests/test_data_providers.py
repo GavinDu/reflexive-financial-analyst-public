@@ -22,6 +22,7 @@ from data_loader.providers import (
     ProviderError,
     ProviderRegistry,
     RecordKind,
+    RECORD_SCHEMA_VERSIONS,
     Snapshot,
     SnapshotManifest,
     SnapshotStatus,
