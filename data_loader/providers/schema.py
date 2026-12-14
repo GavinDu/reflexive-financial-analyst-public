@@ -304,6 +304,8 @@ def validate_research_graph(content_items, claims, stances) -> None:
             raise ValueError("claim references an unknown content revision")
         if claim.source_id != item.source_id or claim.origin_id != item.origin_id:
             raise ValueError("claim source/origin must match its content revision")
+        if claim.observed_at < item.first_usable_at:
+            raise ValueError("claim cannot be observed before its content was usable")
 
     stance_ids = set()
     for stance in stances:
@@ -320,6 +322,8 @@ def validate_research_graph(content_items, claims, stances) -> None:
             or stance.origin_id != claim.origin_id
         ):
             raise ValueError("stance provenance must match its claim and content")
+        if stance.observed_at < claim.observed_at:
+            raise ValueError("stance cannot be observed before its claim")
 
 
 def select_content_asof(snapshots, asof: datetime | str) -> list[ContentItem]:
