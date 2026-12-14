@@ -27,8 +27,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -42,6 +44,7 @@ from ..selection_bias import (
     sharpe_moments,
 )
 
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 class Fate(StrEnum):
     INTEGRATE = "integrate"
@@ -89,6 +92,11 @@ class EvidenceBundle(BaseModel):
     cost_bps: float = Field(default=5.0, ge=0)
     data_panel_sha256: str = ""
     data_vintage_asof: str = ""
+    # What the holdout series is (#106). Anything an evaluator doesn't
+    # declare is synthetic; only provider-backed evaluation with verified
+    # lineage may say post_publication_oos.
+    evidence_kind: Literal["synthetic", "replication", "post_publication_oos"] = "synthetic"
+    lineage_sha256: str = ""
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -106,6 +114,13 @@ class EvidenceBundle(BaseModel):
             raise ValueError("turnover must be non-negative")
         if any(r < -1 for r in (*self.gross, *self.baseline, *self.main)):
             raise ValueError("returns below -100% are not realizable")
+        if self.evidence_kind == "post_publication_oos" and not (
+            _SHA256.fullmatch(self.lineage_sha256)
+            and _SHA256.fullmatch(self.data_panel_sha256)
+        ):
+            raise ValueError(
+                "post-publication evidence needs a data panel digest and a lineage digest"
+            )
         return self
 
     def sha256(self) -> str:
