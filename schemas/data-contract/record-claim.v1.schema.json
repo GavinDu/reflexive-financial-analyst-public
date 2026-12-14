@@ -96,5 +96,6 @@
   "title": "Claim",
   "type": "object",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "rfa/data-contract/1/record-claim.v1.schema.json"
+  "$id": "rfa/data-contract/1/record-claim.v1.schema.json",
+  "description": "A typed proposition extracted from one immutable content revision."
 }
