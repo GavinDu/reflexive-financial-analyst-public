@@ -336,6 +336,10 @@ def select_content_asof(snapshots, asof: datetime | str) -> list[ContentItem]:
         for item in snapshot.records:
             if not isinstance(item, ContentItem):
                 raise ValueError("content snapshot contains a non-content record")
+            if not item.point_in_time_eligible:
+                continue
+            if item.retention_until is not None and cutoff > item.retention_until:
+                continue
             previous = seen_revisions.get(item.revision_id)
             if previous is not None and previous != item:
                 raise ValueError("same content revision has conflicting payloads")
