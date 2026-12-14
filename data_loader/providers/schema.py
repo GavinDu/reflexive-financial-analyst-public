@@ -187,6 +187,14 @@ class ContentItem(BaseModel):
     def point_in_time_eligible(self) -> bool:
         return self.license_id.strip().lower() not in _UNKNOWN_LICENSES
 
+    @property
+    def public_export_eligible(self) -> bool:
+        return (
+            self.visibility is Visibility.PUBLIC
+            and self.redistribution_allowed
+            and self.license_id.strip().lower() not in _UNKNOWN_LICENSES
+        )
+
 
 class Claim(BaseModel):
     """A typed proposition extracted from one immutable content revision."""
