@@ -696,7 +696,15 @@ def test_content_item_preserves_distinct_knowledge_clocks_and_private_defaults()
     assert item.visibility is Visibility.PRIVATE
     assert item.redistribution_allowed is False
     assert item.point_in_time_eligible
+    assert not item.public_export_eligible
     assert not _content(license_id="unknown").point_in_time_eligible
+    public = _content(
+        visibility="public",
+        redistribution_allowed=True,
+        license_id="cc-by-4.0",
+    )
+    assert public.public_export_eligible
+    assert not _content(visibility="public").public_export_eligible
 
 
 @pytest.mark.parametrize(
