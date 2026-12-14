@@ -257,9 +257,15 @@ def validate_research_graph(content_items, claims, stances) -> None:
     """Validate cross-dataset references and revision lineage for a PIT cohort."""
     revisions = {}
     latest_content_ids = set()
+    source_origin_by_content = {}
     for item in content_items:
         if item.revision_id in revisions:
             raise ValueError(f"duplicate content revision {item.revision_id!r}")
+        prior_identity = source_origin_by_content.get(item.content_id)
+        identity = (item.source_id, item.origin_id)
+        if prior_identity is not None and prior_identity != identity:
+            raise ValueError("content revisions must preserve source and origin identity")
+        source_origin_by_content[item.content_id] = identity
         revisions[item.revision_id] = item
         latest_content_ids.add(item.content_id)
 
@@ -336,14 +342,14 @@ def select_content_asof(snapshots, asof: datetime | str) -> list[ContentItem]:
         for item in snapshot.records:
             if not isinstance(item, ContentItem):
                 raise ValueError("content snapshot contains a non-content record")
-            if not item.point_in_time_eligible:
-                continue
-            if item.retention_until is not None and cutoff > item.retention_until:
-                continue
             previous = seen_revisions.get(item.revision_id)
             if previous is not None and previous != item:
                 raise ValueError("same content revision has conflicting payloads")
             seen_revisions[item.revision_id] = item
+            if not item.point_in_time_eligible:
+                continue
+            if item.retention_until is not None and cutoff > item.retention_until:
+                continue
             usable_at = max(manifest_time, item.first_usable_at)
             if usable_at > cutoff:
                 continue
