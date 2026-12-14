@@ -177,12 +177,15 @@ class ContentItem(BaseModel):
         return self
 
     @property
+    def first_usable_at(self) -> datetime:
+        clocks = [self.available_at, self.fetched_at]
+        if self.ingested_at is not None:
+            clocks.append(self.ingested_at)
+        return max(clocks)
+
+    @property
     def point_in_time_eligible(self) -> bool:
-        return (
-            self.available_at is not None
-            and self.fetched_at is not None
-            and self.license_id.strip().lower() not in _UNKNOWN_LICENSES
-        )
+        return self.license_id.strip().lower() not in _UNKNOWN_LICENSES
 
 
 class Claim(BaseModel):
@@ -267,10 +270,23 @@ def validate_research_graph(content_items, claims, stances) -> None:
         ):
             if relation is not None and relation not in latest_content_ids:
                 raise ValueError(f"unknown related content {relation!r}")
+        if item.reposted_from_content_id is not None:
+            origin = next(
+                candidate.origin_id for candidate in content_items
+                if candidate.content_id == item.reposted_from_content_id
+            )
+            if origin != item.origin_id:
+                raise ValueError("repost must retain the original information origin")
         if item.supersedes_revision_id is not None:
             prior = revisions.get(item.supersedes_revision_id)
-            if prior is None or prior.content_id != item.content_id:
-                raise ValueError("superseded revision must belong to the same content")
+            if (
+                prior is None
+                or prior.content_id != item.content_id
+                or prior.available_at >= item.available_at
+            ):
+                raise ValueError(
+                    "superseded revision must be earlier and belong to the same content"
+                )
 
     claim_by_id = {}
     for claim in claims:
@@ -298,6 +314,41 @@ def validate_research_graph(content_items, claims, stances) -> None:
             or stance.origin_id != claim.origin_id
         ):
             raise ValueError("stance provenance must match its claim and content")
+
+
+def select_content_asof(snapshots, asof: datetime | str) -> list[ContentItem]:
+    """Select the latest immutable content revision actually usable at a cutoff.
+
+    Snapshot generation and RFA ingestion are both knowledge clocks. A
+    correction fetched or ingested after the cutoff cannot replace the earlier
+    revision in a historical replay. Inputs are complete content-item
+    snapshots selected from the same provider cohort.
+    """
+    cutoff = _aware_utc(asof, "asof")
+    selected: dict[str, tuple[datetime, ContentItem]] = {}
+    seen_revisions: dict[str, ContentItem] = {}
+    for snapshot in snapshots:
+        if snapshot.descriptor.record_kind is not RecordKind.CONTENT_ITEM:
+            raise ValueError("content as-of selection requires content-item snapshots")
+        manifest_time = snapshot.manifest.generated_at
+        if manifest_time > cutoff:
+            continue
+        for item in snapshot.records:
+            if not isinstance(item, ContentItem):
+                raise ValueError("content snapshot contains a non-content record")
+            previous = seen_revisions.get(item.revision_id)
+            if previous is not None and previous != item:
+                raise ValueError("same content revision has conflicting payloads")
+            seen_revisions[item.revision_id] = item
+            usable_at = max(manifest_time, item.first_usable_at)
+            if usable_at > cutoff:
+                continue
+            current = selected.get(item.content_id)
+            if current is None or usable_at > current[0]:
+                selected[item.content_id] = (usable_at, item)
+            elif usable_at == current[0] and item.revision_id != current[1].revision_id:
+                raise ValueError("ambiguous content revisions share the same first-usable time")
+    return [entry[1] for _, entry in sorted(selected.items())]
 
 
 class DatasetDescriptor(BaseModel):
