@@ -55,8 +55,31 @@ parameters, symbol maps or ingestion identifiers. When
 re-verifies it and shows the summary; one that fails verification is reported
 as unverified and not used as evidence.
 
-## Not covered yet
+## Where envelopes are built and carried
 
-* `build_state_from_frames` does not build an envelope by itself yet; callers
-  attach one. Provider-backed evaluation (#106) is where it gets built.
-* Research outputs and operational run receipts don't carry the summary yet.
+* **Market state.** `build_state_from_frames` builds an envelope whenever the
+  state used source-use receipts. Receipts are grouped by dataset, source,
+  version, licence and attestation (`sources_from_uses`); each group's
+  content digest is the digest of its sorted use-receipt digests. One
+  `build-market-state@1` step binds the close and macro panel digests. The
+  envelope is in `MarketState.data_provenance["lineage"]`; a state without
+  receipts carries none, and receipts that cannot form an envelope leave
+  `lineage_error` set instead of a guess.
+* **Daily run artifact.** `<day>.provenance.json` carries the full envelope
+  under `lineage`, but only after `check_sources_from_uses` re-derives its
+  sources from the persisted receipt records. A mismatch is recorded as
+  `{"verified": false, "problems": [...]}` with no envelope.
+* **Research outputs.** Provider-backed paper evidence
+  (`docs/research/provider-paper-evaluation.md`) records the lineage digest
+  of its panel, and only that evidence can be integrated into main.
+* **Run receipts.** `create_local_manifest(..., lineage=envelope)` binds the
+  envelope's public summary into the replay receipt when its final output
+  digest is one of the replayed artifacts; replay checks the binding again.
+
+Synthetic receipts stay `local_first_observed`, so envelopes built from them
+are never complete.
+
+## Not covered here
+
+Independent data-governance, quant and security review of this design is a
+human step and is tracked separately.

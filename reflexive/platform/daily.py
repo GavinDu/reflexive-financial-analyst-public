@@ -31,7 +31,11 @@ from data_loader import top_news_events
 from data_loader.market import fetch_fred as fetch_macro
 from data_loader.market import fetch_offhours
 from data_loader.market import fetch_prices_sequential as fetch_prices
-from data_loader.provenance_lineage import summarize_lineage
+from data_loader.provenance_lineage import (
+    ProvenanceEnvelope,
+    check_sources_from_uses,
+    summarize_lineage,
+)
 
 from ..bayes.investigate.store import Store
 from ..bayes.ledger import PredictionLedger
@@ -167,6 +171,7 @@ def _summarize_data_provenance(provenance: dict) -> dict:
         # Issue #33: a provenance envelope carried on MarketState is
         # re-verified here and exposed only as bounded identities and digests.
         "lineage": summarize_lineage(provenance.get("lineage")),
+        "lineage_error": provenance.get("lineage_error"),
     }
 
 
@@ -551,8 +556,11 @@ def run_daily(
     provenance = state.data_provenance if state is not None else {}
     price_receipts = provenance.get("price_source_use_receipt_records", [])
     macro_receipts = provenance.get("macro_source_use_receipt_records", [])
-    for record in [*price_receipts, *macro_receipts]:
-        source_use_receipt_from_record(record)
+    price_uses = [source_use_receipt_from_record(r) for r in price_receipts]
+    macro_uses = [source_use_receipt_from_record(r) for r in macro_receipts]
+    lineage_record = _lineage_record(
+        provenance.get("lineage"), {"prices": price_uses, "macro": macro_uses}
+    )
     provenance_artifact = {
         "schema": "rfa/daily-source-provenance/1",
         "report_id": f"daily:{day}:{os.environ.get('GITHUB_RUN_ID', 'manual')}",
@@ -562,6 +570,7 @@ def run_daily(
         "price_source_use_receipts": price_receipts,
         "macro_source_use_receipts": macro_receipts,
         "summary": result["data_provenance"],
+        "lineage": lineage_record,
     }
     provenance_bytes = json.dumps(
         provenance_artifact,
@@ -589,6 +598,32 @@ def run_daily(
     result["briefing_path"] = str(outdir / f"{day}.md")
     result["briefing_markdown"] = md
     return result
+
+
+def _lineage_record(raw, uses_by_dataset: dict) -> dict | None:
+    """Full envelope for the run's provenance artifact, re-checked against the receipts.
+
+    The envelope's grouped sources must re-derive exactly from the persisted
+    source-use receipts; otherwise the artifact says so and carries no
+    envelope to be mistaken for evidence.
+    """
+    if raw is None:
+        return None
+    try:
+        envelope = ProvenanceEnvelope.model_validate(raw)
+    except (ValueError, TypeError):
+        return {"verified": False, "problems": ["envelope_does_not_verify"]}
+    problems = check_sources_from_uses(
+        envelope, {k: v for k, v in uses_by_dataset.items() if v}
+    )
+    if problems:
+        return {"verified": False, "problems": problems}
+    return {
+        "verified": True,
+        "lineage_sha256": envelope.lineage_sha256,
+        "completeness_problems": envelope.completeness_problems(),
+        "envelope": envelope.model_dump(mode="json"),
+    }
 
 
 def render_briefing(r: dict) -> str:
@@ -648,6 +683,8 @@ def render_briefing(r: dict) -> str:
                 f"validation **{lineage.get('validation')}**; provenance **{gaps}**; "
                 f"lineage SHA-256 **{lineage.get('lineage_sha256')}**"
             )
+    elif provenance.get("lineage_error"):
+        L.append("- Lineage: **unavailable**; receipts could not form an envelope")
 
     s = r["holdings_summary"] or {}
     L += [
