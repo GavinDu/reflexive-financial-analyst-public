@@ -159,7 +159,9 @@ def run_daily(
         _write(registry, cand, rec, extra={"evidence": {
             "sha256": ev.sha256(), "holdout_start": ev.holdout_start,
             "n_days": len(ev.dates), "data_panel_sha256": ev.data_panel_sha256,
-            "data_vintage_asof": ev.data_vintage_asof}})
+            "data_vintage_asof": ev.data_vintage_asof,
+            "evidence_kind": ev.evidence_kind,
+            "lineage_sha256": ev.lineage_sha256}})
         sr = (a.metrics.get("deflated_sharpe") or {}).get("sharpe")
         registry.append_trial_event({"event": "evaluated", "candidate_id": cand.id,
                                      "engine": "paper-evidence", "sharpe": sr,
