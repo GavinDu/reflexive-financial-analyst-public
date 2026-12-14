@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from data_loader.news import NewsDB, NewsEvent
 from data_loader.providers import (
+    RECORD_SCHEMA_VERSIONS,
     Claim,
     ClaimPolarity,
     ContentItem,
@@ -22,7 +23,6 @@ from data_loader.providers import (
     ProviderError,
     ProviderRegistry,
     RecordKind,
-    RECORD_SCHEMA_VERSIONS,
     Snapshot,
     SnapshotManifest,
     SnapshotStatus,
