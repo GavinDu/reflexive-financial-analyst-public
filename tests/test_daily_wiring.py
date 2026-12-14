@@ -221,3 +221,31 @@ def test_daily_persists_complete_verifiable_provenance_artifact(
     ).hexdigest()
     assert price_digest == artifact["summary"]["price"]["use_receipts_sha256"]
     assert macro_digest == artifact["summary"]["macro"]["use_receipts_sha256"]
+
+
+def test_daily_live_feature_lookup_revalidates_latest_human_review(monkeypatch, tmp_path):
+    """The daily path must pass the investigation Store into the registry."""
+    class FakeStore:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    store = FakeStore()
+    received = {}
+
+    class FakeRegistry:
+        def __init__(self, root):
+            received["root"] = root
+
+        def promoted_features(self, actual_store=None):
+            received["store"] = actual_store
+            return [type("Candidate", (), {"name": "approved-factor"})()]
+
+    monkeypatch.setattr(daily, "Store", lambda: store)
+    monkeypatch.setattr(daily, "Registry", FakeRegistry)
+
+    assert daily._live_feature_names(tmp_path / "research") == ["approved-factor"]
+    assert received["root"] == tmp_path / "research"
+    assert received["store"] is store
+    assert store.closed is True
