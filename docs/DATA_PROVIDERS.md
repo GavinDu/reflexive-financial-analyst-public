@@ -105,7 +105,9 @@ untyped text extension to news events.
 - Missing first-availability or known license metadata fails closed for
   point-in-time research eligibility. Content is private and non-redistributable
   by default. Redistribution requires public visibility and a known license;
-  attribution and retention constraints travel with each content revision.
+  consumers can check `public_export_eligible` before emitting content into
+  public artifacts. Attribution and retention constraints travel with each
+  content revision.
 - `Claim` stores a typed subject/predicate/object proposition, polarity,
   confidence and extractor version, and must reference a known content
   revision. `StanceObservation` stores a versioned stance on that claim;
