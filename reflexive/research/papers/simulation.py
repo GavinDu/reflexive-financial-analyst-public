@@ -31,6 +31,18 @@ Point-in-time rules:
 - Candidate weights are computed on the full panel and then recomputed on
   truncated panels; any change at a checkpoint means the candidate used data
   from after that date, and the candidate is discarded as LOOKAHEAD_DETECTED.
+
+Coverage (``mode="asof"``): a session only counts as evidence when the news
+behind its weights is fresh, meaning the provider delivered at least one
+event within ``max_staleness_days`` calendar days before that session. Gap
+days, empty snapshots (a failed collection, not a quiet day) and every day
+after the archive's last delivery are left out, so a stale or gappy archive
+cannot pad the holdout with days on which the candidate saw no new news.
+
+Universe: ``news_universe`` keeps ticker-like names that the simulation can
+hold like a stock or ETF. Currency codes, index symbols, futures (``=F``),
+FX pairs (``=X``) and ``^`` symbols are dropped; pass ``allowed=`` (for
+example a security master) to choose the universe explicitly.
 """
 
 from __future__ import annotations
@@ -40,7 +52,7 @@ import importlib
 import inspect
 import json
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -57,6 +69,30 @@ from .pipeline import CandidateBuild, DailyRunResult, EvaluationRejected, run_da
 from .sandbox import SANDBOX_PACKAGE, check_target
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")
+
+# Ticker-shaped names that are not stocks or ETFs: currency codes and index
+# symbols. News often tags them as entities ("USD", "SPX"), but the
+# simulation holds every name like a cash instrument, so they don't belong
+# in its universe.
+CURRENCY_CODES = frozenset({
+    "USD", "EUR", "JPY", "GBP", "CHF", "CNY", "CNH", "AUD", "NZD", "CAD",
+    "HKD", "KRW", "INR", "SEK", "NOK", "DKK", "SGD", "TWD", "MXN", "BRL",
+    "ZAR", "TRY",
+})
+INDEX_SYMBOLS = frozenset({
+    "SPX", "INX", "IXIC", "COMP", "NDX", "DJI", "DJIA", "RUT", "VIX", "NYA",
+    "KOSPI", "N225", "NIKKEI", "HSI", "TAIEX", "TWII", "FTSE", "UKX", "DAX",
+    "GDAXI", "CAC", "FCHI", "STOXX", "SX5E", "SSEC", "CSI300",
+})
+NON_EQUITY_SYMBOLS = CURRENCY_CODES | INDEX_SYMBOLS
+
+
+def is_equity_like(symbol: str) -> bool:
+    """True for ticker-shaped names the simulation can hold like a stock or ETF."""
+    s = symbol.strip().upper()
+    if not TICKER_RE.match(s) or s in NON_EQUITY_SYMBOLS:
+        return False
+    return not (s.startswith("^") or s.endswith(("=F", "=X")))
 
 
 @dataclass(frozen=True)
@@ -100,12 +136,24 @@ def load_news_asof(
 
 
 def news_universe(news: Iterable[KnownNews], *, min_mentions: int = 2,
-                  max_size: int = 12) -> list[str]:
-    """Ticker-like entities mentioned at least ``min_mentions`` times."""
+                  max_size: int = 12,
+                  allowed: Collection[str] | None = None) -> list[str]:
+    """Holdable entities mentioned at least ``min_mentions`` times.
+
+    With ``allowed`` only those symbols qualify; otherwise a name qualifies
+    when ``is_equity_like`` says so.
+    """
+    if allowed is not None:
+        allow = {a.strip().upper() for a in allowed}
+
+        def keep(sym: str) -> bool:
+            return sym in allow
+    else:
+        keep = is_equity_like
     counts: dict[str, int] = {}
     for k in news:
         for ent in set(k.event.entities):
-            if TICKER_RE.match(ent):
+            if TICKER_RE.match(ent) and keep(ent):
                 counts[ent] = counts.get(ent, 0) + 1
     ranked = sorted((t for t, c in counts.items() if c >= min_mentions),
                     key=lambda t: (-counts[t], t))
@@ -137,6 +185,33 @@ def replay_news(
             })
             out.append(KnownNews(kt, ev, "replay:" + src.snapshot_id))
     return out
+
+
+def fresh_sessions(
+    deliveries: Iterable[datetime], dates: pd.DatetimeIndex, *,
+    max_staleness_days: int = 3,
+) -> np.ndarray:
+    """Whether the news known at each session's close is fresh.
+
+    A session is fresh when some delivery (an event's knowledge time) falls
+    on a calendar day strictly before the session and at most
+    ``max_staleness_days`` days before it. Strictly before, because an event
+    first counts at the session after its knowledge date (see
+    ``news_signal_panel``).
+    """
+    if max_staleness_days < 1:
+        raise ValueError("max_staleness_days must be at least 1")
+    days = np.array(sorted({d.astimezone(UTC).date() for d in deliveries}),
+                    dtype="datetime64[D]")
+    sessions = dates.normalize().values.astype("datetime64[D]")
+    if not len(days):
+        return np.zeros(len(sessions), dtype=bool)
+    # Latest delivery day strictly before each session.
+    pos = np.searchsorted(days, sessions, side="left") - 1
+    ok = pos >= 0
+    last = days[np.clip(pos, 0, None)]
+    age = (sessions - last).astype(int)
+    return ok & (age <= max_staleness_days)
 
 
 def news_signal_panel(
@@ -239,14 +314,24 @@ class SimulationWorld:
     asof: date
     provenance: dict = field(default_factory=dict)
     coverage_start: date | None = None  # first date the news actually covers
+    # Per session in ``close``: is the news behind that close's weights fresh?
+    # None means every session from ``coverage_start`` counts.
+    news_fresh: tuple[bool, ...] | None = None
+
+    def __post_init__(self):
+        if self.news_fresh is not None and len(self.news_fresh) != len(self.close):
+            raise ValueError("news_fresh must have one flag per session")
 
     def sha256(self) -> str:
-        body = json.dumps({
+        payload = {
             "close": _frame_sha(self.close), "holdings": _frame_sha(self.holdings),
             "news": _frame_sha(self.news), "asof": self.asof.isoformat(),
             "coverage_start": str(self.coverage_start),
             "provenance": self.provenance,
-        }, sort_keys=True, default=str)
+        }
+        if self.news_fresh is not None:
+            payload["news_fresh"] = "".join("1" if f else "0" for f in self.news_fresh)
+        body = json.dumps(payload, sort_keys=True, default=str)
         return hashlib.sha256(body.encode()).hexdigest()
 
 
@@ -255,6 +340,7 @@ def build_world(
     tickers: Sequence[str] | None = None, mode: str = "replay",
     news_beta: float = 0.0, seed: int = 0, events_per_day: float = 1.0,
     half_life_days: float = 3.0, snapshot_provenance: Sequence[dict] = (),
+    max_staleness_days: int = 3,
 ) -> SimulationWorld:
     """Synthetic prices and holdings around point-in-time news."""
     if mode not in ("asof", "replay"):
@@ -274,6 +360,10 @@ def build_world(
     holdings = synthetic_holdings(dates, tickers, seed=seed + 2)
     coverage = (dates[0].date() if mode == "replay" or not news
                 else min(k.knowledge_time for k in news).date())
+    fresh = (None if mode == "replay" else tuple(bool(x) for x in fresh_sessions(
+        (k.knowledge_time for k in news), dates, max_staleness_days=max_staleness_days)))
+    last_delivery = (max(k.knowledge_time for k in news).isoformat()
+                     if news and mode == "asof" else None)
     provenance = {
         "schema": "rfa/paper-simulation/1",
         "synthetic_prices": True, "synthetic_holdings": True,
@@ -283,9 +373,13 @@ def build_world(
         "source_events": len(news), "placed_events": len(placed),
         "snapshots": list(snapshot_provenance),
         "coverage_start": coverage.isoformat(),
+        "max_staleness_days": max_staleness_days if mode == "asof" else None,
+        "fresh_sessions": sum(fresh) if fresh is not None else len(dates),
+        "last_news_delivery": last_delivery,
     }
     return SimulationWorld(close=close, holdings=holdings, news=panel,
-                           asof=asof, provenance=provenance, coverage_start=coverage)
+                           asof=asof, provenance=provenance, coverage_start=coverage,
+                           news_fresh=fresh)
 
 
 class LookAheadError(EvaluationRejected):
@@ -365,6 +459,11 @@ class SimulatedEvaluator:
 
         covered = (close.index >= pd.Timestamp(self.world.coverage_start)
                    if self.world.coverage_start else np.ones(len(close), bool))
+        if self.world.news_fresh is not None:
+            # The return on day i was earned by weights set at close i-1, so
+            # it counts only when the news behind those weights was fresh.
+            fresh = np.asarray(self.world.news_fresh, dtype=bool)
+            covered = covered & np.concatenate(([False], fresh[:-1]))
         rep_mask = covered & (close.index < pd.Timestamp(idea.paper.sample_end)
                               + timedelta(days=1))
         # Only days the news covers count: before coverage the candidate sees
@@ -396,14 +495,15 @@ def simulate_daily(
     asof: date, mode: str = "replay", news_beta: float = 0.0, seed: int = 0,
     tickers: Sequence[str] | None = None, cost_bps: float = 5.0,
     available_datasets: Sequence[str] = ("prices", "news", "holdings"),
-    now: str | None = None,
+    now: str | None = None, max_staleness_days: int = 3,
 ) -> tuple[DailyRunResult, SimulationWorld]:
     """One simulated pipeline day: provider news as of ``asof``, synthetic
     prices and holdings, then the ordinary daily run. Research only."""
     cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
     news, prov = load_news_asof(provider, dataset_id, cutoff)
     world = build_world(news, asof=asof, tickers=tickers, mode=mode,
-                        news_beta=news_beta, seed=seed, snapshot_provenance=prov)
+                        news_beta=news_beta, seed=seed, snapshot_provenance=prov,
+                        max_staleness_days=max_staleness_days)
     result = run_daily(
         asof=asof, ideas=ideas, available_datasets=available_datasets,
         registry=registry, build_candidate=build_candidate,

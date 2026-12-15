@@ -23,8 +23,11 @@ from reflexive.research.papers.simulation import (
     KnownNews,
     SimulatedEvaluator,
     build_world,
+    fresh_sessions,
+    is_equity_like,
     load_news_asof,
     news_signal_panel,
+    news_universe,
     portfolio_series,
     replay_news,
     simulate_daily,
@@ -222,3 +225,71 @@ def test_news_candidate_is_causal_and_dollar_neutral(provider):
     part = news_weights(world.close.iloc[:cut], world.news.iloc[:cut])
     pd.testing.assert_frame_equal(full.iloc[:cut], part)
     assert np.allclose(full.sum(axis=1), 0.0, atol=1e-12)
+
+
+def test_fresh_sessions_need_a_recent_delivery_strictly_before():
+    dates = pd.bdate_range("2026-11-02", "2026-11-13")
+    deliveries = [datetime(2026, 11, d, 8, 30, tzinfo=UTC) for d in (2, 6)]
+    fresh = dict(zip(dates.strftime("%m-%d"),
+                     fresh_sessions(deliveries, dates, max_staleness_days=3), strict=True))
+    assert not fresh["11-02"]  # delivered that morning: counts from the next session
+    assert fresh["11-03"] and fresh["11-05"]  # 1 and 3 days old
+    assert not fresh["11-06"]  # 4 days old; the 6 Nov delivery counts from 9 Nov
+    assert fresh["11-09"]  # Friday delivery, Monday session
+    assert not fresh["11-10"] and not fresh["11-13"]  # archive went quiet
+    with pytest.raises(ValueError):
+        fresh_sessions(deliveries, dates, max_staleness_days=0)
+
+
+def _gappy_provider(root: Path) -> NewsSnapshotDirectoryProvider:
+    rng = np.random.default_rng(5)
+    days = [d for d in pd.bdate_range("2026-11-02", "2026-12-10")
+            if not (pd.Timestamp("2026-11-28") <= d <= pd.Timestamp("2026-12-06"))]
+    for day in days:
+        d = day.strftime("%Y-%m-%d")
+        events = [_event(d, 1, f"{d}-{j}", [TICKERS[int(rng.integers(len(TICKERS)))]],
+                         float(np.round(rng.uniform(-1, 1), 2))) for j in range(3)]
+        _write_snapshot(root, day.strftime("%Y%m%d") + "083000", events)
+    _write_snapshot(root, "20261203083000", [])  # empty: a failed collection
+    return NewsSnapshotDirectoryProvider(root)
+
+
+def test_gap_and_stale_days_are_not_counted_as_evidence(tmp_path):
+    prov = _gappy_provider(tmp_path / "news")
+    news, _ = load_news_asof(prov, "market-news-daily",
+                             datetime(2026, 12, 15, 23, 59, tzinfo=UTC))
+    world = build_world(news, asof=date(2026, 12, 15), tickers=TICKERS, mode="asof",
+                        news_beta=0.05, seed=4)
+    assert world.news_fresh is not None and len(world.news_fresh) == len(world.close)
+    assert world.provenance["last_news_delivery"].startswith("2026-12-10")
+    ev = SimulatedEvaluator(world)(
+        Registry(tmp_path / "reg").register(
+            name="n", kind="strategy", target=NEWS_TARGET, params={"threshold": 0.02}),
+        _idea("gap"))
+    days = set(ev.dates)
+    # Weights set at the close of 1 Dec (last delivery 27 Nov, 4 days old) and
+    # later in the gap are stale, so returns from 2 Dec to 8 Dec are dropped.
+    assert not days & {"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-08"}
+    assert "2026-12-01" in days and "2026-12-09" in days
+    # After the last delivery (10 Dec) only returns earned by fresh weights count.
+    assert "2026-12-11" in days and "2026-12-14" in days
+    assert "2026-12-15" not in days
+    assert len(ev.dates) < len(pd.bdate_range("2026-11-03", "2026-12-15"))
+
+
+def test_replay_worlds_keep_every_session():
+    news = [KnownNews(datetime(2026, 11, 3, 21, 0, tzinfo=UTC), _model("AAA", 0.5))]
+    world = build_world(news, asof=date(2026, 12, 11), tickers=("AAA",), mode="replay",
+                        start=date(2026, 1, 1))
+    assert world.news_fresh is None
+
+
+def test_universe_drops_currencies_indices_and_futures():
+    ents = ["NVDA", "USD", "SPX", "IXIC", "BZ=F", "EURUSD=X", "^VIX", "KOSPI", "SPY",
+            "Nvidia"]
+    news = [KnownNews(datetime(2026, 11, 3, 21, 0, tzinfo=UTC),
+                      _model("AAA", 0.1).model_copy(update={"entities": ents}))
+            for _ in range(2)]
+    assert news_universe(news) == ["NVDA", "SPY"]
+    assert news_universe(news, allowed={"usd", "NVDA"}) == ["NVDA", "USD"]
+    assert is_equity_like("BTC-USD") and not is_equity_like("TTF=F")
