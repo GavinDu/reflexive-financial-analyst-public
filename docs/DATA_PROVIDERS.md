@@ -261,6 +261,8 @@ python -m data_loader.providers sync-observations my-desk closes \
 * maps `metadata.generated_at` and `collection_window_*` to the manifest and
   keeps `status`, `source_status` and `limitations` verbatim;
 * rejects a file whose `validated_event_count` disagrees with its events;
+* maps an optional boolean `metadata.backfill` to the manifest's `backfill`
+  flag, for a late collection of a past window (see `NEWS_BACKFILL.md`);
 * validates every event against `NewsEvent` and drops producer-local `id`s;
 * sets `source_version` to the provider id and `source_revision_id` to the
   snapshot id, records the checkout commit on the manifest, and marks the

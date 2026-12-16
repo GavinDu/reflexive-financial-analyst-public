@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "producer": "backfill",
+    "generated_at": "2026-12-16T14:00:00Z",
+    "collection_window_start": "2026-01-15T00:00:00Z",
+    "collection_window_end": "2026-01-15T23:59:59Z",
+    "status": "complete",
+    "validated_event_count": 1,
+    "backfill": true,
+    "source_status": {"reuters": {"status": "accessed", "verified_events": 1}},
+    "limitations": ["Collected on 2026-12-16; scored from the article text only."]
+  },
+  "events": [
+    {
+      "published_at": "2026-01-15T13:42:00Z",
+      "source": "Reuters",
+      "url": "https://www.reuters.com/technology/example-article-2026-01-15/",
+      "headline": "Example: chipmaker raises quarterly revenue forecast",
+      "summary": "One to three sentences taken from the article itself.",
+      "entities": ["NVDA", "AMD"],
+      "event_type": "earnings",
+      "sentiment": 0.4,
+      "severity": 0.6,
+      "reliability": 0.9,
+      "fetched_at": "2026-12-16T13:55:00Z",
+      "dedup_key": "reuters|2026-01-15|chipmaker-raises-revenue-forecast"
+    }
+  ]
+}

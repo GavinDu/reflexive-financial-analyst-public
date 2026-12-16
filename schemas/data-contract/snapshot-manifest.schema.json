@@ -16,6 +16,11 @@
   "additionalProperties": false,
   "description": "Identity, knowledge time and provenance of one immutable snapshot.",
   "properties": {
+    "backfill": {
+      "default": false,
+      "title": "Backfill",
+      "type": "boolean"
+    },
     "content_sha256": {
       "title": "Content Sha256",
       "type": "string"

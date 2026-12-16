@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "dataset_id": "closes",
+    "license_id": "your-vendor-licence",
+    "generated_at": "2026-12-16T14:00:00Z",
+    "status": "complete",
+    "record_count": 2
+  },
+  "records": [
+    {"kind": "market", "source": "your-vendor", "series": "NVDA",
+     "observation_time": "2026-01-15T21:00:00Z",
+     "published_at": "2026-01-15T21:15:00Z", "fetched_at": "2026-12-16T13:58:00Z",
+     "value": 187.42, "revision_ref": "your-vendor:NVDA:2026-01-15:v1",
+     "unit": "USD", "adjustment": "split_dividend_adjusted"},
+    {"kind": "market", "source": "your-vendor", "series": "AMD",
+     "observation_time": "2026-01-15T21:00:00Z",
+     "published_at": "2026-01-15T21:15:00Z", "fetched_at": "2026-12-16T13:58:00Z",
+     "value": 214.10, "revision_ref": "your-vendor:AMD:2026-01-15:v1",
+     "unit": "USD", "adjustment": "split_dividend_adjusted"}
+  ]
+}

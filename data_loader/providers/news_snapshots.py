@@ -183,6 +183,9 @@ class NewsSnapshotDirectoryProvider:
             raise ProviderError(
                 f"{where}: metadata declares {declared} events, file has {len(events)}"
             )
+        backfill = meta.get("backfill", False)
+        if not isinstance(backfill, bool):
+            raise ProviderError(f"{where}: metadata 'backfill' must be true or false")
         native = str(meta.get("status", ""))
         status = (
             SnapshotStatus.EMPTY
@@ -204,6 +207,7 @@ class NewsSnapshotDirectoryProvider:
                 source_revision=self.source_revision,
                 source_status=dict(meta.get("source_status") or {}),
                 limitations=tuple(str(x) for x in meta.get("limitations") or ()),
+                backfill=backfill,
             )
             # Validate the window/knowledge-time invariants once, here.
             Snapshot(descriptor=self._descriptor, manifest=manifest, records=events)
