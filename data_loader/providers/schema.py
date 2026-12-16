@@ -22,7 +22,14 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 from data_loader.news import NewsEvent
 from data_loader.vintages import VintageValue
@@ -439,6 +446,10 @@ class SnapshotManifest(BaseModel):
     supersedes: tuple[str, ...] = ()
     source_status: dict[str, Any] = Field(default_factory=dict)
     limitations: tuple[str, ...] = ()
+    # True when the snapshot was collected after the fact for a past window.
+    # Its generated_at stays the real collection time; consumers decide what
+    # knowledge time to give its records and must label what they derive.
+    backfill: StrictBool = False
 
     @field_validator("provider_id", "dataset_id")
     @classmethod

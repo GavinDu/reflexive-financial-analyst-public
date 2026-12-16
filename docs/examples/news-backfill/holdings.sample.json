@@ -1,0 +1,23 @@
+{
+  "metadata": {
+    "dataset_id": "main-holdings",
+    "license_id": "own-data",
+    "generated_at": "2026-12-16T14:00:00Z",
+    "status": "complete",
+    "record_count": 3
+  },
+  "records": [
+    {"kind": "market", "source": "main-flow", "series": "NVDA",
+     "observation_time": "2026-01-15T21:00:00Z",
+     "published_at": "2026-01-15T21:00:00Z", "fetched_at": "2026-12-16T13:58:00Z",
+     "value": 0.25, "revision_ref": "main-flow:2026-01-15:v1", "unit": "weight"},
+    {"kind": "market", "source": "main-flow", "series": "AMD",
+     "observation_time": "2026-01-15T21:00:00Z",
+     "published_at": "2026-01-15T21:00:00Z", "fetched_at": "2026-12-16T13:58:00Z",
+     "value": 0.0, "revision_ref": "main-flow:2026-01-15:v1", "unit": "weight"},
+    {"kind": "market", "source": "main-flow", "series": "MSFT",
+     "observation_time": "2026-01-15T21:00:00Z",
+     "published_at": "2026-01-15T21:00:00Z", "fetched_at": "2026-12-16T13:58:00Z",
+     "value": 0.15, "revision_ref": "main-flow:2026-01-15:v1", "unit": "weight"}
+  ]
+}

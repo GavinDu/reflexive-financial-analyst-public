@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from data_loader.providers import NewsSnapshotDirectoryProvider
+from data_loader.providers import NewsSnapshotDirectoryProvider, ProviderError
 from reflexive.research.papers.fates import Fate
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.papers.pipeline import CandidateBuild, run_daily
@@ -54,15 +54,18 @@ def _event(day: str, hour: int, slug: str, entities, sentiment: float) -> dict:
 
 
 def _write_snapshot(root: Path, stamp: str, events: list[dict],
-                    window_start: str | None = None) -> None:
+                    window_start: str | None = None, *,
+                    window_end: str | None = None, backfill=None) -> None:
     day = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}"
     meta = {
         "producer": "synthetic",
         "generated_at": f"{day}T{stamp[8:10]}:{stamp[10:12]}:{stamp[12:14]}Z",
         "collection_window_start": window_start or f"{day}T00:00:00Z",
-        "collection_window_end": f"{day}T08:00:00Z",
+        "collection_window_end": window_end or f"{day}T08:00:00Z",
         "status": "complete", "validated_event_count": len(events),
     }
+    if backfill is not None:
+        meta["backfill"] = backfill
     folder = root / "data" / stamp[:4] / stamp[4:6] / stamp[6:8]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"market_news_contract_test_{stamp}.json").write_text(
@@ -293,3 +296,64 @@ def test_universe_drops_currencies_indices_and_futures():
     assert news_universe(news) == ["NVDA", "SPY"]
     assert news_universe(news, allowed={"usd", "NVDA"}) == ["NVDA", "USD"]
     assert is_equity_like("BTC-USD") and not is_equity_like("TTF=F")
+
+
+def _backfill_archive(root: Path, *, flag: bool) -> NewsSnapshotDirectoryProvider:
+    """October history collected on 1 Dec, then live deliveries from 1 Dec."""
+    rng = np.random.default_rng(9)
+    for day in pd.bdate_range("2026-10-01", "2026-10-30"):
+        d = day.strftime("%Y-%m-%d")
+        events = [_event(d, 14, f"bf-{d}-{j}", [TICKERS[int(rng.integers(len(TICKERS)))]],
+                         float(np.round(rng.uniform(-1, 1), 2))) for j in range(2)]
+        for e in events:
+            e["fetched_at"] = "2026-12-01T09:00:00Z"
+        _write_snapshot(root, "20261201" + day.strftime("%m%d") + "00",
+                        events, window_start=f"{d}T00:00:00Z",
+                        window_end=f"{d}T23:59:59Z", backfill=flag)
+    for day in pd.bdate_range("2026-12-01", "2026-12-10"):
+        d = day.strftime("%Y-%m-%d")
+        _write_snapshot(root, day.strftime("%Y%m%d") + "083000",
+                        [_event(d, 1, f"live-{d}", ["AAA"], 0.3)])
+    return NewsSnapshotDirectoryProvider(root)
+
+
+def test_backfill_snapshots_count_from_publication(tmp_path):
+    prov = _backfill_archive(tmp_path / "news", flag=True)
+    asof = datetime(2026, 12, 11, 23, 59, tzinfo=UTC)
+    news, snaps = load_news_asof(prov, "market-news-daily", asof)
+    late = [k for k in news if k.backfill]
+    assert len(late) == 2 * len(pd.bdate_range("2026-10-01", "2026-10-30"))
+    assert all(k.knowledge_time == k.event.published_at for k in late)
+    assert all(not k.backfill and k.knowledge_time.date() >= date(2026, 12, 1)
+               for k in news if k not in late)
+    assert any(s["backfill"] for s in snaps) and not all(s["backfill"] for s in snaps)
+
+    world = build_world(news, asof=date(2026, 12, 11), start=date(2026, 9, 1),
+                        tickers=TICKERS, mode="asof", seed=2)
+    fresh = dict(zip(world.close.index.strftime("%Y-%m-%d"), world.news_fresh))
+    assert fresh["2026-10-02"] and fresh["2026-10-30"]
+    assert not fresh["2026-11-10"]  # no news, live or backfilled, before it
+    assert world.provenance["backfill_events"] == len(late)
+    assert world.provenance["first_live_delivery"].startswith("2026-12-01")
+
+
+def test_without_the_flag_late_files_count_from_collection(tmp_path):
+    prov = _backfill_archive(tmp_path / "news", flag=False)
+    news, _ = load_news_asof(prov, "market-news-daily",
+                             datetime(2026, 12, 11, 23, 59, tzinfo=UTC))
+    assert not any(k.backfill for k in news)
+    assert min(k.knowledge_time for k in news).date() == date(2026, 12, 1)
+    world = build_world(news, asof=date(2026, 12, 11), start=date(2026, 9, 1),
+                        tickers=TICKERS, mode="asof", seed=2)
+    fresh = dict(zip(world.close.index.strftime("%Y-%m-%d"), world.news_fresh))
+    assert not fresh["2026-10-02"] and not fresh["2026-10-30"]
+    assert world.provenance["backfill_events"] == 0
+
+
+def test_backfill_flag_must_be_a_boolean(tmp_path):
+    root = tmp_path / "news"
+    _write_snapshot(root, "20261201090000", [_event("2026-12-01", 1, "x", ["AAA"], 0.1)],
+                    backfill="yes")
+    prov = NewsSnapshotDirectoryProvider(root)
+    with pytest.raises(ProviderError, match="backfill"):
+        prov.list_snapshots("market-news-daily")

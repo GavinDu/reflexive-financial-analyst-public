@@ -24,8 +24,14 @@ Two ways to place the news on the calendar:
 Point-in-time rules:
 
 - An event's knowledge time is the later of its publication time and the
-  generation time of the snapshot that delivered it, so a backfilled event
-  is not used before the provider actually had it.
+  generation time of the snapshot that delivered it, so an event collected
+  late is not used before the provider actually had it.
+- Backfill: a snapshot whose metadata says ``"backfill": true`` was collected
+  after the fact for a past window. Its events count from their publication
+  time instead, so a backfilled archive can fill the calendar. That assumes
+  the producer scored each story from its own text, without knowing what
+  happened next; the world's provenance counts backfilled events and records
+  the first live delivery, so evidence that leans on backfill is visible.
 - An event is first usable at the close of the first session strictly after
   its knowledge date. Weights set at a close earn the next session's return.
 - Candidate weights are computed on the full panel and then recomputed on
@@ -102,6 +108,7 @@ class KnownNews:
     knowledge_time: datetime
     event: NewsEvent
     snapshot_id: str = ""
+    backfill: bool = False
 
     @property
     def score(self) -> float:
@@ -124,13 +131,16 @@ def load_news_asof(
         snap = provider.read_snapshot(dataset_id, m.snapshot_id)
         prov.append({"snapshot_id": m.snapshot_id,
                      "generated_at": m.generated_at.isoformat(),
-                     "content_sha256": m.content_sha256})
+                     "content_sha256": m.content_sha256,
+                     "backfill": m.backfill})
         for ev in snap.records:
             if not isinstance(ev, NewsEvent):
                 continue
-            kt = max(ev.published_at, m.generated_at)
+            # A backfill snapshot is a late collection of a past window: its
+            # events count from publication, everything else from delivery.
+            kt = ev.published_at if m.backfill else max(ev.published_at, m.generated_at)
             if kt <= asof:
-                out.append(KnownNews(kt, ev, m.snapshot_id))
+                out.append(KnownNews(kt, ev, m.snapshot_id, m.backfill))
     out.sort(key=lambda k: (k.knowledge_time, k.event.dedup_key))
     return out, prov
 
@@ -364,6 +374,8 @@ def build_world(
         (k.knowledge_time for k in news), dates, max_staleness_days=max_staleness_days)))
     last_delivery = (max(k.knowledge_time for k in news).isoformat()
                      if news and mode == "asof" else None)
+    live = [k.knowledge_time for k in news if not k.backfill]
+    first_live = min(live).isoformat() if live else None
     provenance = {
         "schema": "rfa/paper-simulation/1",
         "synthetic_prices": True, "synthetic_holdings": True,
@@ -376,6 +388,8 @@ def build_world(
         "max_staleness_days": max_staleness_days if mode == "asof" else None,
         "fresh_sessions": sum(fresh) if fresh is not None else len(dates),
         "last_news_delivery": last_delivery,
+        "backfill_events": sum(1 for k in news if k.backfill),
+        "first_live_delivery": first_live,
     }
     return SimulationWorld(close=close, holdings=holdings, news=panel,
                            asof=asof, provenance=provenance, coverage_start=coverage,
