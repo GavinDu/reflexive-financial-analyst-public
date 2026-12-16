@@ -37,8 +37,12 @@ def test_accelerator_all_labels_reachable_with_macro():
     """Regression (2026-10-23, review N2): the d_FC thresholds were in
     absolute units (0.3/-0.2) while d_FC's own scale is ~0.05, so
     `recovery` never fired in 10y of synthetic data. In trailing-z units
-    every label must be reachable."""
-    d = make_synthetic_bars(years=10, seed=3)
+    every label must be reachable.
+
+    The calendar is pinned: without ``asof`` the synthetic series rolls with
+    today's date, and on some days (e.g. 2026-12-16) seed 3 never reaches
+    ``late_expansion``, which made this test fail depending on the run date."""
+    d = make_synthetic_bars(years=10, seed=3, asof="2026-12-15")
     st = build_state_from_frames(d["close"], d["volume"], d["ohlc"], d["macro"])
     labels = set(S.strategy_quarterly_accelerator(st)["_state"].unique())
     assert {"expansion", "late_expansion", "inversion", "recovery", "neutral"} <= labels
