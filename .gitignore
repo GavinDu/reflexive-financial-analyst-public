@@ -20,6 +20,3 @@ providers.local.json
 providers.local.yaml
 providers.local.yml
 /providers/
-
-# market snapshots are private vendor data (see docs/MARKET_SNAPSHOTS.md)
-/market-data/

@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "PriceAdjustment": {
+      "enum": [
+        "raw",
+        "split_adjusted",
+        "total_return"
+      ],
+      "title": "PriceAdjustment",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/record-price-bar.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One trading session's prices for one instrument, with knowledge clocks.\n\n``session_close_at`` is when the session ended, ``published_at`` when the\nvendor made the bar available, ``fetched_at`` when the provider saw it. A\ndecision may use the bar only from :attr:`first_usable_at`.",
+  "properties": {
+    "adjustment": {
+      "$ref": "#/$defs/PriceAdjustment",
+      "default": "raw"
+    },
+    "close": {
+      "exclusiveMinimum": 0,
+      "title": "Close",
+      "type": "number"
+    },
+    "currency": {
+      "default": "USD",
+      "title": "Currency",
+      "type": "string"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "high": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "High"
+    },
+    "instrument_id": {
+      "title": "Instrument Id",
+      "type": "string"
+    },
+    "low": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Low"
+    },
+    "open": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Open"
+    },
+    "published_at": {
+      "format": "date-time",
+      "title": "Published At",
+      "type": "string"
+    },
+    "revision_ref": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Revision Ref",
+      "type": "string"
+    },
+    "session_close_at": {
+      "format": "date-time",
+      "title": "Session Close At",
+      "type": "string"
+    },
+    "session_date": {
+      "format": "date",
+      "title": "Session Date",
+      "type": "string"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "volume": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Volume"
+    }
+  },
+  "required": [
+    "instrument_id",
+    "source_id",
+    "session_date",
+    "session_close_at",
+    "published_at",
+    "fetched_at",
+    "close",
+    "revision_ref"
+  ],
+  "title": "PriceBar",
+  "type": "object"
+}

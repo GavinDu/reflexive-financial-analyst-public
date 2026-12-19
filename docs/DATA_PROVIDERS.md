@@ -63,10 +63,38 @@ type has one implementation:
 | `content_item` | `ContentItem` | immutable content revision, first-available/fetched/ingested clocks, source/origin IDs, content digest and license/retention controls |
 | `claim` | `Claim` | typed subject-predicate-object proposition linked to one content revision, with polarity and extractor version |
 | `stance_observation` | `StanceObservation` | versioned endorse/reject/neutral/unclear stance linked to a claim and the originating content |
+| `price_bar` | `PriceBar` | one session's prices for one instrument; session close, publication and fetch clocks; raw, split-adjusted or total-return |
+| `implied_probability` | `ImpliedProbability` | market-implied probability (Π) for one registered hypothesis; exact or proxy mapping; mid, last, settlement or model method |
+| `holding_position` | `HoldingPosition` | one position in one account at a valuation time; datasets of this kind must be private |
+| `source_profile` | `SourceProfile` | a source's class and the starting weight a person set for it; learned weights are research output, not provider data |
 
 A `Snapshot` validates the manifest and records together: record count,
 record type, every record's `fetched_at <= generated_at`, and for news every
 `published_at` inside the collection window.
+
+## Belief-game, causal-graph and allocation records
+
+The last four record kinds are what the belief-game, causal-graph and
+allocation research consumes. The repository defines their shapes only;
+which vendor or venue supplies them, and where the data lives, is the
+provider's concern.
+
+- `PriceBar`: a bar cannot be published before its session closes or fetched
+  before it is published; high, low, open and close must be consistent.
+  `first_usable_at` is the later of publication and fetch.
+- `ImpliedProbability`: a `mid` needs both bid and ask and must lie between
+  them. A `proxy` mapping or a `model` method must carry a `method_note`, so
+  the belief-gap test can treat it as weaker evidence.
+- `HoldingPosition`: always private; `synthetic` marks example books.
+- `SourceProfile`: the person-set prior in (0, 1] per source class and
+  optional topic.
+
+Research outputs built from these records (belief state P, B and Π, learned
+source weights, belief-game fits and allocation implications) are typed in
+`reflexive/research/belief_contracts.py`. They are not provider data. An
+allocation implication carries no tilt until its signal passes promotion, is
+capped at 5 percentage points after that, and always has
+`broker_execution_allowed` false.
 
 ## Time, vintages and versioning
 
