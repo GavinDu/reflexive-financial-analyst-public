@@ -60,7 +60,9 @@ def run_backtest(spec: StrategySpec) -> StrategyReturns:
     # return StrategyReturns(role="candidate", spec_sha256=spec.sha256(), ...)
 ```
 
-If the flow cannot evaluate a spec fairly, it raises `papers.pipeline.EvaluationRejected` with reason codes (for example `LOOKAHEAD_DETECTED`), and the spec is rejected with those codes.
+The baseline series should match the candidate's net exposure: an equal-weight basket of the same net size for a directional strategy, cash for a market-neutral one (decided 2026-12-19; `papers.simulation.baseline_exposure` does this for the paper evaluators).
+
+If the flow cannot evaluate a spec fairly, it raises `papers.errors.EvaluationRejected` with reason codes (for example `LOOKAHEAD_DETECTED`), and the spec is rejected with those codes.
 
 ## 3. Reading papers: extraction and grounding
 

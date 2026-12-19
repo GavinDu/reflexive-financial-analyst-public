@@ -241,8 +241,8 @@ def load_provider_world(
 class ProviderEvaluator(SimulatedEvaluator):
     """``SimulatedEvaluator``'s causal checks, baseline and costs on provider data.
 
-    The candidate, the B1 equal-weight baseline sized to the candidate's
-    exposure and the main-flow holdings all use the same panel, cutoff and
+    The candidate, the B1 baseline matched to the candidate's net exposure
+    (cash for a market-neutral candidate) and the main-flow holdings all use the same panel, cutoff and
     ``cost_bps``.
     """
 

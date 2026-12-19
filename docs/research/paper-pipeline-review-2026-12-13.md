@@ -42,7 +42,7 @@ News comes through the provider contract (`data_loader.providers`), for example 
 - `mode="asof"` keeps real dates. The archive starts in November 2026, so evidence is limited to the weeks the news covers, and the honest fate is INSUFFICIENT_HOLDOUT.
 - `mode="replay"` resamples the real events' tickers and scores onto a synthetic calendar so the pipeline sees years of news-shaped input; the world's provenance marks the dates as synthetic.
 - The evaluator recomputes weights on truncated panels at checkpoints; a candidate whose past weights change when later data is removed is discarded as LOOKAHEAD_DETECTED.
-- Baseline: an equal-weight portfolio at the candidate's average gross exposure. Main flow: the synthetic holdings. Both net of the same cost.
+- Baseline: an equal-weight portfolio at the candidate's average net exposure, so a market-neutral candidate is compared with cash (changed 2026-12-19; it was the average gross exposure). Main flow: the synthetic holdings. Both net of the same cost.
 
 Checked by hand against `daily-news-data-1` at `353e943` (23 snapshots after reconciliation, 180 events, 12 ticker-like entities): over 12 seeds, the news-sentiment candidate was discarded in all 12 null worlds and recommended for integration in all 12 worlds with `news_beta=0.05`. This is a calibration of the machinery, not evidence about real markets.
 
