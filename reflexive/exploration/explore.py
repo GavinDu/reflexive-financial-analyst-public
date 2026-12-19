@@ -1,0 +1,287 @@
+"""One exploration run: specs in, verdicts and evolution proposals out.
+
+For each spec:
+
+1. Its papers' digests must be grounded in the text that was read, and its
+   concepts must be in those digests (``grounding``).
+2. Its signal code must pass the sandbox's static check, as in the daily
+   paper run.
+3. ``run_backtest(spec)`` is YOUR backtest flow, injected. It returns a
+   ``StrategyReturns`` that names this spec's hash. This module never loads
+   data; the flow decides where prices, news and holdings come from and says
+   so through ``evidence_kind`` and the digests.
+4. The evidence must be out of sample: on or after the paper's holdout start
+   (unless it is labelled ``replication``), and for an evolved spec strictly
+   after the window it was discovered on.
+5. The candidate, the B1-sized baseline and the production book go on one
+   calendar. The unconditional fate uses ``papers.fates`` with the trial
+   budget (prior trials plus this run's specs) and Holm across the run.
+6. Conditions and production comparisons, then the verdict, then bounded
+   evolution proposals.
+
+Nothing here changes production. A ``candidate_for_approval`` verdict only
+means the spec may be registered and put to a person through
+``papers.approval``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict
+
+from ..research.papers.fates import (
+    EvidenceBundle,
+    Fate,
+    FateRecommendation,
+    assess,
+    decide_family,
+)
+from ..research.papers.pipeline import EvaluationRejected
+from ..research.papers.sandbox import check_target
+from ..research.selection_bias import trial_sharpe_variance
+from ._align import Aligned, align
+from .compare import compare_with_production
+from .conditions import analyse_conditions
+from .contracts import (
+    ConditionSeries,
+    PaperDigest,
+    ProductionStrategy,
+    StrategyReturns,
+    StrategySpec,
+)
+from .evolution import EvolutionProposal, propose
+from .grounding import check_grounding
+from .policy import EvolutionPolicy, ExplorationPolicy
+from .verdict import ExplorationVerdict, build_verdict
+
+
+class BacktestRunner(Protocol):
+    """Your backtest flow: build the spec's signal on your data and return its series."""
+
+    def __call__(self, spec: StrategySpec, /) -> StrategyReturns: ...
+
+
+class ExplorationReport(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    schema_version: Literal["rfa/exploration-run/1"] = "rfa/exploration-run/1"
+    run_id: str
+    asof: str
+    run_at: str
+    policy: dict
+    evolution_policy: dict
+    trial_count_before: int
+    trial_count_after: int
+    verdicts: tuple[ExplorationVerdict, ...]
+    proposals: tuple[EvolutionProposal, ...]
+    manifest_sha256: str
+    live_effect: Literal[False] = False
+
+
+@dataclass
+class _Work:
+    spec: StrategySpec
+    digests: list[PaperDigest]
+    early: list[str]
+    returns: StrategyReturns | None = None
+    aligned: Aligned | None = None
+    evidence: EvidenceBundle | None = None
+
+
+def _early_fate(spec: StrategySpec, codes: list[str], now: str) -> FateRecommendation:
+    return FateRecommendation(
+        candidate_id=spec.spec_id, paper_key=spec.paper_keys[0], fate=Fate.DISCARD,
+        reason_codes=tuple(dict.fromkeys(codes)), metrics={},
+        policy_version="exploration-check/1", evidence_sha256="",
+        recommended_at=now, requires_human_approval=False,
+    )
+
+
+def _prepare(
+    spec: StrategySpec,
+    digests: Mapping[str, PaperDigest],
+    paper_texts: Mapping[str, str],
+) -> _Work:
+    own: list[PaperDigest] = []
+    early: list[str] = []
+    for key in spec.paper_keys:
+        d = digests.get(key)
+        if d is None or key not in paper_texts:
+            early += ["UNGROUNDED_DIGEST", f"NO_DIGEST_OR_TEXT:{key}"]
+            continue
+        problems = check_grounding(d, paper_texts[key])
+        if problems:
+            early += ["UNGROUNDED_DIGEST", *problems]
+        own.append(d)
+    known = {c.concept_id for d in own for c in d.concepts}
+    missing = [c for c in spec.concept_ids if c not in known]
+    if missing and "UNGROUNDED_DIGEST" not in early:
+        early += ["UNGROUNDED_DIGEST", *(f"CONCEPT_NOT_IN_DIGEST:{c}" for c in missing)]
+    if not early:
+        problems = check_target(spec.signal_target)
+        if problems:
+            early += ["SANDBOX_VIOLATION", *problems]
+    return _Work(spec=spec, digests=own, early=early)
+
+
+def _evidence(w: _Work, baseline: StrategyReturns,
+              production: Sequence[ProductionStrategy]) -> None:
+    spec, r = w.spec, w.returns
+    assert r is not None
+    if r.role != "candidate" or r.strategy_id != spec.spec_id or r.spec_sha256 != spec.sha256():
+        w.early.append("RETURNS_DO_NOT_MATCH_SPEC")
+        return
+    through = spec.lineage.discovered_through
+    if through is not None and r.dates and r.dates[0] <= through:
+        w.early.append("EVALUATED_ON_DISCOVERY_DATA")
+        return
+    holdout = max(d.paper.holdout_start() for d in w.digests).isoformat()
+    if r.evidence_kind != "replication" and r.dates and r.dates[0] < holdout:
+        w.early.append("IN_SAMPLE_EVIDENCE")
+        return
+    al = align(r, baseline, production)
+    w.aligned = al
+    start = (al.dates[0] if al.dates else holdout) if r.evidence_kind == "replication" else holdout
+    w.evidence = EvidenceBundle(
+        candidate_id=spec.spec_id,
+        paper_key=spec.paper_keys[0],
+        holdout_start=start,
+        dates=al.dates,
+        gross=tuple(float(x) for x in al.gross),
+        turnover=tuple(float(x) for x in al.turnover),
+        baseline=tuple(float(x) for x in al.baseline),
+        main=tuple(float(x) for x in al.book),
+        claimed_sign=1,
+        cost_bps=r.cost_bps,
+        data_panel_sha256=r.data_panel_sha256,
+        evidence_kind=r.evidence_kind,
+        lineage_sha256=r.lineage_sha256,
+    )
+
+
+def explore(
+    *,
+    asof: date,
+    specs: Sequence[StrategySpec],
+    digests: Mapping[str, PaperDigest],
+    paper_texts: Mapping[str, str],
+    run_backtest: BacktestRunner,
+    baseline: StrategyReturns,
+    production: Sequence[ProductionStrategy] = (),
+    conditions: Sequence[ConditionSeries] = (),
+    prior_trial_count: int = 0,
+    prior_trial_sharpes: Sequence[float] = (),
+    library: Sequence[PaperDigest] = (),
+    policy: ExplorationPolicy | None = None,
+    evolution_policy: EvolutionPolicy | None = None,
+    now: str | None = None,
+) -> ExplorationReport:
+    policy = policy or ExplorationPolicy()
+    evolution_policy = evolution_policy or EvolutionPolicy()
+    now = now or datetime.now(UTC).isoformat()
+    if baseline.role != "baseline":
+        raise ValueError("baseline returns must have role 'baseline'")
+    ids = [s.spec_id for s in specs]
+    if len(ids) != len(set(ids)):
+        raise ValueError("spec ids must be unique within a run")
+
+    work = [_prepare(s, digests, paper_texts) for s in specs]
+    for w in work:
+        if w.early:
+            continue
+        try:
+            w.returns = run_backtest(w.spec)
+        except EvaluationRejected as exc:
+            w.early += list(exc.reason_codes) or ["EVALUATION_REJECTED"]
+            continue
+        _evidence(w, baseline, production)
+
+    n_trials = max(prior_trial_count + len(specs), 1)
+    evaluated = [w for w in work if not w.early and w.evidence is not None]
+    assessments = [
+        assess(
+            w.evidence,
+            n_trials=n_trials,
+            trial_sharpe_variance=trial_sharpe_variance(
+                prior_trial_sharpes, max(len(w.evidence.dates), 2)),
+            policy=policy.fate,
+        )
+        for w in evaluated
+    ]
+    fates = dict(zip(
+        (w.spec.spec_id for w in evaluated),
+        decide_family(assessments, policy=policy.fate, now=now),
+        strict=True,
+    ))
+
+    verdicts: list[ExplorationVerdict] = []
+    proposals: list[EvolutionProposal] = []
+    for w in work:
+        fate = fates.get(w.spec.spec_id) or _early_fate(w.spec, w.early, now)
+        al = w.aligned if not w.early else None
+        buckets = analyse_conditions(al, conditions, policy) if al else []
+        comps = compare_with_production(al, policy) if al else []
+        v = build_verdict(
+            spec=w.spec, digests=w.digests, fate=fate,
+            candidate_returns_sha256=w.returns.sha256() if w.returns else "",
+            grade=w.returns.evidence_kind if w.returns else "synthetic",
+            dates=al.dates if al else (), buckets=buckets, production=comps,
+            policy=policy, decided_at=now, early_reasons=w.early,
+        )
+        verdicts.append(v)
+        proposals += propose(
+            w.spec, v,
+            digests={d.paper.key: d for d in w.digests},
+            library=library, policy=evolution_policy,
+        )
+
+    manifest = {
+        "schema": "rfa/exploration-run/1",
+        "asof": asof.isoformat(),
+        "run_at": now,
+        "policy": policy.model_dump(mode="json"),
+        "evolution_policy": evolution_policy.model_dump(mode="json"),
+        "trial_count_before": prior_trial_count,
+        "trial_count_after": prior_trial_count + len(specs),
+        "verdicts": [{"spec_id": v.spec_id, "decision": v.decision, "sha256": v.sha256()}
+                     for v in verdicts],
+        "proposals": [p.proposal_id for p in proposals],
+        "live_effect": False,
+    }
+    digest = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return ExplorationReport(
+        run_id=f"EXP-{asof.strftime('%Y%m%d')}-{digest[:12]}",
+        asof=asof.isoformat(), run_at=now,
+        policy=manifest["policy"], evolution_policy=manifest["evolution_policy"],
+        trial_count_before=prior_trial_count,
+        trial_count_after=manifest["trial_count_after"],
+        verdicts=tuple(verdicts), proposals=tuple(proposals), manifest_sha256=digest,
+    )
+
+
+def write_report(report: ExplorationReport, directory: str | Path) -> Path:
+    """Write the run as one JSON file and append it to the run ledger.
+
+    The directory is the caller's research directory; nothing is written
+    into the repository by default.
+    """
+    root = Path(directory)
+    root.mkdir(parents=True, exist_ok=True)
+    body = report.model_dump(mode="json")
+    path = root / f"{report.run_id}.json"
+    with path.open("x", encoding="utf-8") as fh:
+        json.dump(body, fh, indent=2, sort_keys=True)
+    with (root / "exploration_runs.jsonl").open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"run_id": report.run_id, "asof": report.asof,
+                             "sha256": report.manifest_sha256,
+                             "decisions": {v.spec_id: v.decision for v in report.verdicts}},
+                            sort_keys=True) + "\n")
+    return path
