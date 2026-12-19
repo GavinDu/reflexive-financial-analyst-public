@@ -27,12 +27,12 @@ from reflexive.exploration.contracts import (
     SourceSpan,
     StrategyReturns,
     StrategySpec,
-    export_json_schemas,
 )
 from reflexive.exploration.evolution import propose
 from reflexive.exploration.explore import explore, write_report
 from reflexive.exploration.grounding import check_grounding, normalize
 from reflexive.exploration.policy import EvolutionPolicy, ExplorationPolicy
+from reflexive.exploration.schemas import export_json_schemas
 from reflexive.research.papers.fates import FatePolicy
 from reflexive.research.papers.intake import PaperRef, screen_ideas
 

@@ -36,6 +36,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from ..research.papers.errors import EvaluationRejected
 from ..research.papers.fates import (
     EvidenceBundle,
     Fate,
@@ -43,7 +44,6 @@ from ..research.papers.fates import (
     assess,
     decide_family,
 )
-from ..research.papers.pipeline import EvaluationRejected
 from ..research.papers.sandbox import check_target
 from ..research.selection_bias import trial_sharpe_variance
 from ._align import Aligned, align

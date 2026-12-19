@@ -69,9 +69,10 @@ from data_loader.news import NewsEvent
 from data_loader.providers.contract import DataProvider, select_snapshots_asof
 
 from ..registry import Candidate
+from .errors import EvaluationRejected
 from .fates import EvidenceBundle
 from .intake import IdeaSpec
-from .pipeline import CandidateBuild, DailyRunResult, EvaluationRejected, run_daily
+from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")

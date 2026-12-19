@@ -50,9 +50,9 @@ from data_loader.providers.observation_sync import (
 )
 
 from ..registry import Candidate
+from .errors import EvaluationRejected
 from .fates import EvidenceBundle
 from .intake import IdeaSpec
-from .pipeline import EvaluationRejected
 from .simulation import SimulatedEvaluator, SimulationWorld, _frame_sha
 
 _UNKNOWN_LICENSES = {"", "unknown", "unverified"}

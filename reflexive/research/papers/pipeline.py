@@ -31,6 +31,7 @@ from datetime import UTC, date, datetime
 
 from ..registry import Candidate, Registry, module_source_sha256
 from ..selection_bias import trial_sharpe_variance
+from .errors import EvaluationRejected
 from .fates import (
     Assessment,
     EvidenceBundle,
@@ -42,19 +43,6 @@ from .fates import (
 )
 from .intake import IdeaSpec, ScreenPolicy, screen_ideas
 from .sandbox import check_target
-
-
-class EvaluationRejected(Exception):
-    """Raised by an evaluator when a candidate cannot be fairly evaluated.
-
-    The candidate is discarded with these reason codes instead of being
-    assessed, for example LOOKAHEAD_DETECTED.
-    """
-
-    def __init__(self, reason_codes: tuple[str, ...], detail: str = ""):
-        super().__init__(f"{', '.join(reason_codes)}: {detail}")
-        self.reason_codes = tuple(reason_codes)
-        self.detail = detail
 
 
 @dataclass(frozen=True)
