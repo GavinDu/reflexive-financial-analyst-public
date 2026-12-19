@@ -1,0 +1,68 @@
+{
+  "$id": "rfa/data-contract/1/record-holding-position.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One position in one account at a valuation time.\n\nHoldings are always private: a dataset of this kind can never be public or\nredistributable (enforced by :class:`DatasetDescriptor`).",
+  "properties": {
+    "account_id": {
+      "title": "Account Id",
+      "type": "string"
+    },
+    "currency": {
+      "default": "USD",
+      "title": "Currency",
+      "type": "string"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "instrument_id": {
+      "title": "Instrument Id",
+      "type": "string"
+    },
+    "market_value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Market Value"
+    },
+    "quantity": {
+      "title": "Quantity",
+      "type": "number"
+    },
+    "revision_ref": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Revision Ref",
+      "type": "string"
+    },
+    "synthetic": {
+      "default": false,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
+    "valued_at": {
+      "format": "date-time",
+      "title": "Valued At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "account_id",
+    "instrument_id",
+    "quantity",
+    "valued_at",
+    "fetched_at",
+    "revision_ref"
+  ],
+  "title": "HoldingPosition",
+  "type": "object"
+}

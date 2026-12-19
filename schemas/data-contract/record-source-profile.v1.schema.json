@@ -1,0 +1,73 @@
+{
+  "$defs": {
+    "SourceClass": {
+      "enum": [
+        "official",
+        "wire",
+        "major_outlet",
+        "analyst",
+        "individual",
+        "anonymous"
+      ],
+      "title": "SourceClass",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/record-source-profile.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A source's class and the starting weight a person set for it.\n\nThis is the prior only. Learned weights are research output, refit inside\ntraining folds, and never written back into a profile.",
+  "properties": {
+    "note": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Note",
+      "type": "string"
+    },
+    "prior_weight": {
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Prior Weight",
+      "type": "number"
+    },
+    "set_by": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Set By",
+      "type": "string"
+    },
+    "source_class": {
+      "$ref": "#/$defs/SourceClass"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "topic": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Topic"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_id",
+    "source_class",
+    "prior_weight",
+    "valid_from",
+    "set_by"
+  ],
+  "title": "SourceProfile",
+  "type": "object"
+}
