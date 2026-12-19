@@ -1,0 +1,390 @@
+{
+  "$defs": {
+    "Concept": {
+      "additionalProperties": false,
+      "description": "One idea from the paper, stated so it can be checked against the text.",
+      "properties": {
+        "assumptions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "claimed_direction": {
+          "enum": [
+            -1,
+            0,
+            1
+          ],
+          "title": "Claimed Direction",
+          "type": "integer"
+        },
+        "claimed_effect": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Claimed Effect",
+          "type": "string"
+        },
+        "concept_id": {
+          "title": "Concept Id",
+          "type": "string"
+        },
+        "definition": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Definition",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "signal",
+            "mechanism",
+            "risk_premium",
+            "behavioral_bias",
+            "market_structure",
+            "constraint",
+            "estimation_method"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "mechanism": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Mechanism",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "required_data": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DataRequirement"
+          },
+          "maxItems": 10,
+          "title": "Required Data",
+          "type": "array"
+        },
+        "spans": {
+          "items": {
+            "$ref": "#/$defs/SourceSpan"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Spans",
+          "type": "array"
+        },
+        "stated_conditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConditionClaim"
+          },
+          "maxItems": 20,
+          "title": "Stated Conditions",
+          "type": "array"
+        },
+        "stated_failure_modes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ConditionClaim"
+          },
+          "maxItems": 20,
+          "title": "Stated Failure Modes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "concept_id",
+        "name",
+        "kind",
+        "definition",
+        "mechanism",
+        "claimed_direction",
+        "claimed_effect",
+        "spans"
+      ],
+      "title": "Concept",
+      "type": "object"
+    },
+    "ConditionClaim": {
+      "additionalProperties": false,
+      "description": "A condition the paper itself states: where the effect holds or fails.",
+      "properties": {
+        "relation": {
+          "enum": [
+            "in",
+            "not_in"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/SourceSpan"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "title": "Values",
+          "type": "array"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "relation",
+        "values",
+        "text",
+        "span"
+      ],
+      "title": "ConditionClaim",
+      "type": "object"
+    },
+    "DataRequirement": {
+      "additionalProperties": false,
+      "description": "A dataset a concept needs, named by provider record kind.",
+      "properties": {
+        "fields": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
+          "title": "Fields",
+          "type": "array"
+        },
+        "frequency": {
+          "enum": [
+            "intraday",
+            "daily",
+            "weekly",
+            "monthly",
+            "event"
+          ],
+          "title": "Frequency",
+          "type": "string"
+        },
+        "min_history_sessions": {
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Min History Sessions",
+          "type": "integer"
+        },
+        "point_in_time": {
+          "const": true,
+          "default": true,
+          "title": "Point In Time",
+          "type": "boolean"
+        },
+        "record_kind": {
+          "enum": [
+            "news_event",
+            "observation",
+            "content_item",
+            "claim",
+            "stance_observation",
+            "price_bar",
+            "implied_probability",
+            "holding_position",
+            "source_profile"
+          ],
+          "title": "Record Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_kind",
+        "frequency",
+        "min_history_sessions"
+      ],
+      "title": "DataRequirement",
+      "type": "object"
+    },
+    "PaperRef": {
+      "additionalProperties": false,
+      "description": "One specific version of one paper, as read.",
+      "properties": {
+        "content_sha256": {
+          "title": "Content Sha256",
+          "type": "string"
+        },
+        "paper_id": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Paper Id",
+          "type": "string"
+        },
+        "published_at": {
+          "title": "Published At",
+          "type": "string"
+        },
+        "retrieved_at": {
+          "title": "Retrieved At",
+          "type": "string"
+        },
+        "sample_end": {
+          "title": "Sample End",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "arxiv",
+            "ssrn",
+            "journal",
+            "other"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "paper_id",
+        "version",
+        "title",
+        "published_at",
+        "retrieved_at",
+        "sample_end",
+        "content_sha256"
+      ],
+      "title": "PaperRef",
+      "type": "object"
+    },
+    "SourceSpan": {
+      "additionalProperties": false,
+      "description": "Where in the paper a statement comes from, with the exact words.",
+      "properties": {
+        "locator": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Locator",
+          "type": "string"
+        },
+        "quote": {
+          "maxLength": 600,
+          "minLength": 8,
+          "title": "Quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "locator",
+        "quote"
+      ],
+      "title": "SourceSpan",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/research-exploration/1/paper-digest.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The main ideas of one paper version, as extracted and grounded.",
+  "properties": {
+    "concepts": {
+      "items": {
+        "$ref": "#/$defs/Concept"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Concepts",
+      "type": "array"
+    },
+    "extracted_at": {
+      "title": "Extracted At",
+      "type": "string"
+    },
+    "extracted_by": {
+      "enum": [
+        "human",
+        "llm",
+        "hybrid"
+      ],
+      "title": "Extracted By",
+      "type": "string"
+    },
+    "extractor_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Extractor Id",
+      "type": "string"
+    },
+    "paper": {
+      "$ref": "#/$defs/PaperRef"
+    },
+    "rationale": {
+      "maxLength": 1000,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "rationale_tier": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "Rationale Tier",
+      "type": "string"
+    },
+    "reviewed_by": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reviewed By"
+    },
+    "schema_version": {
+      "const": "rfa/paper-digest/1",
+      "default": "rfa/paper-digest/1",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "paper",
+    "rationale_tier",
+    "rationale",
+    "concepts",
+    "extracted_by",
+    "extractor_id",
+    "extracted_at"
+  ],
+  "title": "PaperDigest",
+  "type": "object"
+}
