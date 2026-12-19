@@ -1,0 +1,66 @@
+{
+  "$id": "rfa/research-exploration/1/condition-series.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A point-in-time state label per session for one condition variable.",
+  "properties": {
+    "dates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Dates",
+      "type": "array"
+    },
+    "knowledge_times": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Knowledge Times",
+      "type": "array"
+    },
+    "lineage_sha256": {
+      "default": "",
+      "title": "Lineage Sha256",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "rfa/condition-series/1",
+      "default": "rfa/condition-series/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Source",
+      "type": "string"
+    },
+    "values": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Values",
+      "type": "array"
+    },
+    "variable": {
+      "title": "Variable",
+      "type": "string"
+    },
+    "version": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "variable",
+    "source",
+    "version",
+    "dates",
+    "values",
+    "knowledge_times"
+  ],
+  "title": "ConditionSeries",
+  "type": "object"
+}
