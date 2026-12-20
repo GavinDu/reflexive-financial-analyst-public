@@ -8,6 +8,7 @@
 - `reflexive.bayes` owns prior/posterior reasoning and causal investigation.
 - `reflexive.research` owns backtests, risk gates, and experiments. Hidden factors remain experimental until incremental out-of-sample value is demonstrated.
 - `reflexive.platform` owns orchestration and portfolio-facing output.
+- The research stack (data contracts, belief, belief game, paper pipeline, exploration, allocation, approval gate) has its own module map: [docs/MODULE_BOUNDARIES.md](docs/MODULE_BOUNDARIES.md), enforced by `tests/test_module_boundaries.py`.
 
 ## No duplicate implementations
 

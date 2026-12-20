@@ -27,12 +27,12 @@ from reflexive.exploration.contracts import (
     SourceSpan,
     StrategyReturns,
     StrategySpec,
-    export_json_schemas,
 )
 from reflexive.exploration.evolution import propose
 from reflexive.exploration.explore import explore, write_report
 from reflexive.exploration.grounding import check_grounding, normalize
 from reflexive.exploration.policy import EvolutionPolicy, ExplorationPolicy
+from reflexive.exploration.schemas import export_json_schemas
 from reflexive.research.papers.fates import FatePolicy
 from reflexive.research.papers.intake import PaperRef, screen_ideas
 
@@ -439,3 +439,23 @@ def test_module_imports_no_data_layer_broker_or_approval_writer():
                                for m in FORBIDDEN_MODULES), (path.name, name)
             if isinstance(node, ast.Attribute):
                 assert node.attr not in {"finalize_promotion", "integrate_into_main"}, path.name
+
+
+def test_baseline_can_be_given_per_spec():
+    """Exposure-matched baselines differ by spec (cash for market-neutral)."""
+    cand, _, p1, _ = _world(edge=0.001)
+    spec = _spec()
+    digest = _digest()
+    common = {
+        "asof": date(2026, 12, 19), "specs": [spec], "digests": {digest.paper.key: digest},
+        "paper_texts": {digest.paper.key: PAPER_TEXT},
+        "run_backtest": lambda s: _returns(s.spec_id, "candidate", cand, spec=s),
+        "production": [_prod("prod-macro", p1)], "conditions": [_conditions()],
+        "policy": POLICY, "now": NOW,
+    }
+    cash = _returns("cash", "baseline", [0.0] * N_DAYS, turnover=0.0)
+    one = explore(baseline=cash, **common)
+    per_spec = explore(baseline={spec.spec_id: cash}, **common)
+    assert one.verdicts[0].sha256() == per_spec.verdicts[0].sha256()
+    with pytest.raises(ValueError, match="no baseline"):
+        explore(baseline={"other": cash}, **common)

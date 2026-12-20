@@ -38,7 +38,7 @@ What it reuses rather than duplicates:
 
 What the static test forbids the package to import: `data_loader`, `rfa`, network clients, broker SDKs, `papers.approval`, `approvals`, `broker_boundary`, `reflexive.platform`.
 
-## 2. Contracts (`reflexive/exploration/contracts.py`, JSON Schemas in `schemas/research-exploration/`)
+## 2. Contracts (`reflexive/exploration/contracts.py`; JSON Schemas exported by `exploration/schemas.py` into `schemas/research-exploration/`)
 
 | Contract | Who supplies it | Key rules |
 |---|---|---|
@@ -48,7 +48,7 @@ What the static test forbids the package to import: `data_loader`, `rfa`, networ
 | `ProductionStrategy` | your production book | version, code and config digests, book weight, approval time, and its returns over the same window |
 | `ConditionSeries` | your data (regime classifier, vol bucket, news intensity, ...) | one label per session, each known on an earlier calendar date than the session it describes |
 
-Data requirements name provider record kinds. Five exist on main (`news_event`, `observation`, `content_item`, `claim`, `stance_observation`); `price_bar`, `implied_probability`, `holding_position` and `source_profile` are the kinds proposed in PR 129, named here as strings and not imported, so this module does not depend on that PR merging.
+Data requirements name provider record kinds by string (the nine kinds in `data_loader.providers.schema.RecordKind`, including `price_bar`, `implied_probability`, `holding_position` and `source_profile` from PR 129), so the module does not import the data layer. Module boundaries: [../MODULE_BOUNDARIES.md](../MODULE_BOUNDARIES.md).
 
 Your flow plugs in as one function:
 
@@ -60,7 +60,9 @@ def run_backtest(spec: StrategySpec) -> StrategyReturns:
     # return StrategyReturns(role="candidate", spec_sha256=spec.sha256(), ...)
 ```
 
-If the flow cannot evaluate a spec fairly, it raises `papers.pipeline.EvaluationRejected` with reason codes (for example `LOOKAHEAD_DETECTED`), and the spec is rejected with those codes.
+The baseline series should match the candidate's net exposure: an equal-weight basket of the same net size for a directional strategy, cash for a market-neutral one (decided 2026-12-19; `papers.simulation.baseline_exposure` does this for the paper evaluators).
+
+If the flow cannot evaluate a spec fairly, it raises `papers.errors.EvaluationRejected` with reason codes (for example `LOOKAHEAD_DETECTED`), and the spec is rejected with those codes.
 
 ## 3. Reading papers: extraction and grounding
 

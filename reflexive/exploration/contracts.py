@@ -28,11 +28,9 @@ Conventions shared by every series:
   ``post_publication_oos`` with a data panel digest and a lineage digest can
   support a usable verdict.
 
-Record kinds in ``DataRequirement`` name provider record families. The
-first five exist on main (``data_loader.providers.schema.RecordKind``);
-``price_bar``, ``implied_probability``, ``holding_position`` and
-``source_profile`` are proposed in PR 129 and are named here only, not
-imported.
+Record kinds in ``DataRequirement`` name provider record families
+(``data_loader.providers.schema.RecordKind``) by string, so this module never
+imports the data layer (docs/MODULE_BOUNDARIES.md).
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ import hashlib
 import json
 import re
 from datetime import UTC, date, datetime
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -468,37 +466,3 @@ class ConditionSeries(BaseModel):
 
     def as_map(self) -> dict[str, str]:
         return dict(zip(self.dates, self.values, strict=True))
-
-
-# -- published schemas ------------------------------------------------------
-
-PUBLISHED_MODELS: dict[str, type[BaseModel]] = {
-    "paper-digest.v1.schema.json": PaperDigest,
-    "strategy-spec.v1.schema.json": StrategySpec,
-    "strategy-returns.v1.schema.json": StrategyReturns,
-    "production-strategy.v1.schema.json": ProductionStrategy,
-    "condition-series.v1.schema.json": ConditionSeries,
-}
-
-
-def export_json_schemas() -> dict[str, dict[str, Any]]:
-    """JSON Schemas for producers outside Python, keyed by file name.
-
-    Includes the two outputs (verdict and evolution proposal), imported
-    here lazily so the input contracts do not depend on them.
-    """
-    from .evolution import EvolutionProposal
-    from .verdict import ExplorationVerdict
-
-    models = {
-        **PUBLISHED_MODELS,
-        "exploration-verdict.v1.schema.json": ExplorationVerdict,
-        "evolution-proposal.v1.schema.json": EvolutionProposal,
-    }
-    out: dict[str, dict[str, Any]] = {}
-    for name, model in models.items():
-        schema = model.model_json_schema(mode="validation")
-        schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-        schema["$id"] = f"{CONTRACT_VERSION}/{name}"
-        out[name] = schema
-    return out

@@ -13,9 +13,11 @@ For each spec:
 4. The evidence must be out of sample: on or after the paper's holdout start
    (unless it is labelled ``replication``), and for an evolved spec strictly
    after the window it was discovered on.
-5. The candidate, the B1-sized baseline and the production book go on one
-   calendar. The unconditional fate uses ``papers.fates`` with the trial
-   budget (prior trials plus this run's specs) and Holm across the run.
+5. The candidate, its baseline and the production book go on one
+   calendar. The baseline should match the candidate's net exposure (cash
+   for a market-neutral spec), so it may be given per spec. The
+   unconditional fate uses ``papers.fates`` with the trial budget (prior
+   trials plus this run's specs) and Holm across the run.
 6. Conditions and production comparisons, then the verdict, then bounded
    evolution proposals.
 
@@ -36,6 +38,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from ..research.papers.errors import EvaluationRejected
 from ..research.papers.fates import (
     EvidenceBundle,
     Fate,
@@ -43,7 +46,6 @@ from ..research.papers.fates import (
     assess,
     decide_family,
 )
-from ..research.papers.pipeline import EvaluationRejected
 from ..research.papers.sandbox import check_target
 from ..research.selection_bias import trial_sharpe_variance
 from ._align import Aligned, align
@@ -172,7 +174,7 @@ def explore(
     digests: Mapping[str, PaperDigest],
     paper_texts: Mapping[str, str],
     run_backtest: BacktestRunner,
-    baseline: StrategyReturns,
+    baseline: StrategyReturns | Mapping[str, StrategyReturns],
     production: Sequence[ProductionStrategy] = (),
     conditions: Sequence[ConditionSeries] = (),
     prior_trial_count: int = 0,
@@ -185,7 +187,14 @@ def explore(
     policy = policy or ExplorationPolicy()
     evolution_policy = evolution_policy or EvolutionPolicy()
     now = now or datetime.now(UTC).isoformat()
-    if baseline.role != "baseline":
+    baselines = (
+        {s.spec_id: baseline for s in specs} if isinstance(baseline, StrategyReturns)
+        else dict(baseline)
+    )
+    missing = [s.spec_id for s in specs if s.spec_id not in baselines]
+    if missing:
+        raise ValueError(f"no baseline for specs: {missing}")
+    if any(b.role != "baseline" for b in baselines.values()):
         raise ValueError("baseline returns must have role 'baseline'")
     ids = [s.spec_id for s in specs]
     if len(ids) != len(set(ids)):
@@ -200,7 +209,7 @@ def explore(
         except EvaluationRejected as exc:
             w.early += list(exc.reason_codes) or ["EVALUATION_REJECTED"]
             continue
-        _evidence(w, baseline, production)
+        _evidence(w, baselines[w.spec.spec_id], production)
 
     n_trials = max(prior_trial_count + len(specs), 1)
     evaluated = [w for w in work if not w.early and w.evidence is not None]

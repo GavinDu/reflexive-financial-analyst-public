@@ -357,3 +357,19 @@ def test_backfill_flag_must_be_a_boolean(tmp_path):
     prov = NewsSnapshotDirectoryProvider(root)
     with pytest.raises(ProviderError, match="backfill"):
         prov.list_snapshots("market-news-daily")
+
+
+def test_baseline_matches_net_exposure():
+    """Decision 2026-12-19: market-neutral candidates are compared with cash."""
+    import pandas as pd
+
+    from reflexive.research.papers.simulation import baseline_exposure
+
+    idx = pd.bdate_range("2026-01-05", periods=5)
+    neutral = pd.DataFrame({"A": [0.5] * 5, "B": [-0.5] * 5}, index=idx)
+    long_only = pd.DataFrame({"A": [0.4] * 5, "B": [0.4] * 5}, index=idx)
+    net_short = pd.DataFrame({"A": [-0.3] * 5, "B": [0.0] * 5}, index=idx)
+    assert baseline_exposure(neutral) == 0.0
+    assert baseline_exposure(long_only) == pytest.approx(0.8)
+    assert baseline_exposure(net_short) == pytest.approx(-0.3)
+    assert baseline_exposure(neutral.iloc[:0]) == 0.0

@@ -69,9 +69,10 @@ from data_loader.news import NewsEvent
 from data_loader.providers.contract import DataProvider, select_snapshots_asof
 
 from ..registry import Candidate
+from .errors import EvaluationRejected
 from .fates import EvidenceBundle
 from .intake import IdeaSpec
-from .pipeline import CandidateBuild, DailyRunResult, EvaluationRejected, run_daily
+from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")
@@ -306,6 +307,21 @@ def equal_weight(close: pd.DataFrame, gross_exposure: float = 1.0,
     return w.ffill().fillna(0.0)
 
 
+def baseline_exposure(weights: pd.DataFrame, *, tolerance: float = 0.05) -> float:
+    """Net exposure for the B1 baseline: the candidate's mean net weight.
+
+    A mean net weight within ``tolerance`` of zero counts as market neutral
+    and gets a cash baseline (0.0). Choice recorded 2026-12-19: match the
+    exposure, so market-neutral strategies are compared with cash.
+    """
+    if weights.empty:
+        return 0.0
+    net = float(weights.sum(axis=1).mean())
+    if not np.isfinite(net) or abs(net) <= tolerance:
+        return 0.0
+    return net
+
+
 def _frame_sha(df: pd.DataFrame) -> str:
     h = hashlib.sha256()
     h.update(json.dumps([str(c) for c in df.columns]).encode())
@@ -464,8 +480,12 @@ class SimulatedEvaluator:
         self._check_causal(fn, params, full, max(start - 1, 0))
 
         gross, turnover = portfolio_series(full, close)
-        exposure = float(full.abs().sum(axis=1).loc[full.index >= hs].mean() or 0.0)
-        base_g, base_t = portfolio_series(equal_weight(close, exposure or 1.0), close)
+        # B1 baseline matched to the candidate's NET exposure: a long-only
+        # candidate is compared with an equal-weight basket of the same size,
+        # a dollar-neutral one with cash (zero), so a market-neutral edge is
+        # not judged against the market's own drift and noise.
+        exposure = baseline_exposure(full.loc[full.index >= hs])
+        base_g, base_t = portfolio_series(equal_weight(close, exposure), close)
         main_g, main_t = portfolio_series(self.world.holdings, close)
         c = self.cost_bps / 1e4
         baseline = base_g - c * base_t
