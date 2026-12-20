@@ -1,0 +1,67 @@
+# Fate rule on compounded value, and where the Rust core lives (decided 2026-12-20)
+
+This document records two design decisions and what each changes. It changes no code. The code changes it describes come in later PRs, each against the reference noted here.
+
+Standing rule: this repository defines contracts and schemas; it does not collect or store market data. Real prices reach a run through a data provider and the data contracts (`PriceBar`), never through a fetch inside the research stack.
+
+## 1. Compounded holding value in the fate rule: blend
+
+**Decision.** Compounded holding value takes part in the fate decision, and the statistical tests stay in place. Value does not replace the rule, and it is not only reported next to it.
+
+**What "holding value" means here.** The value of the main-flow book after every reallocation, with all previous allocation actions combined: the candidate's net returns are layered on the main flow at the policy's `integrate_weight`, and the result compounds from one day to the next. It is not the candidate run as a separate portfolio.
+
+**What changes in `papers/fates.py` (new policy version `paper-fate/2`).**
+
+| Step | `paper-fate/1` (today) | `paper-fate/2` |
+|---|---|---|
+| 1-3: holdout, replication, cost stress | unchanged | unchanged |
+| 4: standalone edge (deflated Sharpe, excess over the B1-sized baseline, Holm) | unchanged | unchanged |
+| 5: INTEGRATE | mean of `blended - main` > 0, block bootstrap, Holm across the day's family; drawdown no worse than the limit | mean of `log(1 + blended) - log(1 + main)` > 0, same block bootstrap and Holm; drawdown limit unchanged. This is the compounded growth of the book with the candidate layered on against the book alone |
+| 6-7: KEEP_INDEPENDENT, REDUNDANT_WITH_MAIN | unchanged | unchanged |
+
+New metrics reported with every `paper-fate/2` recommendation:
+
+- `value_main_final`, `value_blended_final`: compounded value of each path from 1.0;
+- `value_ratio_final`: `value_blended_final / value_main_final`;
+- `log_growth_incremental`: the step-5 bootstrap result on the daily log-growth difference.
+
+Why the tests stay: one final compounded number from about a year of sessions cannot tell skill from luck. In the Dec 17 simulation, a planted effect of 0.05 was recovered in only 2 of 12 seeds. The sum of daily log growth is the log of the final value ratio, so testing its mean tests the compounded value with the same block bootstrap and multiple-testing control as the rest of the rule.
+
+**What does not change.**
+
+- `EvidenceBundle`, `StrategyReturns` and their schemas. Daily gross returns, turnover and cost are enough to compound the value path.
+- Market-neutral candidates are still judged against cash.
+- `paper-fate/1` recommendations keep their version and stay valid; nothing is re-decided retroactively.
+- `exploration` reuses the fate rule, so it picks up `paper-fate/2` without its own change.
+
+**Open item.** The layering uses a fixed weight, rebalanced daily, as step 5 does today. Layering on the candidate's own reallocation dates instead would need the reallocation path in the contract. That is a later decision.
+
+## 2. The Rust core lives in this repository
+
+**Decision.** The Rust core is built inside this repository, not in a separate one.
+
+**Layout.**
+
+```
+crates/
+  Cargo.toml          workspace
+  rfa-core/           numeric core: portfolio series, net returns, compounded value path, drawdown and risk
+  rfa-py/             PyO3 bindings, built with maturin as an optional extension
+  rfa-cli/            batch CLI for seed and parameter sweeps
+```
+
+**Rules.**
+
+- The Python implementations stay as the reference and the fallback. Every ported function needs a parity test that gives identical results to Python on the existing test cases (`test_paper_simulation.py`, `test_paper_pipeline.py`).
+- The extension is optional, like the `backtest_engines` extra: the package installs and its tests run without a Rust toolchain.
+- The extension module is mapped in `docs/MODULE_BOUNDARIES.md` and `tests/test_module_boundaries.py` to the group of the Python code it replaces (`backtest` or `shared_tools`), and follows that group's dependency rules.
+- The Rust core reads and writes contract records only; it fetches no data.
+
+**What changes in the build and CI.** The Python package keeps its current build. `crates/rfa-py` is built with maturin as its own wheel. CI gains a job that installs a Rust toolchain, builds the extension and runs the parity tests.
+
+**Order.**
+
+1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.
+2. Port the backtest and the compounded value path, with parity tests.
+3. Port the fate rule only after `paper-fate/2` has landed in Python, so the port has one reference.
+4. Ledgers, the snapshot reader and as-of selection, the allocator and tax follow if the timings justify them.
