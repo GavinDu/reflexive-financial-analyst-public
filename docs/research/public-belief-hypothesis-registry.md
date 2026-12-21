@@ -35,8 +35,8 @@ edits; new hypotheses go into a successor cohort with a new protocol version.
 
 ## Not done here
 
-* No hypotheses are seeded. The 20 to 30 target is the maintainer's to fill
-  with resolvable questions.
+* The first cohort, pb-2027.1, is in
+  [`research/hypotheses/pb-2027.1`](../../research/hypotheses/pb-2027.1/README.md).
 * Phase 1, the news-only belief series, is in
   [public-belief-phase1-series.md](public-belief-phase1-series.md).
 * The blinded stance labelling and Cohen's kappa check need human labels.
