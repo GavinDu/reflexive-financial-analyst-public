@@ -300,6 +300,23 @@ def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
     return gross, turnover
 
 
+def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
+    """Total holding value after each session, start 1.0.
+
+    Every reallocation is compounded into the value: the value on a session is
+    the product of all prior net returns, each net of the cost of the trade
+    that produced it.
+    """
+    net = gross - (cost_bps / 1e4) * turnover
+    return (1.0 + net).cumprod()
+
+
+def reallocation_log(value: pd.Series, turnover: pd.Series) -> pd.DataFrame:
+    """Holding value right after each session that reallocated."""
+    mask = turnover > 1e-12
+    return pd.DataFrame({"value": value[mask], "turnover": turnover[mask]})
+
+
 def equal_weight(close: pd.DataFrame, gross_exposure: float = 1.0,
                  rebalance_days: int = 21) -> pd.DataFrame:
     w = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
@@ -367,8 +384,14 @@ def build_world(
     news_beta: float = 0.0, seed: int = 0, events_per_day: float = 1.0,
     half_life_days: float = 3.0, snapshot_provenance: Sequence[dict] = (),
     max_staleness_days: int = 3,
+    real_close: pd.DataFrame | None = None,
+    real_provenance: dict | None = None,
 ) -> SimulationWorld:
-    """Synthetic prices and holdings around point-in-time news."""
+    """Synthetic prices and holdings around point-in-time news.
+
+    With ``real_close`` (a panel of real closes, one column per ticker), the
+    prices are real and only as-of news is allowed; holdings stay synthetic.
+    """
     if mode not in ("asof", "replay"):
         raise ValueError("mode must be 'asof' or 'replay'")
     cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
@@ -376,13 +399,30 @@ def build_world(
     tickers = list(tickers or news_universe(news))
     if not tickers:
         raise ValueError("no tickers: pass tickers= or provide news that names some")
-    dates = pd.bdate_range(start, asof)
+    real = real_close is not None
+    if real:
+        if mode != "asof":
+            raise ValueError("real prices need as-of news: replay dates are synthetic")
+        if news_beta:
+            raise ValueError("news_beta plants a synthetic effect; not allowed with real prices")
+        missing = [t for t in tickers if t not in real_close.columns]
+        if missing:
+            raise ValueError(f"no real price for: {missing}")
+        window = real_close.index[(real_close.index >= pd.Timestamp(start))
+                                  & (real_close.index <= pd.Timestamp(asof))]
+        real_panel = real_close.loc[window, tickers].dropna(how="any")
+        dates = pd.DatetimeIndex(real_panel.index)
+    else:
+        dates = pd.bdate_range(start, asof)
     placed = (replay_news(news, dates, tickers=tickers, seed=seed + 1,
                           events_per_day=events_per_day)
               if mode == "replay" else list(news))
     panel = news_signal_panel(placed, dates, tickers, half_life_days=half_life_days)
-    close = synthetic_prices(dates, tickers, seed=seed, news_panel=panel,
-                             news_beta=news_beta)
+    if real:
+        close = real_panel.copy()
+    else:
+        close = synthetic_prices(dates, tickers, seed=seed, news_panel=panel,
+                                 news_beta=news_beta)
     holdings = synthetic_holdings(dates, tickers, seed=seed + 2)
     coverage = (dates[0].date() if mode == "replay" or not news
                 else min(k.knowledge_time for k in news).date())
@@ -394,7 +434,8 @@ def build_world(
     first_live = min(live).isoformat() if live else None
     provenance = {
         "schema": "rfa/paper-simulation/1",
-        "synthetic_prices": True, "synthetic_holdings": True,
+        "synthetic_prices": not real, "synthetic_holdings": True,
+        "real_prices": dict(real_provenance or {}) if real else None,
         "news_mode": mode, "news_dates_synthetic": mode == "replay",
         "news_beta": news_beta, "seed": seed, "events_per_day": events_per_day,
         "half_life_days": half_life_days, "tickers": tickers,
