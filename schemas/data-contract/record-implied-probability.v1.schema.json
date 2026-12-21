@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "ImpliedMapping": {
+      "enum": [
+        "exact",
+        "proxy"
+      ],
+      "title": "ImpliedMapping",
+      "type": "string"
+    },
+    "ImpliedMethod": {
+      "enum": [
+        "mid",
+        "last",
+        "settlement",
+        "model"
+      ],
+      "title": "ImpliedMethod",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/record-implied-probability.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A market-implied probability (Pi) for one registered hypothesis.",
+  "properties": {
+    "ask": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ask"
+    },
+    "bid": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Bid"
+    },
+    "fetched_at": {
+      "format": "date-time",
+      "title": "Fetched At",
+      "type": "string"
+    },
+    "hypothesis_id": {
+      "title": "Hypothesis Id",
+      "type": "string"
+    },
+    "mapping": {
+      "$ref": "#/$defs/ImpliedMapping"
+    },
+    "market_id": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Market Id",
+      "type": "string"
+    },
+    "method": {
+      "$ref": "#/$defs/ImpliedMethod"
+    },
+    "method_note": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Method Note",
+      "type": "string"
+    },
+    "open_interest": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Open Interest"
+    },
+    "outcome": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Outcome",
+      "type": "string"
+    },
+    "probability": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Probability",
+      "type": "number"
+    },
+    "quoted_at": {
+      "format": "date-time",
+      "title": "Quoted At",
+      "type": "string"
+    },
+    "revision_ref": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Revision Ref",
+      "type": "string"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "volume": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Volume"
+    }
+  },
+  "required": [
+    "hypothesis_id",
+    "source_id",
+    "market_id",
+    "outcome",
+    "mapping",
+    "method",
+    "probability",
+    "quoted_at",
+    "fetched_at",
+    "revision_ref"
+  ],
+  "title": "ImpliedProbability",
+  "type": "object"
+}

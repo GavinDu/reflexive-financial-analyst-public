@@ -1,0 +1,521 @@
+{
+  "$defs": {
+    "ConditionBucket": {
+      "additionalProperties": false,
+      "properties": {
+        "max_drawdown": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Drawdown"
+        },
+        "mean_excess_daily": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mean Excess Daily"
+        },
+        "mean_net_daily": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mean Net Daily"
+        },
+        "n_days": {
+          "title": "N Days",
+          "type": "integer"
+        },
+        "p_excess_positive": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P Excess Positive"
+        },
+        "p_excess_positive_holm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P Excess Positive Holm"
+        },
+        "p_net_negative": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P Net Negative"
+        },
+        "p_net_negative_holm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "P Net Negative Holm"
+        },
+        "share_of_days": {
+          "title": "Share Of Days",
+          "type": "number"
+        },
+        "status": {
+          "enum": [
+            "supports",
+            "harms",
+            "neutral",
+            "untested"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "value",
+        "n_days",
+        "share_of_days",
+        "mean_net_daily",
+        "mean_excess_daily",
+        "max_drawdown",
+        "p_excess_positive",
+        "p_excess_positive_holm",
+        "p_net_negative",
+        "p_net_negative_holm",
+        "status"
+      ],
+      "title": "ConditionBucket",
+      "type": "object"
+    },
+    "ProductionComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_mean_on_tail_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Mean On Tail Days"
+        },
+        "candidate_sharpe_annualized": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Sharpe Annualized"
+        },
+        "corr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Corr"
+        },
+        "drawdown_worsening": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Drawdown Worsening"
+        },
+        "n_days": {
+          "title": "N Days",
+          "type": "integer"
+        },
+        "p_adds": {
+          "title": "P Adds",
+          "type": "number"
+        },
+        "p_adds_holm": {
+          "title": "P Adds Holm",
+          "type": "number"
+        },
+        "p_better": {
+          "title": "P Better",
+          "type": "number"
+        },
+        "p_better_holm": {
+          "title": "P Better Holm",
+          "type": "number"
+        },
+        "production_mean_on_tail_days": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Production Mean On Tail Days"
+        },
+        "production_sharpe_annualized": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Production Sharpe Annualized"
+        },
+        "relation": {
+          "enum": [
+            "better_substitute",
+            "complement",
+            "redundant",
+            "worse",
+            "unrelated"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "strategy_id": {
+          "title": "Strategy Id",
+          "type": "string"
+        },
+        "tail_corr": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tail Corr"
+        },
+        "tail_days": {
+          "title": "Tail Days",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "strategy_id",
+        "n_days",
+        "corr",
+        "tail_days",
+        "candidate_mean_on_tail_days",
+        "production_mean_on_tail_days",
+        "tail_corr",
+        "candidate_sharpe_annualized",
+        "production_sharpe_annualized",
+        "p_better",
+        "p_better_holm",
+        "p_adds",
+        "p_adds_holm",
+        "drawdown_worsening",
+        "relation"
+      ],
+      "title": "ProductionComparison",
+      "type": "object"
+    },
+    "VerdictCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "enum": [
+            "tested",
+            "paper_declared",
+            "structural"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "confirmed_by_test": {
+          "default": false,
+          "title": "Confirmed By Test",
+          "type": "boolean"
+        },
+        "n_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "N Days"
+        },
+        "relation": {
+          "enum": [
+            "in",
+            "not_in",
+            "rule"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "values": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Values",
+          "type": "array"
+        },
+        "variable": {
+          "title": "Variable",
+          "type": "string"
+        }
+      },
+      "required": [
+        "variable",
+        "relation",
+        "basis",
+        "text"
+      ],
+      "title": "VerdictCondition",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/research-exploration/1/exploration-verdict.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "broker_execution_allowed": {
+      "const": false,
+      "default": false,
+      "title": "Broker Execution Allowed",
+      "type": "boolean"
+    },
+    "candidate_returns_sha256": {
+      "title": "Candidate Returns Sha256",
+      "type": "string"
+    },
+    "conditions": {
+      "items": {
+        "$ref": "#/$defs/ConditionBucket"
+      },
+      "title": "Conditions",
+      "type": "array"
+    },
+    "decided_at": {
+      "title": "Decided At",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "candidate_for_approval",
+        "evolve_and_retest",
+        "keep_watching",
+        "reject",
+        "insufficient_evidence"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "digest_sha256": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Digest Sha256",
+      "type": "array"
+    },
+    "evidence_first_date": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Evidence First Date"
+    },
+    "evidence_grade": {
+      "enum": [
+        "synthetic",
+        "replication",
+        "post_publication_oos"
+      ],
+      "title": "Evidence Grade",
+      "type": "string"
+    },
+    "evidence_last_date": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Evidence Last Date"
+    },
+    "headline": {
+      "title": "Headline",
+      "type": "string"
+    },
+    "live_effect": {
+      "const": false,
+      "default": false,
+      "title": "Live Effect",
+      "type": "boolean"
+    },
+    "n_days": {
+      "title": "N Days",
+      "type": "integer"
+    },
+    "never_use": {
+      "items": {
+        "$ref": "#/$defs/VerdictCondition"
+      },
+      "title": "Never Use",
+      "type": "array"
+    },
+    "paper_keys": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Paper Keys",
+      "type": "array"
+    },
+    "policy_version": {
+      "title": "Policy Version",
+      "type": "string"
+    },
+    "preconditions": {
+      "items": {
+        "$ref": "#/$defs/VerdictCondition"
+      },
+      "title": "Preconditions",
+      "type": "array"
+    },
+    "production": {
+      "items": {
+        "$ref": "#/$defs/ProductionComparison"
+      },
+      "title": "Production",
+      "type": "array"
+    },
+    "reason_codes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Reason Codes",
+      "type": "array"
+    },
+    "requires_human_approval": {
+      "title": "Requires Human Approval",
+      "type": "boolean"
+    },
+    "research_visibility_only": {
+      "const": true,
+      "default": true,
+      "title": "Research Visibility Only",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": "rfa/exploration-verdict/1",
+      "default": "rfa/exploration-verdict/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "spec_id": {
+      "title": "Spec Id",
+      "type": "string"
+    },
+    "spec_sha256": {
+      "title": "Spec Sha256",
+      "type": "string"
+    },
+    "unconditional": {
+      "additionalProperties": true,
+      "title": "Unconditional",
+      "type": "object"
+    },
+    "untested": {
+      "items": {
+        "$ref": "#/$defs/VerdictCondition"
+      },
+      "title": "Untested",
+      "type": "array"
+    }
+  },
+  "required": [
+    "spec_id",
+    "spec_sha256",
+    "paper_keys",
+    "digest_sha256",
+    "candidate_returns_sha256",
+    "evidence_grade",
+    "evidence_first_date",
+    "evidence_last_date",
+    "n_days",
+    "decision",
+    "headline",
+    "reason_codes",
+    "unconditional",
+    "preconditions",
+    "never_use",
+    "untested",
+    "production",
+    "conditions",
+    "policy_version",
+    "decided_at",
+    "requires_human_approval"
+  ],
+  "title": "ExplorationVerdict",
+  "type": "object"
+}

@@ -1,0 +1,723 @@
+{
+  "cohort": {
+    "protocol_version": "pb-2027.1",
+    "hypotheses": [
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "fed-hike-2027-01",
+        "version": 1,
+        "statement": "The FOMC sets the upper bound of the federal funds target range above 4.25% at its 26-27 January 2027 meeting.",
+        "resolution": {
+          "source_id": "frb-fomc-statement",
+          "observable": "fftr_upper_bound_pct",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 4.25,
+          "window_end": "2027-01-27T18:00:00Z",
+          "resolve_by": "2027-02-10T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          },
+          {
+            "factor": "credit",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "HYG"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "fed-upper-2027-03",
+        "version": 1,
+        "statement": "After its 16-17 March 2027 meeting, the upper bound of the federal funds target range is 4.50% or higher.",
+        "resolution": {
+          "source_id": "frb-fomc-statement",
+          "observable": "fftr_upper_bound_pct",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 4.5,
+          "window_end": "2027-03-17T18:00:00Z",
+          "resolve_by": "2027-03-31T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          },
+          {
+            "factor": "valuation",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "QQQ"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "fed-upper-2027-06",
+        "version": 1,
+        "statement": "After its 8-9 June 2027 meeting, the upper bound of the federal funds target range is 4.75% or higher.",
+        "resolution": {
+          "source_id": "frb-fomc-statement",
+          "observable": "fftr_upper_bound_pct",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 4.75,
+          "window_end": "2027-06-09T18:00:00Z",
+          "resolve_by": "2027-06-23T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "fed-cut-2027-07",
+        "version": 1,
+        "statement": "After its 27-28 July 2027 meeting, the upper bound of the federal funds target range is below 4.25%.",
+        "resolution": {
+          "source_id": "frb-fomc-statement",
+          "observable": "fftr_upper_bound_pct",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 4.25,
+          "window_end": "2027-07-28T18:00:00Z",
+          "resolve_by": "2027-08-11T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          },
+          {
+            "factor": "trend",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "sep-ffr-2027-03",
+        "version": 1,
+        "statement": "The median FOMC projection for the end-2027 federal funds rate in the March 2027 Summary of Economic Projections is above 4.6%.",
+        "resolution": {
+          "source_id": "frb-sep",
+          "observable": "median_fed_funds_end_2027_pct",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 4.6,
+          "window_end": "2027-03-17T18:00:00Z",
+          "resolve_by": "2027-03-31T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "cpi-headline-2027-02",
+        "version": 1,
+        "statement": "The 12-month change in the all-items CPI-U for February 2027 is below 3.5%.",
+        "resolution": {
+          "source_id": "bls-cpi",
+          "observable": "cpi_u_all_items_12m_pct_nsa",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 3.5,
+          "window_end": "2027-02-28T23:59:00Z",
+          "resolve_by": "2027-03-31T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          },
+          {
+            "factor": "fundamental",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "cpi-core-2027-03",
+        "version": 1,
+        "statement": "The 12-month change in CPI-U excluding food and energy for March 2027 is 3.0% or higher.",
+        "resolution": {
+          "source_id": "bls-cpi",
+          "observable": "cpi_u_core_12m_pct_nsa",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 3.0,
+          "window_end": "2027-03-31T23:59:00Z",
+          "resolve_by": "2027-04-30T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "pce-core-2027-01",
+        "version": 1,
+        "statement": "The 12-month change in the core PCE price index for January 2027 is 3.5% or higher.",
+        "resolution": {
+          "source_id": "bea-personal-income",
+          "observable": "pce_core_12m_pct",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 3.5,
+          "window_end": "2027-01-31T23:59:00Z",
+          "resolve_by": "2027-03-15T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "unrate-2027-03",
+        "version": 1,
+        "statement": "The US unemployment rate for March 2027 is 4.3% or higher.",
+        "resolution": {
+          "source_id": "bls-empsit",
+          "observable": "unemployment_rate_sa_pct",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 4.3,
+          "window_end": "2027-03-31T23:59:00Z",
+          "resolve_by": "2027-04-30T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          },
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "payrolls-2027-02",
+        "version": 1,
+        "statement": "The first estimate of the change in nonfarm payrolls for February 2027 is below zero.",
+        "resolution": {
+          "source_id": "bls-empsit",
+          "observable": "nfp_change_thousands_sa",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-02-28T23:59:00Z",
+          "resolve_by": "2027-03-31T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "claims-2027-03",
+        "version": 1,
+        "statement": "The four-week average of initial jobless claims for the week ending 27 March 2027 is above 215,000.",
+        "resolution": {
+          "source_id": "dol-ui-claims",
+          "observable": "initial_claims_4wk_avg_sa",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 215000.0,
+          "window_end": "2027-03-27T23:59:00Z",
+          "resolve_by": "2027-04-10T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "gdp-2027-q1",
+        "version": 1,
+        "statement": "The first estimate of US real GDP growth for the first quarter of 2027, at an annual rate, is below 0%.",
+        "resolution": {
+          "source_id": "bea-gdp",
+          "observable": "real_gdp_qoq_saar_pct",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-03-31T23:59:00Z",
+          "resolve_by": "2027-05-15T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          },
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "ust10y-2027-03",
+        "version": 1,
+        "statement": "The 10-year Treasury par yield published by the Treasury for 31 March 2027 is 5.25% or higher.",
+        "resolution": {
+          "source_id": "ust-par-yield-curve",
+          "observable": "par_yield_10y_pct",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 5.25,
+          "window_end": "2027-03-31T18:00:00Z",
+          "resolve_by": "2027-04-03T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          },
+          {
+            "factor": "valuation",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "QQQ"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "nvda-dc-fy27q4",
+        "version": 1,
+        "statement": "Nvidia reports higher data center revenue for its fiscal fourth quarter of 2027 (November 2026 to January 2027) than for its fiscal third quarter.",
+        "resolution": {
+          "source_id": "nvda-earnings-release",
+          "observable": "data_center_revenue_qoq_growth",
+          "kind": "occurs",
+          "comparator": null,
+          "threshold": null,
+          "window_end": "2027-01-31T23:59:00Z",
+          "resolve_by": "2027-03-15T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "trend",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "SMH"
+          },
+          {
+            "factor": "valuation",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "NVDA"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "msft-capex-fy27q3",
+        "version": 1,
+        "statement": "Microsoft reports higher capital expenditures including finance leases for its fiscal third quarter of 2027 (January to March 2027) than for its fiscal second quarter.",
+        "resolution": {
+          "source_id": "msft-earnings-release",
+          "observable": "capex_incl_finance_leases_qoq_growth",
+          "kind": "occurs",
+          "comparator": null,
+          "threshold": null,
+          "window_end": "2027-03-31T23:59:00Z",
+          "resolve_by": "2027-05-15T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "trend",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "SMH"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "smh-vs-spy-2027-06",
+        "version": 1,
+        "statement": "From the 18 December 2026 close to the 30 June 2027 close, the total return of SMH trails the total return of SPY.",
+        "resolution": {
+          "source_id": "rfa-price-receipts",
+          "observable": "smh_minus_spy_return_since_2026_12_18_pp",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-06-30T20:00:00Z",
+          "resolve_by": "2027-07-07T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "trend",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SMH"
+          },
+          {
+            "factor": "valuation",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "QQQ"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "spx-2027-06",
+        "version": 1,
+        "statement": "The S&P 500 closes on 30 June 2027 below its close on 18 December 2026.",
+        "resolution": {
+          "source_id": "spdji-index-close",
+          "observable": "spx_change_since_2026_12_18_pct",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-06-30T20:00:00Z",
+          "resolve_by": "2027-07-07T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "trend",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "brent-low-2027-03",
+        "version": 1,
+        "statement": "The Brent spot price published by the EIA for 31 March 2027 is below $80 a barrel.",
+        "resolution": {
+          "source_id": "eia-spot-prices",
+          "observable": "brent_spot_usd_bbl",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 80.0,
+          "window_end": "2027-03-31T18:00:00Z",
+          "resolve_by": "2027-04-14T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "XLE"
+          },
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "brent-high-2027-06",
+        "version": 1,
+        "statement": "The Brent spot price published by the EIA for 30 June 2027 is above $100 a barrel.",
+        "resolution": {
+          "source_id": "eia-spot-prices",
+          "observable": "brent_spot_usd_bbl",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 100.0,
+          "window_end": "2027-06-30T18:00:00Z",
+          "resolve_by": "2027-07-14T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "fundamental",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "XLE"
+          },
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "TLT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "gold-2027-03",
+        "version": 1,
+        "statement": "The LBMA Gold Price PM for 31 March 2027 is above its level on 18 December 2026.",
+        "resolution": {
+          "source_id": "lbma-gold-price",
+          "observable": "gold_pm_change_since_2026_12_18_pct",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 0.0,
+          "window_end": "2027-03-31T12:00:00Z",
+          "resolve_by": "2027-04-07T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "expectations",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "GLD"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "btc-2027-03",
+        "version": 1,
+        "statement": "The CME CF Bitcoin Reference Rate for 31 March 2027 is below its level on 18 December 2026.",
+        "resolution": {
+          "source_id": "cmecf-brr",
+          "observable": "btc_brr_change_since_2026_12_18_pct",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-03-31T12:00:00Z",
+          "resolve_by": "2027-04-07T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "flow",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "IBIT"
+          },
+          {
+            "factor": "fragility",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "IBIT"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "usd-broad-2027-03",
+        "version": 1,
+        "statement": "The Federal Reserve nominal broad dollar index for 31 March 2027 is above its level on 18 December 2026.",
+        "resolution": {
+          "source_id": "frb-h10",
+          "observable": "broad_usd_index_change_since_2026_12_18_pct",
+          "kind": "threshold",
+          "comparator": ">",
+          "threshold": 0.0,
+          "window_end": "2027-03-31T18:00:00Z",
+          "resolve_by": "2027-04-14T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "liquidity",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "EEM"
+          },
+          {
+            "factor": "expectations",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "GLD"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "usdjpy-2027-03",
+        "version": 1,
+        "statement": "The Federal Reserve H.10 rate of yen per dollar for 31 March 2027 is below its level on 18 December 2026.",
+        "resolution": {
+          "source_id": "frb-h10",
+          "observable": "jpy_per_usd_change_since_2026_12_18_pct",
+          "kind": "threshold",
+          "comparator": "<",
+          "threshold": 0.0,
+          "window_end": "2027-03-31T18:00:00Z",
+          "resolve_by": "2027-04-14T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "liquidity",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "FXY"
+          },
+          {
+            "factor": "fragility",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "QQQ"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      },
+      {
+        "schema_version": "rfa/public-belief-hypothesis/1",
+        "hypothesis_id": "hy-oas-2027-03",
+        "version": 1,
+        "statement": "The ICE BofA US High Yield option-adjusted spread for 31 March 2027 is at least 1 percentage point above its level on 18 December 2026.",
+        "resolution": {
+          "source_id": "ice-bofa-indices",
+          "observable": "hy_oas_change_since_2026_12_18_pp",
+          "kind": "threshold",
+          "comparator": ">=",
+          "threshold": 1.0,
+          "window_end": "2027-03-31T18:00:00Z",
+          "resolve_by": "2027-04-14T00:00:00Z"
+        },
+        "factors": [
+          {
+            "factor": "credit",
+            "direction": -1,
+            "mapping_version": "fm-1",
+            "instrument": "HYG"
+          },
+          {
+            "factor": "fragility",
+            "direction": 1,
+            "mapping_version": "fm-1",
+            "instrument": "SPY"
+          }
+        ],
+        "owner": "claude-draft",
+        "created_at": "2026-12-21T19:30:00Z",
+        "protocol_version": "pb-2027.1"
+      }
+    ]
+  },
+  "reviewer": "gavin",
+  "frozen_at": "2026-12-21T19:45:00Z"
+}

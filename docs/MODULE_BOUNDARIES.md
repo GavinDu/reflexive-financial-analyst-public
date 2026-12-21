@@ -1,0 +1,70 @@
+# Module boundaries of the research stack (2026-12-19)
+
+This document says what each module of the research stack owns, what it takes in and gives out (always by a named contract), and what it may depend on. `tests/test_module_boundaries.py` enforces it: the map in that test is this document in code, and a change to one needs the same change to the other.
+
+Scope: the modules that turn data into hypotheses, beliefs, strategies, verdicts and allocation proposals. Engines, execution ledgers, the platform and `rfa` are covered by [ARCHITECTURE.md](../ARCHITECTURE.md) and [RFA_LAYERED_QUANT_ARCHITECTURE.md](RFA_LAYERED_QUANT_ARCHITECTURE.md).
+
+Standing rule: this repository defines contracts and schemas; it does not collect or store market data. Real data comes from providers through the data contracts.
+
+## 1. The modules
+
+| Module | Owns | Takes in (contracts) | Gives out (contracts) | May depend on |
+|---|---|---|---|---|
+| **data_contracts** (`data_loader.providers.schema`, `.contract`, `data_loader.news`, `.vintages`, `.provenance_lineage`, `.receipts`, `.source_vintage`) | record shapes and their invariants: `NewsEvent`, `VintageValue` (observations), `ContentItem`, `Claim`, `StanceObservation`, `PriceBar`, `ImpliedProbability`, `HoldingPosition`, `SourceProfile`; dataset descriptors, snapshot manifests, provenance envelopes; the `DataProvider` interface | — | the records above; JSON Schemas in `schemas/data-contract/` | itself |
+| **data_adapters** (rest of `data_loader`) | turning provider snapshots into point-in-time stores; syncs; CLIs | provider snapshots | point-in-time views of data_contracts records | data_contracts |
+| **research_contracts** (`belief_contracts`, `causal_claims`, `probability_contract`, `papers.intake`, `exploration.contracts`) | the shapes research produces and consumes: `BeliefState`, `LearnedSourceWeight`, `BeliefGameEstimate`, `AllocationImplication`, `CausalEdgeHypothesis`, `PaperRef`/`IdeaSpec`, `PaperDigest`, `StrategySpec`, `StrategyReturns`, `ProductionStrategy`, `ConditionSeries` | — | the shapes above; JSON Schemas in `schemas/research-exploration/` | data_contracts, shared_tools |
+| **shared_tools** (`selection_bias`, `purged_folds`, `research_splits`, `papers.sandbox`, `papers.errors`) | pure statistics, fold splitting, the static sandbox check, shared error types | arrays and strings | numbers and reason codes | nothing internal |
+| **belief** (`hypothesis_registry`, `public_belief`) | the resolvable hypothesis registry and its frozen cohorts; the point-in-time public-belief series B | `NewsEvent`, `ContentItem`, `Claim`, `StanceObservation`, `SourceProfile` | hypotheses, resolutions, belief points (towards `BeliefState`) | research_contracts, data_contracts, shared_tools; `approvals` only to record a cohort's reviewer |
+| **belief_game** (`reflexive.research.belief_game`, reserved) | fitting the P / B / Π belief game, learned source weights, causal-graph tests | `BeliefState` series, `ImpliedProbability` (Π), `PriceBar`, `CausalEdgeHypothesis` | `BeliefGameEstimate`, `LearnedSourceWeight`, updated `CausalEdgeHypothesis.status` | belief, research_contracts, data_contracts, shared_tools |
+| **backtest** (`backtest`, `risk`, `baselines`, `winloss`) | the canonical return engine, risk reports, the B0/B1/B2 baseline ladder | weight and return frames | net returns, turnover, risk metrics | shared_tools |
+| **paper_pipeline** (`papers.fates`, `papers.pipeline`, ...) | the daily paper run: screen, sandbox, trial ledger, fate rule | `IdeaSpec`, `EvidenceBundle` | `FateRecommendation`, run manifests | research_contracts, shared_tools, registry |
+| **paper_evaluators** (`papers.simulation`, `papers.provider_evaluator`) | the only code that turns provider data into paper evidence | provider records through data_adapters | `EvidenceBundle` (synthetic or `post_publication_oos`) | paper_pipeline, research_contracts, data_contracts, data_adapters, registry, shared_tools |
+| **sandbox_candidates** | candidate signal code | price and news panels passed in | target weights | nothing internal |
+| **exploration** (`reflexive.exploration`) | paper digests and grounding, comparison with production, conditions, the verdict, evolution proposals | `PaperDigest` + paper text, `StrategySpec`, `StrategyReturns` from YOUR backtest flow (`BacktestRunner`), `ProductionStrategy`, `ConditionSeries` | `ExplorationVerdict`, `EvolutionProposal`, `ExplorationReport` | research_contracts, paper_pipeline (fate rule), shared_tools |
+| **allocation** (`allocator`) | CVaR-budgeted weight proposals | scenario returns, shrunk expected returns, `AllocationImplication` (tilt is zero until promoted) | weight proposals, never orders | research_contracts, shared_tools |
+| **registry** (`registry`) | the candidate registry and the append-only trial ledger (the multiple-testing budget) | candidates and reports | candidate records, trial counts | not checked outward (existing dependencies on `bayes`, engines and `approvals`) |
+| **approval_gate** (`approvals`, `papers.approval`, `promotion`, `broker_boundary`) | human approval records and the only path from research to anything live | an approval from you | approval bindings | not checked outward |
+
+Your systems outside this repository plug in at three points, each by contract: **data providers** (data_contracts), **your backtest flow** (`BacktestRunner` returning `StrategyReturns`) and **your production book** (`ProductionStrategy` with its returns). Production-strategy comparison lives inside exploration (`exploration.compare`); it reads the production book and never changes it.
+
+## 2. How they connect
+
+```
+data providers ──► data_contracts ──► data_adapters (point in time)
+                         │                     │
+                         ▼                     ▼
+                research_contracts ◄──── paper_evaluators ──► paper_pipeline ──► registry
+                 │      │      │                                     ▲
+                 │      │      └──────────► exploration ─────────────┘ (fate rule only)
+                 │      │                     ▲   │
+                 │      │   your backtest ────┘   └──► ExplorationVerdict / EvolutionProposal
+                 │      │   flow, prod book,
+                 │      │   conditions
+                 │      ▼
+                 │   belief ──► belief_game ──► BeliefGameEstimate, AllocationImplication
+                 ▼
+             allocation (reads contracts only) ──► weight proposals
+                                                        │
+                                              approval_gate (you) ──► anything live
+```
+
+## 3. Rules the test enforces
+
+1. **Outward**: a module imports only the groups in its "May depend on" column. Exceptions are listed by edge with a reason (`EXCEPTIONS`): the hypothesis registry recording a reviewer, and the paper approval path writing approvals and binding candidates.
+2. **Approval gate inbound**: nothing outside the approval gate and the registry imports it, apart from those listed exceptions.
+3. **Never reached, even indirectly**: exploration never reaches data adapters, the registry, the approval gate, allocation, belief, belief_game, the backtest engine or the evaluators; allocation never reaches exploration, the paper pipeline, belief or the approval gate; contracts reach no computing module at all. Stages talk to each other only through contracts.
+4. **Contracts hold no I/O**: contract modules import no network, database or vendor client.
+5. **Every file in the research stack is mapped**, and every prefix in the map exists (except the reserved `belief_game` package).
+
+## 4. Existing debt the test lists rather than hides
+
+These break a rule today. They are listed in `KNOWN_DEBT` and `CONTRACT_FILES_WITH_STORE`; a test fails if an entry is fixed but left in the list, so the list stays true and only shrinks:
+
+- `data_loader.consumed_panels` and `data_loader.market_calendar` import `rfa.source_files`.
+- `data_loader.market` imports `reflexive.core.config` and `reflexive.utils`.
+- `data_loader.news` and `data_loader.vintages` hold both a contract (`NewsEvent`, `VintageValue`) and a SQLite store.
+
+## 5. Changes made with this document
+
+- `EvaluationRejected` moved to `papers/errors.py` (no imports), so exploration and the evaluators no longer pull in the registry just to raise it. `papers.pipeline` still exposes it.
+- `export_json_schemas` for the exploration contracts moved to `exploration/schemas.py`, so `exploration.contracts` imports nothing that computes verdicts.

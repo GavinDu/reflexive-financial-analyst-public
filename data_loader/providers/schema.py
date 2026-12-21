@@ -9,6 +9,9 @@ validates against, so there is one implementation per record type:
 
 * ``news_event``  -> :class:`data_loader.news.NewsEvent`
 * ``observation`` -> :class:`data_loader.vintages.VintageValue`
+* ``price_bar``, ``implied_probability``, ``holding_position``,
+  ``source_profile`` -> models defined in this module for the belief-game,
+  causal-graph and allocation research
 
 Point-in-time rule: a record is knowable only from its snapshot's
 ``generated_at``. ``published_at`` says when the world produced the fact;
@@ -17,8 +20,9 @@ Point-in-time rule: a record is knowable only from its snapshot's
 
 from __future__ import annotations
 
+import math
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any
 
@@ -49,6 +53,10 @@ class RecordKind(str, Enum):
     CONTENT_ITEM = "content_item"
     CLAIM = "claim"
     STANCE_OBSERVATION = "stance_observation"
+    PRICE_BAR = "price_bar"
+    IMPLIED_PROBABILITY = "implied_probability"
+    HOLDING_POSITION = "holding_position"
+    SOURCE_PROFILE = "source_profile"
 
 
 # Bump a kind's version only when its record model changes incompatibly.
@@ -58,6 +66,10 @@ RECORD_SCHEMA_VERSIONS: dict[RecordKind, int] = {
     RecordKind.CONTENT_ITEM: 1,
     RecordKind.CLAIM: 1,
     RecordKind.STANCE_OBSERVATION: 1,
+    RecordKind.PRICE_BAR: 1,
+    RecordKind.IMPLIED_PROBABILITY: 1,
+    RecordKind.HOLDING_POSITION: 1,
+    RecordKind.SOURCE_PROFILE: 1,
 }
 
 
@@ -259,12 +271,295 @@ class StanceObservation(BaseModel):
         return _aware_utc(value, "observed_at")
 
 
+# -- market, holdings and source-prior records ----------------------------------
+#
+# Shapes the belief-game, causal-graph and allocation research consumes. The
+# repository defines them; providers own and deliver the data.
+
+_INSTRUMENT = re.compile(r"^[A-Z0-9][A-Z0-9.=^_-]{0,31}$")
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def _instrument(value: str, field: str) -> str:
+    if not isinstance(value, str) or not _INSTRUMENT.fullmatch(value):
+        raise ValueError(
+            f"{field} must be an upper-case instrument symbol "
+            "(A-Z, 0-9, '.', '=', '^', '_', '-'), at most 32 characters"
+        )
+    return value
+
+
+def _currency(value: str) -> str:
+    if not isinstance(value, str) or not _CURRENCY.fullmatch(value):
+        raise ValueError("currency must be a three-letter upper-case ISO 4217 code")
+    return value
+
+
+def _finite(value: float | None, field: str) -> float | None:
+    if value is not None and not math.isfinite(value):
+        raise ValueError(f"{field} must be finite")
+    return value
+
+
+class PriceAdjustment(str, Enum):
+    RAW = "raw"
+    SPLIT_ADJUSTED = "split_adjusted"
+    TOTAL_RETURN = "total_return"
+
+
+class PriceBar(BaseModel):
+    """One trading session's prices for one instrument, with knowledge clocks.
+
+    ``session_close_at`` is when the session ended, ``published_at`` when the
+    vendor made the bar available, ``fetched_at`` when the provider saw it. A
+    decision may use the bar only from :attr:`first_usable_at`.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    instrument_id: str
+    source_id: str
+    session_date: date
+    session_close_at: datetime
+    published_at: datetime
+    fetched_at: datetime
+    close: float = Field(gt=0)
+    open: float | None = Field(default=None, gt=0)
+    high: float | None = Field(default=None, gt=0)
+    low: float | None = Field(default=None, gt=0)
+    volume: float | None = Field(default=None, ge=0)
+    currency: str = "USD"
+    adjustment: PriceAdjustment = PriceAdjustment.RAW
+    revision_ref: str = Field(min_length=1, max_length=256)
+
+    @field_validator("instrument_id")
+    @classmethod
+    def _symbol(cls, value):
+        return _instrument(value, "instrument_id")
+
+    @field_validator("source_id")
+    @classmethod
+    def _source_slug(cls, value):
+        return _slug(value, "source_id")
+
+    @field_validator("currency")
+    @classmethod
+    def _ccy(cls, value):
+        return _currency(value)
+
+    @field_validator("session_close_at", "published_at", "fetched_at", mode="before")
+    @classmethod
+    def _timestamps(cls, value, info):
+        return _aware_utc(value, info.field_name)
+
+    @field_validator("close", "open", "high", "low", "volume")
+    @classmethod
+    def _finite_numbers(cls, value, info):
+        return _finite(value, info.field_name)
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.session_close_at.date() < self.session_date:
+            raise ValueError("session_close_at is before the session date")
+        if self.published_at < self.session_close_at:
+            raise ValueError("a bar cannot be published before its session closes")
+        if self.fetched_at < self.published_at:
+            raise ValueError("fetched_at cannot precede published_at")
+        if self.high is not None and self.low is not None:
+            if self.high < self.low:
+                raise ValueError("high is below low")
+            for name in ("open", "close"):
+                px = getattr(self, name)
+                if px is not None and not self.low <= px <= self.high:
+                    raise ValueError(f"{name} lies outside the low-high range")
+        return self
+
+    @property
+    def first_usable_at(self) -> datetime:
+        return max(self.published_at, self.fetched_at)
+
+
+class ImpliedMapping(str, Enum):
+    EXACT = "exact"  # the market resolves on the hypothesis's own rule and window
+    PROXY = "proxy"  # a related market; the gap test treats it as weaker
+
+
+class ImpliedMethod(str, Enum):
+    MID = "mid"
+    LAST = "last"
+    SETTLEMENT = "settlement"
+    MODEL = "model"  # e.g. derived from futures or options; needs a note
+
+
+class ImpliedProbability(BaseModel):
+    """A market-implied probability (Pi) for one registered hypothesis."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    hypothesis_id: str
+    source_id: str
+    market_id: str = Field(min_length=1, max_length=256)
+    outcome: str = Field(min_length=1, max_length=128)
+    mapping: ImpliedMapping
+    method: ImpliedMethod
+    probability: float = Field(ge=0, le=1)
+    bid: float | None = Field(default=None, ge=0, le=1)
+    ask: float | None = Field(default=None, ge=0, le=1)
+    volume: float | None = Field(default=None, ge=0)
+    open_interest: float | None = Field(default=None, ge=0)
+    quoted_at: datetime
+    fetched_at: datetime
+    method_note: str = Field(default="", max_length=1000)
+    revision_ref: str = Field(min_length=1, max_length=256)
+
+    @field_validator("hypothesis_id", "source_id")
+    @classmethod
+    def _ids(cls, value, info):
+        return _slug(value, info.field_name)
+
+    @field_validator("quoted_at", "fetched_at", mode="before")
+    @classmethod
+    def _timestamps(cls, value, info):
+        return _aware_utc(value, info.field_name)
+
+    @field_validator("probability", "bid", "ask", "volume", "open_interest")
+    @classmethod
+    def _finite_numbers(cls, value, info):
+        return _finite(value, info.field_name)
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.fetched_at < self.quoted_at:
+            raise ValueError("fetched_at cannot precede quoted_at")
+        if self.bid is not None and self.ask is not None:
+            if self.bid > self.ask:
+                raise ValueError("bid is above ask")
+            if self.method is ImpliedMethod.MID and not (
+                self.bid <= self.probability <= self.ask
+            ):
+                raise ValueError("a mid probability must lie between bid and ask")
+        if self.method is ImpliedMethod.MID and (self.bid is None or self.ask is None):
+            raise ValueError("a mid probability needs both bid and ask")
+        needs_note = self.mapping is ImpliedMapping.PROXY or self.method is ImpliedMethod.MODEL
+        if needs_note and not self.method_note.strip():
+            raise ValueError("a proxy mapping or model method needs a method_note")
+        return self
+
+    @property
+    def first_usable_at(self) -> datetime:
+        return self.fetched_at
+
+
+class HoldingPosition(BaseModel):
+    """One position in one account at a valuation time.
+
+    Holdings are always private: a dataset of this kind can never be public or
+    redistributable (enforced by :class:`DatasetDescriptor`).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    account_id: str
+    instrument_id: str
+    quantity: float
+    market_value: float | None = None
+    currency: str = "USD"
+    valued_at: datetime
+    fetched_at: datetime
+    synthetic: StrictBool = False
+    revision_ref: str = Field(min_length=1, max_length=256)
+
+    @field_validator("account_id")
+    @classmethod
+    def _account(cls, value):
+        return _slug(value, "account_id")
+
+    @field_validator("instrument_id")
+    @classmethod
+    def _symbol(cls, value):
+        return _instrument(value, "instrument_id")
+
+    @field_validator("currency")
+    @classmethod
+    def _ccy(cls, value):
+        return _currency(value)
+
+    @field_validator("valued_at", "fetched_at", mode="before")
+    @classmethod
+    def _timestamps(cls, value, info):
+        return _aware_utc(value, info.field_name)
+
+    @field_validator("quantity", "market_value")
+    @classmethod
+    def _finite_numbers(cls, value, info):
+        return _finite(value, info.field_name)
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.fetched_at < self.valued_at:
+            raise ValueError("fetched_at cannot precede valued_at")
+        if self.market_value is not None and self.quantity == 0 and self.market_value != 0:
+            raise ValueError("a zero quantity cannot carry a market value")
+        return self
+
+
+class SourceClass(str, Enum):
+    OFFICIAL = "official"
+    WIRE = "wire"
+    MAJOR_OUTLET = "major_outlet"
+    ANALYST = "analyst"
+    INDIVIDUAL = "individual"
+    ANONYMOUS = "anonymous"
+
+
+class SourceProfile(BaseModel):
+    """A source's class and the starting weight a person set for it.
+
+    This is the prior only. Learned weights are research output, refit inside
+    training folds, and never written back into a profile.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_id: str
+    source_class: SourceClass
+    prior_weight: float = Field(gt=0, le=1)
+    topic: str | None = None
+    valid_from: datetime
+    set_by: str = Field(min_length=1, max_length=128)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("source_id")
+    @classmethod
+    def _source_slug(cls, value):
+        return _slug(value, "source_id")
+
+    @field_validator("topic")
+    @classmethod
+    def _topic_slug(cls, value):
+        return None if value is None else _slug(value, "topic")
+
+    @field_validator("valid_from", mode="before")
+    @classmethod
+    def _timestamp(cls, value):
+        return _aware_utc(value, "valid_from")
+
+    @field_validator("prior_weight")
+    @classmethod
+    def _finite_weight(cls, value):
+        return _finite(value, "prior_weight")
+
+
 RECORD_MODELS: dict[RecordKind, type[BaseModel]] = {
     RecordKind.NEWS_EVENT: NewsEvent,
     RecordKind.OBSERVATION: VintageValue,
     RecordKind.CONTENT_ITEM: ContentItem,
     RecordKind.CLAIM: Claim,
     RecordKind.STANCE_OBSERVATION: StanceObservation,
+    RecordKind.PRICE_BAR: PriceBar,
+    RecordKind.IMPLIED_PROBABILITY: ImpliedProbability,
+    RecordKind.HOLDING_POSITION: HoldingPosition,
+    RecordKind.SOURCE_PROFILE: SourceProfile,
 }
 
 
@@ -420,6 +715,10 @@ class DatasetDescriptor(BaseModel):
                 raise ValueError("a private dataset cannot be redistributable")
             if self.license_id.strip().lower() in _UNKNOWN_LICENSES:
                 raise ValueError("redistribution requires a known license_id")
+        if self.record_kind is RecordKind.HOLDING_POSITION and (
+            self.visibility is not Visibility.PRIVATE
+        ):
+            raise ValueError("holdings datasets must be private")
         return self
 
     @property

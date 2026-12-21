@@ -1,0 +1,101 @@
+{
+  "$id": "rfa/research-exploration/1/strategy-returns.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Daily output of the backtest flow for one strategy.\n\n``gross`` is the return before trading costs, ``turnover`` the traded\nfraction of capital that day; net = gross - turnover * cost_bps / 1e4.",
+  "properties": {
+    "cost_bps": {
+      "maximum": 1000,
+      "minimum": 0,
+      "title": "Cost Bps",
+      "type": "number"
+    },
+    "data_panel_sha256": {
+      "default": "",
+      "title": "Data Panel Sha256",
+      "type": "string"
+    },
+    "dates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Dates",
+      "type": "array"
+    },
+    "engine": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Engine",
+      "type": "string"
+    },
+    "engine_config_sha256": {
+      "title": "Engine Config Sha256",
+      "type": "string"
+    },
+    "evidence_kind": {
+      "default": "synthetic",
+      "enum": [
+        "synthetic",
+        "replication",
+        "post_publication_oos"
+      ],
+      "title": "Evidence Kind",
+      "type": "string"
+    },
+    "gross": {
+      "items": {
+        "type": "number"
+      },
+      "title": "Gross",
+      "type": "array"
+    },
+    "lineage_sha256": {
+      "default": "",
+      "title": "Lineage Sha256",
+      "type": "string"
+    },
+    "role": {
+      "enum": [
+        "candidate",
+        "production",
+        "baseline"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "rfa/strategy-returns/1",
+      "default": "rfa/strategy-returns/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "spec_sha256": {
+      "default": "",
+      "title": "Spec Sha256",
+      "type": "string"
+    },
+    "strategy_id": {
+      "title": "Strategy Id",
+      "type": "string"
+    },
+    "turnover": {
+      "items": {
+        "type": "number"
+      },
+      "title": "Turnover",
+      "type": "array"
+    }
+  },
+  "required": [
+    "strategy_id",
+    "role",
+    "dates",
+    "gross",
+    "turnover",
+    "cost_bps",
+    "engine",
+    "engine_config_sha256"
+  ],
+  "title": "StrategyReturns",
+  "type": "object"
+}
