@@ -14,6 +14,8 @@ N. These helpers make the bar rise with the number of trials:
 * ``holm_adjust``: Holm step-down adjustment of a family of p-values.
 * ``block_bootstrap_pvalue``: one-sided paired block-bootstrap p-value for a
   positive mean difference, keeping serial dependence within blocks.
+* ``paired_block_bootstrap_pvalue``: the same for any statistic of two
+  aligned series (e.g. a drawdown difference), resampling both together.
 * ``cost_stress``: net performance at multiples of the assumed cost and the
   break-even cost.
 
@@ -164,6 +166,51 @@ def block_bootstrap_pvalue(
     observed = float(d.mean())
     p = (1 + int((means >= observed).sum())) / (n_boot + 1)
     return {"mean": observed, "p_value": float(p), "n": n, "block": block}
+
+
+def paired_block_bootstrap_pvalue(
+    x: Sequence[float],
+    y: Sequence[float],
+    statistic,
+    block: int = 21,
+    n_boot: int = 2000,
+    seed: int = 0,
+    tol: float = 1e-12,
+) -> dict:
+    """One-sided p-value for ``statistic(x, y) > 0`` by a paired moving-block bootstrap.
+
+    Both series are resampled with the same block starts, so their
+    dependence is kept. The p-value is the share of resamples whose
+    statistic is not above ``tol`` (percentile bootstrap): unlike the
+    re-centred form used for a mean, it stays sensible for skewed path
+    statistics such as a drawdown difference. A resample whose statistic is
+    not finite counts against the claim.
+    """
+    a = _finite_array(x, "x")
+    b = _finite_array(y, "y")
+    n = len(a)
+    if len(b) != n:
+        raise ValueError("paired series must be aligned")
+    if type(block) is not int or block < 1 or type(n_boot) is not int or n_boot < 99:
+        raise ValueError("invalid bootstrap controls")
+    observed = float(statistic(a, b)) if n else math.nan
+    if n < 2 * block or not math.isfinite(observed):
+        return {"statistic": observed if math.isfinite(observed) else None,
+                "p_value": 1.0, "n": n, "block": block,
+                "note": "too few observations" if n < 2 * block else "statistic not finite"}
+    if n * n_boot > 50_000_000:
+        raise ValueError("bootstrap exceeds bounded work budget")
+    rng = np.random.default_rng(seed)
+    nb = math.ceil(n / block)
+    exceed = 0
+    for _ in range(n_boot):
+        starts = rng.integers(0, n - block + 1, nb)
+        idx = (starts[:, None] + np.arange(block)[None, :]).ravel()[:n]
+        s = float(statistic(a[idx], b[idx]))
+        if not math.isfinite(s) or s <= tol:
+            exceed += 1
+    p = (1 + exceed) / (n_boot + 1)
+    return {"statistic": observed, "p_value": float(p), "n": n, "block": block}
 
 
 def max_drawdown(returns: Sequence[float]) -> float:

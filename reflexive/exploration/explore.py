@@ -17,7 +17,9 @@ For each spec:
    calendar. The baseline should match the candidate's net exposure (cash
    for a market-neutral spec), so it may be given per spec. The
    unconditional fate uses ``papers.fates`` with the trial budget (prior
-   trials plus this run's specs) and Holm across the run.
+   trials plus this run's specs) and Holm across the run. A spec given an
+   entry in ``overlay_comparators`` is judged as a risk overlay against that
+   series (the same book under the sizing it would replace; paper-fate/2).
 6. Conditions and production comparisons, then the verdict, then bounded
    evolution proposals.
 
@@ -43,6 +45,7 @@ from ..research.papers.fates import (
     EvidenceBundle,
     Fate,
     FateRecommendation,
+    OverlayComparator,
     assess,
     decide_family,
 )
@@ -133,7 +136,8 @@ def _prepare(
 
 
 def _evidence(w: _Work, baseline: StrategyReturns,
-              production: Sequence[ProductionStrategy]) -> None:
+              production: Sequence[ProductionStrategy],
+              comparator: StrategyReturns | None = None) -> None:
     spec, r = w.spec, w.returns
     assert r is not None
     if r.role != "candidate" or r.strategy_id != spec.spec_id or r.spec_sha256 != spec.sha256():
@@ -147,7 +151,12 @@ def _evidence(w: _Work, baseline: StrategyReturns,
     if r.evidence_kind != "replication" and r.dates and r.dates[0] < holdout:
         w.early.append("IN_SAMPLE_EVIDENCE")
         return
-    al = align(r, baseline, production)
+    if comparator is not None and (
+        comparator.cost_bps != r.cost_bps or comparator.evidence_kind != r.evidence_kind
+    ):
+        w.early.append("OVERLAY_COMPARATOR_MISMATCH")
+        return
+    al = align(r, baseline, production, comparator)
     w.aligned = al
     start = (al.dates[0] if al.dates else holdout) if r.evidence_kind == "replication" else holdout
     w.evidence = EvidenceBundle(
@@ -164,6 +173,13 @@ def _evidence(w: _Work, baseline: StrategyReturns,
         data_panel_sha256=r.data_panel_sha256,
         evidence_kind=r.evidence_kind,
         lineage_sha256=r.lineage_sha256,
+        overlay_comparator=(
+            None if comparator is None else OverlayComparator(
+                name=comparator.strategy_id,
+                gross=tuple(float(x) for x in al.comparator_gross),
+                turnover=tuple(float(x) for x in al.comparator_turnover),
+            )
+        ),
     )
 
 
@@ -180,6 +196,7 @@ def explore(
     prior_trial_count: int = 0,
     prior_trial_sharpes: Sequence[float] = (),
     library: Sequence[PaperDigest] = (),
+    overlay_comparators: Mapping[str, StrategyReturns] | None = None,
     policy: ExplorationPolicy | None = None,
     evolution_policy: EvolutionPolicy | None = None,
     now: str | None = None,
@@ -196,9 +213,15 @@ def explore(
         raise ValueError(f"no baseline for specs: {missing}")
     if any(b.role != "baseline" for b in baselines.values()):
         raise ValueError("baseline returns must have role 'baseline'")
+    comparators = dict(overlay_comparators or {})
+    if any(c.role != "baseline" for c in comparators.values()):
+        raise ValueError("overlay comparator returns must have role 'baseline'")
     ids = [s.spec_id for s in specs]
     if len(ids) != len(set(ids)):
         raise ValueError("spec ids must be unique within a run")
+    unknown = sorted(set(comparators) - set(ids))
+    if unknown:
+        raise ValueError(f"overlay comparators for unknown specs: {unknown}")
 
     work = [_prepare(s, digests, paper_texts) for s in specs]
     for w in work:
@@ -209,7 +232,8 @@ def explore(
         except EvaluationRejected as exc:
             w.early += list(exc.reason_codes) or ["EVALUATION_REJECTED"]
             continue
-        _evidence(w, baselines[w.spec.spec_id], production)
+        _evidence(w, baselines[w.spec.spec_id], production,
+                  comparators.get(w.spec.spec_id))
 
     n_trials = max(prior_trial_count + len(specs), 1)
     evaluated = [w for w in work if not w.early and w.evidence is not None]
@@ -263,6 +287,8 @@ def explore(
         "proposals": [p.proposal_id for p in proposals],
         "live_effect": False,
     }
+    if comparators:  # absent otherwise, so earlier runs keep their digest
+        manifest["overlay_specs"] = sorted(comparators)
     digest = hashlib.sha256(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
