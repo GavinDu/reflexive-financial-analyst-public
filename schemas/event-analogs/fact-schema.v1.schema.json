@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "FactDimension": {
+      "additionalProperties": false,
+      "description": "One axis of the fact space, e.g. ``actor.fed`` or ``backdrop.vix``.",
+      "properties": {
+        "absent_means": {
+          "default": "unknown",
+          "enum": [
+            "unknown",
+            "false"
+          ],
+          "title": "Absent Means",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "flag",
+            "category",
+            "number"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "event",
+            "backdrop"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "role",
+        "kind",
+        "description"
+      ],
+      "title": "FactDimension",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/event-analogs/1/fact-schema.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The versioned list of facts an event is broken into.",
+  "properties": {
+    "dimensions": {
+      "items": {
+        "$ref": "#/$defs/FactDimension"
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Dimensions",
+      "type": "array"
+    },
+    "schema_id": {
+      "title": "Schema Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_id",
+    "version",
+    "dimensions"
+  ],
+  "title": "FactSchema",
+  "type": "object"
+}

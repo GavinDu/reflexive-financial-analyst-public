@@ -39,6 +39,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.probability_contract",
         "reflexive.research.papers.intake",
         "reflexive.exploration.contracts",
+        "reflexive.event_analogs.contracts",
     ),
     # Pure functions with no internal imports.
     "shared_tools": (
@@ -67,6 +68,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "sandbox_candidates": ("reflexive.research.sandbox_candidates",),
     "exploration": ("reflexive.exploration",),
+    "event_analogs": ("reflexive.event_analogs",),
     "allocation": ("reflexive.research.allocator",),
     "registry": ("reflexive.research.registry",),
     "approval_gate": (
@@ -92,6 +94,7 @@ ALLOWED: dict[str, set[str] | None] = {
                          "data_contracts", "data_adapters", "shared_tools", "registry"},
     "sandbox_candidates": set(),
     "exploration": {"exploration", "research_contracts", "paper_pipeline", "shared_tools"},
+    "event_analogs": {"event_analogs", "research_contracts", "data_contracts", "shared_tools"},
     "allocation": {"allocation", "research_contracts", "shared_tools"},
     "registry": None,
     "approval_gate": None,
@@ -129,10 +132,12 @@ CONTRACT_FILES_WITH_STORE = {
 TRANSITIVE_FORBIDDEN: dict[str, set[str]] = {
     "exploration": {"data_adapters", "registry", "approval_gate", "allocation",
                     "belief", "belief_game", "backtest", "paper_evaluators"},
+    "event_analogs": {"data_adapters", "registry", "approval_gate", "allocation",
+                      "exploration", "paper_pipeline", "paper_evaluators"},
     "allocation": {"data_adapters", "registry", "approval_gate", "exploration",
-                   "paper_pipeline", "paper_evaluators", "belief", "belief_game"},
+                   "event_analogs", "paper_pipeline", "paper_evaluators", "belief", "belief_game"},
     "research_contracts": {"data_adapters", "registry", "approval_gate", "exploration",
-                           "paper_pipeline", "paper_evaluators", "belief", "belief_game",
+                           "event_analogs", "paper_pipeline", "paper_evaluators", "belief", "belief_game",
                            "backtest", "allocation"},
 }
 
@@ -206,7 +211,8 @@ def test_every_mapped_prefix_exists_or_is_reserved():
 
 def test_research_stack_files_are_all_mapped():
     for m in _modules():
-        if m.startswith(("reflexive.exploration", "reflexive.research.papers")):
+        if m.startswith(("reflexive.exploration", "reflexive.event_analogs",
+                         "reflexive.research.papers")):
             assert group_of(m) is not None, m
 
 

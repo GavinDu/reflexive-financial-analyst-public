@@ -1,0 +1,76 @@
+{
+  "$defs": {
+    "NumberLimit": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "high": {
+          "title": "High",
+          "type": "number"
+        },
+        "low": {
+          "title": "Low",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "low",
+        "high"
+      ],
+      "title": "NumberLimit",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/event-analogs/1/study-boundary.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Limits a person sets on what counts as the same kind of event.\n\n``must_share`` facts have to match exactly, ``must_not_have`` flags must be\nabsent, and ``limits`` bound a number. Similarity then ranks what is left.",
+  "properties": {
+    "limits": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/NumberLimit"
+      },
+      "maxItems": 50,
+      "title": "Limits",
+      "type": "array"
+    },
+    "must_not_have": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Must Not Have",
+      "type": "array"
+    },
+    "must_share": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Must Share",
+      "type": "array"
+    },
+    "not_before": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Not Before"
+    }
+  },
+  "title": "StudyBoundary",
+  "type": "object"
+}
