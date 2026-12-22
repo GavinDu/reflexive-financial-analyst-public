@@ -17,6 +17,40 @@ check. The rule, in order:
 6. Standalone edge and low correlation with main -> KEEP_INDEPENDENT
 7. Otherwise                                    -> DISCARD (REDUNDANT_WITH_MAIN)
 
+Policy versions. ``paper-fate/1`` is the rule above. ``paper-fate/2``
+(docs/FATE_VALUE_AND_RUST_CORE.md, decided 2026-12-20) changes two things:
+
+* Step 5 tests compounded value, not the mean return: the mean of
+  ``log(1 + blended) - log(1 + main)`` must be > 0 (same block bootstrap,
+  same Holm family, same drawdown limit). Its sum is the log of the final
+  value ratio of the book with the candidate layered on against the book
+  alone, so the test is on compounded holding value.
+* Risk overlays get their own path. A candidate that declares an
+  ``overlay_comparator`` (the same book under the sizing the overlay would
+  replace) does not claim a return edge, so steps 4-6 do not apply to it.
+  Instead, with the comparator scaled to the candidate's realised
+  volatility (so lower exposure alone earns nothing):
+
+  4'. its downside semivariance (mean squared loss on losing days) must be
+      lower: at the same total volatility, less of it falls on down days
+      (paired block bootstrap); its daily log growth must not fall short by
+      more than ``overlay_growth_margin`` a year (non-inferiority, same
+      bootstrap); both must hold, and the larger p-value is Holm-adjusted
+      across the day's overlays. Its max drawdown must also be no deeper
+      than the matched comparator's            -> INTEGRATE (replace sizing)
+  Otherwise                                     -> DISCARD (NO_USABLE_EDGE)
+
+  Why not test max drawdown directly: it is set by one or two episodes, and
+  a sizing rule unrelated to risk is shallow in the worst one about half the
+  time by luck. In a check with sizing unrelated to the crash state, a
+  bootstrap test on max drawdown credited 20-23% of such overlays at a 5%
+  gate; the downside-semivariance test credited 5%. Drawdown is reported
+  and must not be worse; the tested claim is the per-day one.
+  Step 3 for an overlay: the growth shortfall must stay inside the margin
+  at the stressed cost, or it is COST_FRAGILE.
+
+``paper-fate/1`` recommendations keep their version; nothing is re-decided.
+
 A recommendation never changes anything by itself (``live_effect`` is
 always False). INTEGRATE and KEEP_INDEPENDENT need a human approval
 (papers.approval) before anything runs outside the sandbox.
@@ -41,6 +75,7 @@ from ..selection_bias import (
     deflated_sharpe_ratio,
     holm_adjust,
     max_drawdown,
+    paired_block_bootstrap_pvalue,
     sharpe_moments,
 )
 
@@ -52,9 +87,12 @@ class Fate(StrEnum):
     DISCARD = "discard"
 
 
+FATE_VERSIONS = ("paper-fate/1", "paper-fate/2")
+
+
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    version: str = "paper-fate/1"
+    version: Literal["paper-fate/1", "paper-fate/2"] = "paper-fate/2"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -65,6 +103,25 @@ class FatePolicy(BaseModel):
     block_days: int = Field(default=21, ge=1)
     n_boot: int = Field(default=2000, ge=199, le=20_000)
     seed: int = Field(default=0, ge=0)
+    # paper-fate/2 risk overlays: annual log growth an overlay may give up
+    # against its volatility-matched comparator and still count as "same
+    # return".
+    overlay_growth_margin: float = Field(default=0.005, ge=0, le=0.05)
+
+
+class OverlayComparator(BaseModel):
+    """The book under the sizing a risk overlay would replace, same dates.
+
+    Same units as the candidate: daily gross return and traded fraction of
+    capital, costed at the bundle's ``cost_bps``.
+    """
+
+    model_config = ConfigDict(
+        frozen=True, strict=True, extra="forbid", allow_inf_nan=False
+    )
+    name: str = Field(min_length=1, max_length=120)
+    gross: tuple[float, ...]
+    turnover: tuple[float, ...]
 
 
 class EvidenceBundle(BaseModel):
@@ -97,6 +154,9 @@ class EvidenceBundle(BaseModel):
     # lineage may say post_publication_oos.
     evidence_kind: Literal["synthetic", "replication", "post_publication_oos"] = "synthetic"
     lineage_sha256: str = ""
+    # Present only for a risk overlay (paper-fate/2). Left out of the digest
+    # when absent, so bundles from before this field hash as they did.
+    overlay_comparator: OverlayComparator | None = None
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -121,11 +181,21 @@ class EvidenceBundle(BaseModel):
             raise ValueError(
                 "post-publication evidence needs a data panel digest and a lineage digest"
             )
+        c = self.overlay_comparator
+        if c is not None:
+            if not (len(c.gross) == len(c.turnover) == n):
+                raise ValueError("overlay comparator must be aligned to dates")
+            if any(t < 0 for t in c.turnover):
+                raise ValueError("turnover must be non-negative")
+            if any(r < -1 for r in c.gross):
+                raise ValueError("returns below -100% are not realizable")
         return self
 
     def sha256(self) -> str:
-        raw = json.dumps(self.model_dump(mode="json"), sort_keys=True,
-                         separators=(",", ":"))
+        d = self.model_dump(mode="json")
+        if d.get("overlay_comparator") is None:
+            d.pop("overlay_comparator", None)
+        raw = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -141,6 +211,10 @@ class Assessment(BaseModel):
     p_incremental: float
     corr_with_main: float | None
     drawdown_worsening: float | None
+    policy_version: str = ""
+    # Risk overlays only (paper-fate/2): max of the drawdown and growth
+    # p-values (both must hold); None for every other candidate.
+    p_overlay: float | None = None
 
 
 class FateRecommendation(BaseModel):
@@ -170,6 +244,77 @@ def _clean(v):
     return v
 
 
+def _log_growth(r: np.ndarray) -> np.ndarray | None:
+    """Daily log growth, or None if any day wipes the path out."""
+    return None if (r <= -1).any() else np.log1p(r)
+
+
+def _vol_match(x: np.ndarray, c: np.ndarray) -> float:
+    """Scale that gives ``c`` the realised volatility of ``x``."""
+    if len(x) < 2:
+        return math.nan
+    sx, sc = float(np.std(x, ddof=1)), float(np.std(c, ddof=1))
+    return sx / sc if sx > 0 and sc > 0 else math.nan
+
+
+def _matched(x: np.ndarray, c: np.ndarray) -> np.ndarray | None:
+    k = _vol_match(x, c)
+    if not math.isfinite(k):
+        return None
+    kc = k * c
+    return None if (kc <= -1).any() or (x <= -1).any() else kc
+
+
+def _overlay_downside_gain(x: np.ndarray, c: np.ndarray) -> float:
+    """Downside semivariance of the vol-matched comparator minus the overlay's (> 0 = overlay better)."""
+    kc = _matched(x, c)
+    if kc is None:
+        return math.nan
+    return float(np.mean(np.minimum(kc, 0.0) ** 2) - np.mean(np.minimum(x, 0.0) ** 2))
+
+
+def _overlay_growth_gap(x: np.ndarray, c: np.ndarray, margin_daily: float) -> float:
+    """Mean daily log growth of the overlay minus the vol-matched comparator, plus the margin."""
+    kc = _matched(x, c)
+    if kc is None:
+        return math.nan
+    return float(np.mean(np.log1p(x) - np.log1p(kc))) + margin_daily
+
+
+def _es(r: np.ndarray, level: float = 0.975) -> float:
+    k = max(round((1 - level) * len(r)), 1)
+    return float(-np.sort(r)[:k].mean()) if len(r) else math.nan
+
+
+def _overlay_metrics(net, cnet, name, policy, margin_daily, risk, growth) -> dict:
+    k = _vol_match(net, cnet)
+    kc = _matched(net, cnet)
+    out = {
+        "comparator": name,
+        "vol_match_scale": k,
+        "growth_margin_annual": policy.overlay_growth_margin,
+        "drawdown_candidate": max_drawdown(net),
+        "drawdown_comparator": max_drawdown(cnet),
+        "es975_candidate": _es(net),
+        "es975_comparator": _es(cnet),
+        "log_growth_annual_candidate": (
+            float(np.mean(np.log1p(net)) * 252) if (net > -1).all() else None),
+        "downside_test": risk,
+        "growth_noninferiority_test": growth,
+    }
+    if kc is not None:
+        out["downside_semivariance_candidate"] = float(np.mean(np.minimum(net, 0.0) ** 2))
+        out["downside_semivariance_comparator_matched"] = float(
+            np.mean(np.minimum(kc, 0.0) ** 2))
+        out["drawdown_comparator_matched"] = max_drawdown(kc)
+        out["es975_comparator_matched"] = _es(kc)
+        out["log_growth_annual_comparator_matched"] = float(np.mean(np.log1p(kc)) * 252)
+        out["drawdown_gain_matched"] = out["drawdown_candidate"] - out["drawdown_comparator_matched"]
+        out["log_growth_gap_annual"] = (
+            (_overlay_growth_gap(net, cnet, margin_daily) - margin_daily) * 252)
+    return out
+
+
 def assess(
     ev: EvidenceBundle,
     *,
@@ -179,6 +324,8 @@ def assess(
 ) -> Assessment:
     """Compute every statistic the fate rule needs. No decision here."""
     policy = policy or FatePolicy()
+    v2 = policy.version == "paper-fate/2"
+    overlay = v2 and ev.overlay_comparator is not None
     hard = []
     n = len(ev.dates)
     if n < policy.min_holdout_days:
@@ -194,12 +341,13 @@ def assess(
     main = np.asarray(ev.main, dtype=float)
     metrics: dict = {"n_days": n, "cost_bps": ev.cost_bps}
     p_alone = p_incr = 1.0
+    p_overlay = None
     corr = dd_worse = None
     if n >= 3:
         stress = cost_stress(g, t, ev.cost_bps, (1.0, policy.cost_stress_multiplier))
         metrics["cost_stress"] = stress
         stressed = stress["by_multiplier"][f"x{policy.cost_stress_multiplier:g}"]
-        if not stressed["annualized_mean"] > 0:
+        if not overlay and not stressed["annualized_mean"] > 0:
             hard.append("COST_FRAGILE")
         dsr = deflated_sharpe_ratio(net, max(n_trials, 1), trial_sharpe_variance)
         metrics["deflated_sharpe"] = dsr
@@ -216,10 +364,25 @@ def assess(
         metrics["excess_vs_baseline"] = excess
         w = policy.integrate_weight
         blended = (1 - w) * main + w * net
-        incr = block_bootstrap_pvalue(
-            blended - main, block=policy.block_days, n_boot=policy.n_boot,
-            seed=policy.seed + 1,
-        )
+        if v2:
+            lg_b, lg_m = _log_growth(blended), _log_growth(main)
+            if lg_b is None or lg_m is None:
+                incr = {"mean": None, "p_value": 1.0, "n": n,
+                        "block": policy.block_days, "note": "a path is wiped out"}
+            else:
+                incr = block_bootstrap_pvalue(
+                    lg_b - lg_m, block=policy.block_days, n_boot=policy.n_boot,
+                    seed=policy.seed + 1,
+                )
+                metrics["value_main_final"] = float(np.exp(lg_m.sum()))
+                metrics["value_blended_final"] = float(np.exp(lg_b.sum()))
+                metrics["value_ratio_final"] = float(np.exp(lg_b.sum() - lg_m.sum()))
+            metrics["log_growth_incremental"] = incr
+        else:
+            incr = block_bootstrap_pvalue(
+                blended - main, block=policy.block_days, n_boot=policy.n_boot,
+                seed=policy.seed + 1,
+            )
         p_incr = incr["p_value"]
         metrics["incremental_vs_main"] = incr
         dd_worse = max_drawdown(main) - max_drawdown(blended)  # >0 = worse
@@ -228,6 +391,36 @@ def assess(
         if np.std(net) > 0 and np.std(main) > 0:
             corr = float(np.corrcoef(net, main)[0, 1])
         metrics["corr_with_main"] = corr
+        if overlay:
+            oc = ev.overlay_comparator
+            cg = np.asarray(oc.gross, dtype=float)
+            ct = np.asarray(oc.turnover, dtype=float)
+            cnet = cg - ct * ev.cost_bps / 1e4
+            md = policy.overlay_growth_margin / 252
+            risk = paired_block_bootstrap_pvalue(
+                net, cnet, _overlay_downside_gain, block=policy.block_days,
+                n_boot=policy.n_boot, seed=policy.seed + 2,
+            )
+            growth = paired_block_bootstrap_pvalue(
+                net, cnet, lambda x, c: _overlay_growth_gap(x, c, md),
+                block=policy.block_days, n_boot=policy.n_boot, seed=policy.seed + 3,
+            )
+            p_overlay = max(risk["p_value"], growth["p_value"])
+            mult = policy.cost_stress_multiplier
+            gap_stressed = _overlay_growth_gap(
+                g - t * ev.cost_bps * mult / 1e4, cg - ct * ev.cost_bps * mult / 1e4, md)
+            # Cost-fragile: inside the margin at the assumed cost, outside it
+            # at the stressed cost. A shortfall at the assumed cost already
+            # fails the growth test and is reported there.
+            if (_overlay_growth_gap(net, cnet, md) > 0) and not gap_stressed > 0:
+                hard.append("COST_FRAGILE")
+            om = _overlay_metrics(net, cnet, oc.name, policy, md, risk, growth)
+            om["growth_gap_stressed_annual"] = (
+                (gap_stressed - md) * 252 if math.isfinite(gap_stressed) else None)
+            om["p_overlay"] = p_overlay
+            metrics["overlay"] = om
+    if overlay and p_overlay is None:
+        p_overlay = 1.0
     return Assessment(
         candidate_id=ev.candidate_id,
         paper_key=ev.paper_key,
@@ -239,7 +432,33 @@ def assess(
         p_incremental=p_incr,
         corr_with_main=corr,
         drawdown_worsening=dd_worse,
+        policy_version=policy.version,
+        p_overlay=p_overlay,
     )
+
+
+def _overlay_fate(a: Assessment, reasons: list[str], p_overlay_adj: float,
+                  policy: FatePolicy) -> Fate:
+    if reasons:
+        return Fate.DISCARD
+    om = a.metrics.get("overlay") or {}
+    dd_gain = om.get("drawdown_gain_matched")
+    dd_ok = dd_gain is not None and dd_gain >= 0
+    if p_overlay_adj < policy.alpha and dd_ok:
+        reasons.append("RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH")
+        return Fate.INTEGRATE
+    reasons.append("NO_USABLE_EDGE")
+    p_risk = (om.get("downside_test") or {}).get("p_value", 1.0)
+    p_growth = (om.get("growth_noninferiority_test") or {}).get("p_value", 1.0)
+    if p_risk >= policy.alpha:
+        reasons.append("OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL")
+    if p_growth >= policy.alpha:
+        reasons.append("OVERLAY_GROWTH_SHORTFALL_NOT_RULED_OUT")
+    if p_risk < policy.alpha and p_growth < policy.alpha and p_overlay_adj >= policy.alpha:
+        reasons.append("NOT_SIGNIFICANT_AFTER_HOLM")
+    if not dd_ok:
+        reasons.append("OVERLAY_DRAWDOWN_DEEPER_AT_MATCHED_VOL")
+    return Fate.DISCARD
 
 
 def decide(
@@ -247,17 +466,25 @@ def decide(
     *,
     p_standalone_adj: float,
     p_incremental_adj: float,
+    p_overlay_adj: float | None = None,
     policy: FatePolicy | None = None,
     now: str | None = None,
 ) -> FateRecommendation:
     """Apply the fate rule to one assessment with family-adjusted p-values."""
     policy = policy or FatePolicy()
+    if a.policy_version and a.policy_version != policy.version:
+        raise ValueError(
+            f"assessment made under {a.policy_version}, decided under {policy.version}")
     reasons: list[str] = list(a.hard_fail)
     dsr = (a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0
     standalone = (
         not reasons and dsr >= policy.dsr_min and p_standalone_adj < policy.alpha
     )
-    if reasons:
+    if a.p_overlay is not None:
+        if p_overlay_adj is None:
+            raise ValueError("a risk overlay needs its family-adjusted overlay p-value")
+        fate = _overlay_fate(a, reasons, p_overlay_adj, policy)
+    elif reasons:
         fate = Fate.DISCARD
     elif not standalone:
         fate = Fate.DISCARD
@@ -287,6 +514,9 @@ def decide(
         "p_incremental_raw": a.p_incremental,
         "p_incremental_holm": p_incremental_adj,
     }
+    if a.p_overlay is not None:
+        metrics["p_overlay_raw"] = a.p_overlay
+        metrics["p_overlay_holm"] = p_overlay_adj
     return FateRecommendation(
         candidate_id=a.candidate_id,
         paper_key=a.paper_key,
@@ -306,12 +536,30 @@ def decide_family(
     policy: FatePolicy | None = None,
     now: str | None = None,
 ) -> list[FateRecommendation]:
-    """Holm-adjust both p-value families across the day's candidates, then decide."""
+    """Holm-adjust each p-value family across the day's candidates, then decide.
+
+    Families: standalone edge and incremental value (return candidates), and
+    under paper-fate/2 the overlay test (risk overlays only).
+    """
     if not assessments:
         return []
-    p1 = holm_adjust([a.p_standalone for a in assessments])
-    p2 = holm_adjust([a.p_incremental for a in assessments])
+    returns = [i for i, a in enumerate(assessments) if a.p_overlay is None]
+    overlays = [i for i, a in enumerate(assessments) if a.p_overlay is not None]
+    p1 = [1.0] * len(assessments)
+    p2 = [1.0] * len(assessments)
+    p3: list[float | None] = [None] * len(assessments)
+    for i, x, y in zip(
+        returns,
+        holm_adjust([assessments[i].p_standalone for i in returns]),
+        holm_adjust([assessments[i].p_incremental for i in returns]),
+        strict=True,
+    ):
+        p1[i], p2[i] = x, y
+    for i, z in zip(overlays, holm_adjust([assessments[i].p_overlay for i in overlays]),
+                    strict=True):
+        p3[i] = z
     return [
-        decide(a, p_standalone_adj=x, p_incremental_adj=y, policy=policy, now=now)
-        for a, x, y in zip(assessments, p1, p2, strict=True)
+        decide(a, p_standalone_adj=x, p_incremental_adj=y, p_overlay_adj=z,
+               policy=policy, now=now)
+        for a, x, y, z in zip(assessments, p1, p2, p3, strict=True)
     ]

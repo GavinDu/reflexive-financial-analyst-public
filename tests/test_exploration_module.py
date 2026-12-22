@@ -459,3 +459,37 @@ def test_baseline_can_be_given_per_spec():
     assert one.verdicts[0].sha256() == per_spec.verdicts[0].sha256()
     with pytest.raises(ValueError, match="no baseline"):
         explore(baseline={"other": cash}, **common)
+
+
+def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
+    """paper-fate/2: a spec with a comparator is judged as an overlay against it."""
+    rng = np.random.default_rng(11)
+    book = rng.normal(0.0004, 0.01, N_DAYS)
+    _, _, p1, _ = _world()
+    spec = _spec()
+    digest = _digest()
+    common = {
+        "asof": date(2026, 12, 19), "specs": [spec], "digests": {digest.paper.key: digest},
+        "paper_texts": {digest.paper.key: PAPER_TEXT},
+        "run_backtest": lambda s: _returns(s.spec_id, "candidate", 0.7 * book, spec=s,
+                                           turnover=0.0),
+        "baseline": _returns("cash", "baseline", [0.0] * N_DAYS, turnover=0.0),
+        "production": [_prod("prod-macro", p1)], "conditions": [_conditions()],
+        "policy": POLICY, "now": NOW,
+    }
+    comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
+    report = explore(overlay_comparators={spec.spec_id: comp}, **common)
+    v = report.verdicts[0]
+    assert v.unconditional["policy_version"] == "paper-fate/2"
+    assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
+    assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)
+    assert "OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL" in v.reason_codes
+    plain = explore(**common)
+    assert "overlay" not in plain.verdicts[0].unconditional
+    assert plain.run_id != report.run_id
+    with pytest.raises(ValueError, match="unknown specs"):
+        explore(overlay_comparators={"other": comp}, **common)
+    other_cost = comp.model_copy(update={"cost_bps": 9.0})
+    bad = explore(overlay_comparators={spec.spec_id: other_cost}, **common)
+    assert bad.verdicts[0].decision == "reject"
+    assert "OVERLAY_COMPARATOR_MISMATCH" in bad.verdicts[0].reason_codes

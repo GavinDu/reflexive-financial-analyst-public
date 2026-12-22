@@ -77,6 +77,7 @@ _HARD_REJECT = {
     "EVALUATED_ON_DISCOVERY_DATA",
     "IN_SAMPLE_EVIDENCE",
     "RETURNS_DO_NOT_MATCH_SPEC",
+    "OVERLAY_COMPARATOR_MISMATCH",
 }
 
 
@@ -309,6 +310,8 @@ def build_verdict(
             "n_days", "net_sharpe_annualized", "baseline_sharpe_annualized",
             "corr_with_main", "drawdown_main", "drawdown_blended",
             "p_standalone_holm", "p_incremental_holm",
+            "value_main_final", "value_blended_final", "value_ratio_final",
+            "p_overlay_holm", "overlay",
         ) if fate.metrics and k in fate.metrics},
         "deflated_sharpe": (fate.metrics or {}).get("deflated_sharpe"),
     }

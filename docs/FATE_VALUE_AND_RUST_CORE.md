@@ -34,6 +34,29 @@ Why the tests stay: one final compounded number from about a year of sessions ca
 - `paper-fate/1` recommendations keep their version and stay valid; nothing is re-decided retroactively.
 - `exploration` reuses the fate rule, so it picks up `paper-fate/2` without its own change.
 
+**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `paper-fate/2` is the default `FatePolicy`, and `FatePolicy(version="paper-fate/1")` still gives the old rule. `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
+
+### Risk overlays (added 2026-12-21, part of `paper-fate/2`)
+
+The 20 Dec paper batch found that the rule could not credit a sizing overlay: the skewed-ES sizing cut drawdown at the same Sharpe but scored "no usable edge", because step 4 asks for a return edge. An overlay does not claim one.
+
+**Contract.** `EvidenceBundle.overlay_comparator` (optional): the same book under the sizing the overlay would replace, as daily gross return and turnover on the bundle's dates and cost. In `exploration.explore`, pass `overlay_comparators={spec_id: StrategyReturns}` (role `baseline`, same cost and evidence kind as the candidate). A bundle without it hashes as before.
+
+**Rule for an overlay.** Steps 1-2 are unchanged. Steps 3-6 are replaced:
+
+| Step | Overlay test |
+|---|---|
+| Matching | Scale the comparator to the overlay's realised volatility. Cutting exposure alone then earns nothing. |
+| Risk | Downside semivariance (mean squared loss on losing days) lower than the matched comparator's: paired block bootstrap, percentile p-value. |
+| Same return | Mean daily log growth no more than `overlay_growth_margin` (0.5% a year) below the matched comparator's: non-inferiority, same bootstrap. |
+| Drawdown | Max drawdown no deeper than the matched comparator's (point estimate). |
+| Cost | If the growth gap is inside the margin at the assumed cost but outside it at the stressed cost: `COST_FRAGILE`. |
+| Family | The larger of the two p-values is Holm-adjusted across the day's overlays (its own family). |
+
+All hold: INTEGRATE (`RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH`), meaning replace the sizing, after human approval. Otherwise DISCARD with `NO_USABLE_EDGE` and the failed parts named. An overlay is never KEEP_INDEPENDENT.
+
+**Why downside semivariance and not max drawdown is the tested statistic.** Max drawdown is set by one or two episodes. In a check with 2-state crash worlds (5 years) and sizing that ignored the crash state, a block-bootstrap test on max drawdown at matched volatility credited 20-23% of those overlays at a 5% gate. The downside-semivariance test credited 5% (200 worlds), and found a planted state-aware overlay in 52% of worlds. Max drawdown and 97.5% ES are still reported, and drawdown must not be worse.
+
 **Open item.** The layering uses a fixed weight, rebalanced daily, as step 5 does today. Layering on the candidate's own reallocation dates instead would need the reallocation path in the contract. That is a later decision.
 
 ## 2. The Rust core lives in this repository

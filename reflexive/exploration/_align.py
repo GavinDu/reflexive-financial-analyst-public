@@ -20,6 +20,9 @@ class Aligned:
     production: dict[str, np.ndarray]
     book: np.ndarray
     dropped_candidate_days: int
+    # Risk overlays only: the book under the sizing the overlay replaces.
+    comparator_gross: np.ndarray | None = None
+    comparator_turnover: np.ndarray | None = None
 
 
 def _pick(series: StrategyReturns, keep: set[str]) -> tuple[np.ndarray, ...]:
@@ -43,6 +46,7 @@ def align(
     candidate: StrategyReturns,
     baseline: StrategyReturns,
     production: Sequence[ProductionStrategy],
+    comparator: StrategyReturns | None = None,
 ) -> Aligned:
     ids = [p.strategy_id for p in production]
     if len(ids) != len(set(ids)):
@@ -50,6 +54,8 @@ def align(
     common = set(candidate.dates) & set(baseline.dates)
     for p in production:
         common &= set(p.returns.dates)
+    if comparator is not None:
+        common &= set(comparator.dates)
     dates = tuple(d for d in candidate.dates if d in common)
     g, t, net = _pick(candidate, common)
     base = _pick(baseline, common)[2]
@@ -59,8 +65,12 @@ def align(
         sum(weights[k] * v for k, v in prod.items())
         if prod else np.zeros(len(dates))
     )
+    cg = ct = None
+    if comparator is not None:
+        cg, ct, _ = _pick(comparator, common)
     return Aligned(
         dates=dates, gross=g, turnover=t, net=net, baseline=base,
         production=prod, book=np.asarray(book, dtype=float),
         dropped_candidate_days=len(candidate.dates) - len(dates),
+        comparator_gross=cg, comparator_turnover=ct,
     )
