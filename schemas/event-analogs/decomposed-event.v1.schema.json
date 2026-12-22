@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "EventFact": {
+      "additionalProperties": false,
+      "description": "One single fact about an event, with when it was known.",
+      "properties": {
+        "basis": {
+          "default": "observed",
+          "enum": [
+            "observed",
+            "assumed"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "known_at": {
+          "format": "date-time",
+          "title": "Known At",
+          "type": "string"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "value",
+        "known_at"
+      ],
+      "title": "EventFact",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/event-analogs/1/decomposed-event.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An event as a set of single facts.\n\n``known_at`` is when a past event was first known, or the study cutoff for\na possible one. ``knowledge_basis`` says how that time was established:\n``first_seen`` is a live record; ``backfill`` is a record collected later\nand dated by its publication time, which can carry hindsight.",
+  "properties": {
+    "event_id": {
+      "title": "Event Id",
+      "type": "string"
+    },
+    "facts": {
+      "items": {
+        "$ref": "#/$defs/EventFact"
+      },
+      "maxItems": 2000,
+      "minItems": 1,
+      "title": "Facts",
+      "type": "array"
+    },
+    "knowledge_basis": {
+      "default": "first_seen",
+      "enum": [
+        "first_seen",
+        "backfill"
+      ],
+      "title": "Knowledge Basis",
+      "type": "string"
+    },
+    "known_at": {
+      "format": "date-time",
+      "title": "Known At",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "past",
+        "possible"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "title",
+    "status",
+    "known_at",
+    "facts"
+  ],
+  "title": "DecomposedEvent",
+  "type": "object"
+}

@@ -1,0 +1,1104 @@
+{
+  "$defs": {
+    "AnalogMatch": {
+      "additionalProperties": false,
+      "description": "A past event close enough to the studied one, and what followed it.\n\nWhat followed is shown for every match, however few there are. It is a\nrecord of single cases; only ``ImpactPath`` and ``BookOutcome`` claim a\nrange, and they need enough separate episodes.",
+      "properties": {
+        "book_return": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Book Return"
+        },
+        "coverage": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Coverage",
+          "type": "number"
+        },
+        "differing_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Differing Facts",
+          "type": "array"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "extra_facts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Extra Facts",
+          "type": "array"
+        },
+        "known_at": {
+          "format": "date-time",
+          "title": "Known At",
+          "type": "string"
+        },
+        "overlaps_with": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overlaps With"
+        },
+        "returns": {
+          "additionalProperties": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Returns",
+          "type": "object"
+        },
+        "shared_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Shared Facts",
+          "type": "array"
+        },
+        "similarity": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Similarity",
+          "type": "number"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "title",
+        "known_at",
+        "similarity",
+        "coverage",
+        "shared_facts",
+        "differing_facts"
+      ],
+      "title": "AnalogMatch",
+      "type": "object"
+    },
+    "BookOutcome": {
+      "additionalProperties": false,
+      "description": "The whole book across the matched episodes, keeping assets together.",
+      "properties": {
+        "best": {
+          "$ref": "#/$defs/OutcomeCase"
+        },
+        "book_value": {
+          "exclusiveMinimum": 0,
+          "title": "Book Value",
+          "type": "number"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "high": {
+          "title": "High",
+          "type": "number"
+        },
+        "horizon": {
+          "minimum": 1,
+          "title": "Horizon",
+          "type": "integer"
+        },
+        "low": {
+          "title": "Low",
+          "type": "number"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "n_down": {
+          "minimum": 0,
+          "title": "N Down",
+          "type": "integer"
+        },
+        "normal_median": {
+          "title": "Normal Median",
+          "type": "number"
+        },
+        "range_level": {
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Range Level",
+          "type": "number"
+        },
+        "worst": {
+          "$ref": "#/$defs/OutcomeCase"
+        }
+      },
+      "required": [
+        "horizon",
+        "book_value",
+        "currency",
+        "n",
+        "n_down",
+        "low",
+        "median",
+        "high",
+        "range_level",
+        "normal_median",
+        "worst",
+        "best"
+      ],
+      "title": "BookOutcome",
+      "type": "object"
+    },
+    "DecomposedEvent": {
+      "additionalProperties": false,
+      "description": "An event as a set of single facts.\n\n``known_at`` is when a past event was first known, or the study cutoff for\na possible one. ``knowledge_basis`` says how that time was established:\n``first_seen`` is a live record; ``backfill`` is a record collected later\nand dated by its publication time, which can carry hindsight.",
+      "properties": {
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/EventFact"
+          },
+          "maxItems": 2000,
+          "minItems": 1,
+          "title": "Facts",
+          "type": "array"
+        },
+        "knowledge_basis": {
+          "default": "first_seen",
+          "enum": [
+            "first_seen",
+            "backfill"
+          ],
+          "title": "Knowledge Basis",
+          "type": "string"
+        },
+        "known_at": {
+          "format": "date-time",
+          "title": "Known At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "past",
+            "possible"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "title",
+        "status",
+        "known_at",
+        "facts"
+      ],
+      "title": "DecomposedEvent",
+      "type": "object"
+    },
+    "EventFact": {
+      "additionalProperties": false,
+      "description": "One single fact about an event, with when it was known.",
+      "properties": {
+        "basis": {
+          "default": "observed",
+          "enum": [
+            "observed",
+            "assumed"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "known_at": {
+          "format": "date-time",
+          "title": "Known At",
+          "type": "string"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "value",
+        "known_at"
+      ],
+      "title": "EventFact",
+      "type": "object"
+    },
+    "FactInfluence": {
+      "additionalProperties": false,
+      "description": "What changes when one fact is left out and the match is redone.",
+      "properties": {
+        "book_median_change": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Book Median Change"
+        },
+        "book_median_without": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Book Median Without"
+        },
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "episodes_without": {
+          "minimum": 0,
+          "title": "Episodes Without",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "episodes_without"
+      ],
+      "title": "FactInfluence",
+      "type": "object"
+    },
+    "FactSupport": {
+      "additionalProperties": false,
+      "description": "How far the matched events speak to one fact of the studied event.",
+      "properties": {
+        "analog_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analog High"
+        },
+        "analog_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analog Low"
+        },
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        },
+        "support": {
+          "enum": [
+            "covered",
+            "partly",
+            "never_seen"
+          ],
+          "title": "Support",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "value",
+        "support",
+        "share"
+      ],
+      "title": "FactSupport",
+      "type": "object"
+    },
+    "HistoryCheck": {
+      "additionalProperties": false,
+      "description": "The same method replayed on past events, each using only its own past.",
+      "properties": {
+        "direction_p_value": {
+          "default": 1.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Direction P Value",
+          "type": "number"
+        },
+        "direction_skill": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Direction Skill"
+        },
+        "n_answered": {
+          "minimum": 0,
+          "title": "N Answered",
+          "type": "integer"
+        },
+        "n_events": {
+          "minimum": 0,
+          "title": "N Events",
+          "type": "integer"
+        },
+        "n_scored": {
+          "minimum": 0,
+          "title": "N Scored",
+          "type": "integer"
+        },
+        "passed": {
+          "default": false,
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "range_hit_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Range Hit Rate"
+        },
+        "range_level": {
+          "title": "Range Level",
+          "type": "number"
+        },
+        "range_skill": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Range Skill"
+        }
+      },
+      "required": [
+        "n_events",
+        "n_answered",
+        "n_scored",
+        "range_level"
+      ],
+      "title": "HistoryCheck",
+      "type": "object"
+    },
+    "ImpactPath": {
+      "additionalProperties": false,
+      "description": "How the effect on one instrument developed over time.",
+      "properties": {
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "move_size_ratio": {
+          "minimum": 0,
+          "title": "Move Size Ratio",
+          "type": "number"
+        },
+        "p_adjusted": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Adjusted",
+          "type": "number"
+        },
+        "p_value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Value",
+          "type": "number"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/ImpactPoint"
+          },
+          "minItems": 1,
+          "title": "Points",
+          "type": "array"
+        },
+        "unusual_until": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unusual Until"
+        }
+      },
+      "required": [
+        "instrument",
+        "points",
+        "move_size_ratio",
+        "p_value",
+        "p_adjusted"
+      ],
+      "title": "ImpactPath",
+      "type": "object"
+    },
+    "ImpactPoint": {
+      "additionalProperties": false,
+      "description": "One instrument, one horizon, over the separate matched episodes.",
+      "properties": {
+        "high": {
+          "title": "High",
+          "type": "number"
+        },
+        "horizon": {
+          "minimum": 1,
+          "title": "Horizon",
+          "type": "integer"
+        },
+        "low": {
+          "title": "Low",
+          "type": "number"
+        },
+        "mean": {
+          "title": "Mean",
+          "type": "number"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "n_down": {
+          "minimum": 0,
+          "title": "N Down",
+          "type": "integer"
+        },
+        "normal_mean": {
+          "title": "Normal Mean",
+          "type": "number"
+        },
+        "placebo_high": {
+          "title": "Placebo High",
+          "type": "number"
+        },
+        "placebo_low": {
+          "title": "Placebo Low",
+          "type": "number"
+        },
+        "range_level": {
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Range Level",
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon",
+        "n",
+        "n_down",
+        "mean",
+        "median",
+        "low",
+        "high",
+        "range_level",
+        "normal_mean",
+        "placebo_low",
+        "placebo_high"
+      ],
+      "title": "ImpactPoint",
+      "type": "object"
+    },
+    "NumberLimit": {
+      "additionalProperties": false,
+      "properties": {
+        "dimension_id": {
+          "title": "Dimension Id",
+          "type": "string"
+        },
+        "high": {
+          "title": "High",
+          "type": "number"
+        },
+        "low": {
+          "title": "Low",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dimension_id",
+        "low",
+        "high"
+      ],
+      "title": "NumberLimit",
+      "type": "object"
+    },
+    "OutcomeCase": {
+      "additionalProperties": false,
+      "properties": {
+        "book_return": {
+          "title": "Book Return",
+          "type": "number"
+        },
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "book_return"
+      ],
+      "title": "OutcomeCase",
+      "type": "object"
+    },
+    "Pick": {
+      "additionalProperties": false,
+      "description": "A research view on one instrument if the event happens.",
+      "properties": {
+        "broker_execution_allowed": {
+          "const": false,
+          "default": false,
+          "title": "Broker Execution Allowed",
+          "type": "boolean"
+        },
+        "conditional_on_event": {
+          "const": true,
+          "default": true,
+          "title": "Conditional On Event",
+          "type": "boolean"
+        },
+        "expected_excess": {
+          "title": "Expected Excess",
+          "type": "number"
+        },
+        "held": {
+          "title": "Held",
+          "type": "boolean"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "status": {
+          "const": "analysis_only",
+          "default": "analysis_only",
+          "title": "Status",
+          "type": "string"
+        },
+        "tilt_pct": {
+          "const": 0,
+          "default": 0,
+          "title": "Tilt Pct",
+          "type": "integer"
+        },
+        "view": {
+          "enum": [
+            "favor",
+            "avoid",
+            "lean_up",
+            "lean_down",
+            "no_view"
+          ],
+          "title": "View",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument",
+        "held",
+        "view",
+        "expected_excess",
+        "score",
+        "reasons"
+      ],
+      "title": "Pick",
+      "type": "object"
+    },
+    "StudyBoundary": {
+      "additionalProperties": false,
+      "description": "Limits a person sets on what counts as the same kind of event.\n\n``must_share`` facts have to match exactly, ``must_not_have`` flags must be\nabsent, and ``limits`` bound a number. Similarity then ranks what is left.",
+      "properties": {
+        "limits": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/NumberLimit"
+          },
+          "maxItems": 50,
+          "title": "Limits",
+          "type": "array"
+        },
+        "must_not_have": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Must Not Have",
+          "type": "array"
+        },
+        "must_share": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Must Share",
+          "type": "array"
+        },
+        "not_before": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Not Before"
+        }
+      },
+      "title": "StudyBoundary",
+      "type": "object"
+    },
+    "StudyPolicy": {
+      "additionalProperties": false,
+      "description": "Every threshold of a study. Set before looking at outcomes.",
+      "properties": {
+        "alpha": {
+          "default": 0.05,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "anchor": {
+          "default": "before_event",
+          "enum": [
+            "before_event",
+            "after_event"
+          ],
+          "title": "Anchor",
+          "type": "string"
+        },
+        "decision_horizon": {
+          "default": 5,
+          "title": "Decision Horizon",
+          "type": "integer"
+        },
+        "event_weight": {
+          "default": 0.7,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Event Weight",
+          "type": "number"
+        },
+        "horizons": {
+          "default": [
+            1,
+            2,
+            3,
+            5,
+            10
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Horizons",
+          "type": "array"
+        },
+        "lean_alpha": {
+          "default": 0.1,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Lean Alpha",
+          "type": "number"
+        },
+        "max_analogs": {
+          "default": 40,
+          "maximum": 500,
+          "minimum": 2,
+          "title": "Max Analogs",
+          "type": "integer"
+        },
+        "min_coverage": {
+          "default": 0.6,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Min Coverage",
+          "type": "number"
+        },
+        "min_episodes": {
+          "default": 9,
+          "maximum": 500,
+          "minimum": 9,
+          "title": "Min Episodes",
+          "type": "integer"
+        },
+        "min_scored": {
+          "default": 20,
+          "minimum": 5,
+          "title": "Min Scored",
+          "type": "integer"
+        },
+        "min_similarity": {
+          "default": 0.5,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Min Similarity",
+          "type": "number"
+        },
+        "n_placebo": {
+          "default": 2000,
+          "maximum": 100000,
+          "minimum": 99,
+          "title": "N Placebo",
+          "type": "integer"
+        },
+        "range_level": {
+          "default": 0.8,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Range Level",
+          "type": "number"
+        },
+        "seed": {
+          "default": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "shrink_episodes": {
+          "default": 10.0,
+          "minimum": 0,
+          "title": "Shrink Episodes",
+          "type": "number"
+        }
+      },
+      "title": "StudyPolicy",
+      "type": "object"
+    },
+    "SupportedBoundary": {
+      "additionalProperties": false,
+      "description": "Where history speaks to this event, and where it stops.",
+      "properties": {
+        "defining_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Defining Facts",
+          "type": "array"
+        },
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/FactSupport"
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "influence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FactInfluence"
+          },
+          "title": "Influence",
+          "type": "array"
+        },
+        "uncovered_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Uncovered Facts",
+          "type": "array"
+        },
+        "unusual_until_session": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unusual Until Session"
+        }
+      },
+      "required": [
+        "defining_facts",
+        "facts",
+        "uncovered_facts"
+      ],
+      "title": "SupportedBoundary",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/event-analogs/1/event-study.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The full answer for one studied event.",
+  "properties": {
+    "asof": {
+      "format": "date-time",
+      "title": "Asof",
+      "type": "string"
+    },
+    "book": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BookOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "boundary": {
+      "$ref": "#/$defs/StudyBoundary"
+    },
+    "contract_version": {
+      "const": "rfa/event-analogs/1",
+      "default": "rfa/event-analogs/1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "data_kind": {
+      "enum": [
+        "real",
+        "synthetic"
+      ],
+      "title": "Data Kind",
+      "type": "string"
+    },
+    "event": {
+      "$ref": "#/$defs/DecomposedEvent"
+    },
+    "fact_schema_ref": {
+      "title": "Fact Schema Ref",
+      "type": "string"
+    },
+    "history_check": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HistoryCheck"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "impacts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ImpactPath"
+      },
+      "title": "Impacts",
+      "type": "array"
+    },
+    "live_effect": {
+      "const": false,
+      "default": false,
+      "title": "Live Effect",
+      "type": "boolean"
+    },
+    "matches": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AnalogMatch"
+      },
+      "title": "Matches",
+      "type": "array"
+    },
+    "n_backfilled": {
+      "minimum": 0,
+      "title": "N Backfilled",
+      "type": "integer"
+    },
+    "n_episodes": {
+      "minimum": 0,
+      "title": "N Episodes",
+      "type": "integer"
+    },
+    "n_library": {
+      "minimum": 0,
+      "title": "N Library",
+      "type": "integer"
+    },
+    "n_mature": {
+      "minimum": 0,
+      "title": "N Mature",
+      "type": "integer"
+    },
+    "notes": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "picks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Pick"
+      },
+      "title": "Picks",
+      "type": "array"
+    },
+    "policy": {
+      "$ref": "#/$defs/StudyPolicy"
+    },
+    "prices_through": {
+      "format": "date-time",
+      "title": "Prices Through",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "no_close_analog",
+        "too_few_episodes",
+        "range_only",
+        "direction_supported"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "supported": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SupportedBoundary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "event",
+    "fact_schema_ref",
+    "asof",
+    "prices_through",
+    "policy",
+    "boundary",
+    "data_kind",
+    "status",
+    "n_library",
+    "n_mature",
+    "n_episodes",
+    "n_backfilled"
+  ],
+  "title": "EventStudy",
+  "type": "object"
+}

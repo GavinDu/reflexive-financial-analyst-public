@@ -1,0 +1,118 @@
+{
+  "$id": "rfa/event-analogs/1/study-policy.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Every threshold of a study. Set before looking at outcomes.",
+  "properties": {
+    "alpha": {
+      "default": 0.05,
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Alpha",
+      "type": "number"
+    },
+    "anchor": {
+      "default": "before_event",
+      "enum": [
+        "before_event",
+        "after_event"
+      ],
+      "title": "Anchor",
+      "type": "string"
+    },
+    "decision_horizon": {
+      "default": 5,
+      "title": "Decision Horizon",
+      "type": "integer"
+    },
+    "event_weight": {
+      "default": 0.7,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Event Weight",
+      "type": "number"
+    },
+    "horizons": {
+      "default": [
+        1,
+        2,
+        3,
+        5,
+        10
+      ],
+      "items": {
+        "type": "integer"
+      },
+      "title": "Horizons",
+      "type": "array"
+    },
+    "lean_alpha": {
+      "default": 0.1,
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Lean Alpha",
+      "type": "number"
+    },
+    "max_analogs": {
+      "default": 40,
+      "maximum": 500,
+      "minimum": 2,
+      "title": "Max Analogs",
+      "type": "integer"
+    },
+    "min_coverage": {
+      "default": 0.6,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Min Coverage",
+      "type": "number"
+    },
+    "min_episodes": {
+      "default": 9,
+      "maximum": 500,
+      "minimum": 9,
+      "title": "Min Episodes",
+      "type": "integer"
+    },
+    "min_scored": {
+      "default": 20,
+      "minimum": 5,
+      "title": "Min Scored",
+      "type": "integer"
+    },
+    "min_similarity": {
+      "default": 0.5,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Min Similarity",
+      "type": "number"
+    },
+    "n_placebo": {
+      "default": 2000,
+      "maximum": 100000,
+      "minimum": 99,
+      "title": "N Placebo",
+      "type": "integer"
+    },
+    "range_level": {
+      "default": 0.8,
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Range Level",
+      "type": "number"
+    },
+    "seed": {
+      "default": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "shrink_episodes": {
+      "default": 10.0,
+      "minimum": 0,
+      "title": "Shrink Episodes",
+      "type": "number"
+    }
+  },
+  "title": "StudyPolicy",
+  "type": "object"
+}
