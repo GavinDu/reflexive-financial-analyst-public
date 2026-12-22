@@ -402,9 +402,20 @@ jobs:
           python -m pip install -e ".[dev,backtest_engines]" pip-audit
           python -m pip check
       - name: Audit resolved installed dependencies
+        env:
+          # Temporary exception for one advisory: CVE-2026-137940, a crash in pillow's
+          # ImageMath. vectorbt pulls pillow in, nothing here calls ImageMath, and the fix
+          # is merged upstream but unreleased (pillow 13.1.0, planned for 2027-01-02).
+          # From this date the audit reports it again. Delete this once 13.1.0 is out.
+          PILLOW_EXCEPTION_ENDS: "2027-01-16"
         run: |
           set -o pipefail
-          pip-audit 2>&1 | tee dependency-audit-output.txt
+          audit_args=()
+          if [[ "$(date -u +%F)" < "$PILLOW_EXCEPTION_ENDS" ]]; then
+            echo "Ignoring CVE-2026-137940 (pillow) until ${PILLOW_EXCEPTION_ENDS}" | tee dependency-audit-output.txt
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          pip-audit "${audit_args[@]}" 2>&1 | tee -a dependency-audit-output.txt
       - name: Upload dependency-audit evidence
         if: always()
         uses: actions/upload-artifact@v6
