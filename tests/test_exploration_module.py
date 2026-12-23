@@ -34,8 +34,8 @@ from reflexive.exploration.grounding import check_grounding, normalize
 from reflexive.exploration.policy import EvolutionPolicy, ExplorationPolicy
 from reflexive.exploration.schemas import export_json_schemas
 from reflexive.research.papers.fates import FatePolicy
-from reflexive.research.skill_contracts import SimplestInput, SkillPanel
 from reflexive.research.papers.intake import PaperRef, screen_ideas
+from reflexive.research.skill_contracts import SimplestInput, SkillPanel
 
 REPO = Path(__file__).resolve().parents[1]
 H = "a" * 64
