@@ -59,6 +59,12 @@ checks need the positions behind the returns, so they run after ``decide``:
 ``papers.skill.apply_checks`` is the step, and ``papers.approval`` refuses a
 ``paper-fate/3`` approval that did not go through it.
 
+A made-up main book (``EvidenceBundle.main_is_synthetic``, docs/research/stand-ins.md)
+decides nothing. Steps 5 to 7 ask how the candidate fits the main book, and a
+made-up one can't say, so a standalone edge is KEEP_INDEPENDENT with
+SYNTHETIC_MAIN_BOOK among its reasons: never INTEGRATE, never
+REDUNDANT_WITH_MAIN. The numbers against that book are still reported.
+
 Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
@@ -197,6 +203,10 @@ class EvidenceBundle(BaseModel):
     # Not part of the evidence digest: the checks record its own digest, and a
     # paper-fate/3 recommendation carries that digest with their answers.
     skill_panel: SkillPanel | None = None
+    # ``main`` is a stand-in for a book nobody supplied (``research.stand_ins``).
+    # Left out of the digest when false, so bundles from before hash as they did.
+    # The simulation bench does not set it: all of its evidence is synthetic.
+    main_is_synthetic: bool = False
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -235,6 +245,8 @@ class EvidenceBundle(BaseModel):
         d = self.model_dump(mode="json", exclude={"skill_panel"})
         if d.get("overlay_comparator") is None:
             d.pop("overlay_comparator", None)
+        if not self.main_is_synthetic:
+            del d["main_is_synthetic"]
         raw = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -255,6 +267,7 @@ class Assessment(BaseModel):
     # Risk overlays only (from paper-fate/2): max of the drawdown and growth
     # p-values (both must hold); None for every other candidate.
     p_overlay: float | None = None
+    main_is_synthetic: bool = False
 
 
 class FateRecommendation(BaseModel):
@@ -474,6 +487,7 @@ def assess(
         drawdown_worsening=dd_worse,
         policy_version=policy.version,
         p_overlay=p_overlay,
+        main_is_synthetic=ev.main_is_synthetic,
     )
 
 
@@ -538,6 +552,9 @@ def decide(
             reasons.append("DEFLATED_SHARPE_BELOW_BAR")
         if p_standalone_adj >= policy.alpha:
             reasons.append("NOT_BETTER_THAN_B1_BASELINE")
+    elif a.main_is_synthetic:
+        fate = Fate.KEEP_INDEPENDENT
+        reasons.append("STANDALONE_EDGE")
     elif (
         p_incremental_adj < policy.alpha
         and a.drawdown_worsening is not None
@@ -561,6 +578,10 @@ def decide(
     if a.p_overlay is not None:
         metrics["p_overlay_raw"] = a.p_overlay
         metrics["p_overlay_holm"] = p_overlay_adj
+    if a.main_is_synthetic:
+        metrics["main_is_synthetic"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("SYNTHETIC_MAIN_BOOK")
     return FateRecommendation(
         candidate_id=a.candidate_id,
         paper_key=a.paper_key,

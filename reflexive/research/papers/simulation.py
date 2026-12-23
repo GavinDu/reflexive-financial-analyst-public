@@ -70,6 +70,7 @@ from data_loader.providers.contract import DataProvider, select_snapshots_asof
 
 from ..registry import Candidate
 from ..skill_contracts import SimplestInput, SkillPanel
+from ..stand_ins import baseline_exposure, equal_weight, synthetic_holdings
 from .errors import EvaluationRejected
 from .fates import EvidenceBundle, FatePolicy
 from .intake import IdeaSpec
@@ -267,29 +268,6 @@ def synthetic_prices(
     return pd.DataFrame(close, index=dates, columns=list(tickers))
 
 
-def synthetic_holdings(
-    dates: pd.DatetimeIndex, tickers: Sequence[str], *, seed: int = 0,
-    n_names: int | None = None, rebalance_days: int = 21, cash: float = 0.05,
-) -> pd.DataFrame:
-    """Long-only main-flow position weights, re-drawn every ``rebalance_days``.
-
-    Each rebalance holds ``n_names`` tickers with Dirichlet weights summing to
-    ``1 - cash``; weights stay fixed between rebalances.
-    """
-    rng = np.random.default_rng(seed)
-    m = len(tickers)
-    k = max(1, min(n_names or max(m // 2, 1), m))
-    w = np.zeros((len(dates), m))
-    current = np.zeros(m)
-    for i in range(len(dates)):
-        if i % max(rebalance_days, 1) == 0:
-            current = np.zeros(m)
-            pick = rng.choice(m, size=k, replace=False)
-            current[pick] = rng.dirichlet(np.ones(k)) * (1.0 - cash)
-        w[i] = current
-    return pd.DataFrame(w, index=dates, columns=list(tickers))
-
-
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
                      ) -> tuple[pd.Series, pd.Series]:
     """Gross return and turnover; weights at a close earn the next session."""
@@ -316,28 +294,6 @@ def reallocation_log(value: pd.Series, turnover: pd.Series) -> pd.DataFrame:
     """Holding value right after each session that reallocated."""
     mask = turnover > 1e-12
     return pd.DataFrame({"value": value[mask], "turnover": turnover[mask]})
-
-
-def equal_weight(close: pd.DataFrame, gross_exposure: float = 1.0,
-                 rebalance_days: int = 21) -> pd.DataFrame:
-    w = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
-    w.iloc[::max(rebalance_days, 1)] = gross_exposure / max(close.shape[1], 1)
-    return w.ffill().fillna(0.0)
-
-
-def baseline_exposure(weights: pd.DataFrame, *, tolerance: float = 0.05) -> float:
-    """Net exposure for the B1 baseline: the candidate's mean net weight.
-
-    A mean net weight within ``tolerance`` of zero counts as market neutral
-    and gets a cash baseline (0.0). Choice recorded 2026-12-19: match the
-    exposure, so market-neutral strategies are compared with cash.
-    """
-    if weights.empty:
-        return 0.0
-    net = float(weights.sum(axis=1).mean())
-    if not np.isfinite(net) or abs(net) <= tolerance:
-        return 0.0
-    return net
 
 
 def _frame_sha(df: pd.DataFrame) -> str:

@@ -169,6 +169,8 @@ def integrate_into_main(
     """Promote an approved INTEGRATE recommendation into the live feature set."""
     if rec.fate != Fate.INTEGRATE:
         raise PermissionError("only an INTEGRATE recommendation can enter the main flow")
+    if rec.metrics.get("main_is_synthetic"):  # an overlay judged beside a made-up book
+        raise PermissionError("evidence with a made-up main book cannot enter the main flow")
     auth = authorize_fate(rec, store, policy)
     cand = registry.get(rec.candidate_id)
     if cand.status != "backtested" or not cand.report_path:

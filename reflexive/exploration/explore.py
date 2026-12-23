@@ -28,6 +28,10 @@ For each spec:
    an approval becomes ``keep_watching`` when one of the three failed or, unless
    ``FatePolicy.check_not_run`` says otherwise, was not run.
 
+A baseline or a production book you did not supply can be filled in with
+``stand_ins`` (docs/research/stand-ins.md). A made-up book decides nothing, and
+every verdict lists what was filled (``ExplorationVerdict.stand_ins``).
+
 A pretrained model that a spec names (``StrategySpec.models``) must have been
 trained before the evidence starts; see ``research.model_training``.
 
@@ -62,6 +66,7 @@ from ..research.papers.sandbox import check_target
 from ..research.papers.skill import run_skill_checks
 from ..research.selection_bias import trial_sharpe_variance
 from ..research.skill_contracts import SkillPanel, SkillPolicy
+from ..research.stand_in_contracts import StandIn, StandIns
 from ._align import Aligned, align
 from .compare import compare_with_production
 from .conditions import analyse_conditions
@@ -75,6 +80,14 @@ from .contracts import (
 from .evolution import EvolutionProposal, propose
 from .grounding import check_grounding
 from .policy import EvolutionPolicy, ExplorationPolicy
+from .stand_ins import (
+    adds_up,
+    baseline_from_positions,
+    baseline_note,
+    book_note,
+    synthetic_book,
+    unlisted_instruments,
+)
 from .verdict import ExplorationVerdict, build_verdict, with_skill_checks
 
 
@@ -108,6 +121,7 @@ class _Work:
     returns: StrategyReturns | None = None
     aligned: Aligned | None = None
     evidence: EvidenceBundle | None = None
+    stand_ins: tuple[StandIn, ...] = ()
 
 
 def _early_fate(spec: StrategySpec, codes: list[str], now: str) -> FateRecommendation:
@@ -184,6 +198,7 @@ def _evidence(w: _Work, baseline: StrategyReturns,
         data_panel_sha256=r.data_panel_sha256,
         evidence_kind=r.evidence_kind,
         lineage_sha256=r.lineage_sha256,
+        main_is_synthetic=any(p.synthetic for p in production),
         overlay_comparator=(
             None if comparator is None else OverlayComparator(
                 name=comparator.strategy_id,
@@ -201,7 +216,7 @@ def explore(
     digests: Mapping[str, PaperDigest],
     paper_texts: Mapping[str, str],
     run_backtest: BacktestRunner,
-    baseline: StrategyReturns | Mapping[str, StrategyReturns],
+    baseline: StrategyReturns | Mapping[str, StrategyReturns] | None = None,
     production: Sequence[ProductionStrategy] = (),
     conditions: Sequence[ConditionSeries] = (),
     prior_trial_count: int = 0,
@@ -213,16 +228,17 @@ def explore(
     now: str | None = None,
     skill_panels: Mapping[str, SkillPanel] | None = None,
     skill_policy: SkillPolicy | None = None,
+    stand_ins: StandIns | None = None,
 ) -> ExplorationReport:
     policy = policy or ExplorationPolicy()
     evolution_policy = evolution_policy or EvolutionPolicy()
     now = now or datetime.now(UTC).isoformat()
     baselines = (
         {s.spec_id: baseline for s in specs} if isinstance(baseline, StrategyReturns)
-        else dict(baseline)
+        else dict(baseline or {})
     )
     missing = [s.spec_id for s in specs if s.spec_id not in baselines]
-    if missing:
+    if missing and stand_ins is None:
         raise ValueError(f"no baseline for specs: {missing}")
     if any(b.role != "baseline" for b in baselines.values()):
         raise ValueError("baseline returns must have role 'baseline'")
@@ -242,6 +258,14 @@ def explore(
             raise ValueError(f"the skill panel for {s.spec_id} was built from another spec")
     if unknown := sorted(set(panels) - set(ids)):
         raise ValueError(f"skill panels for unknown specs: {unknown}")
+    for s in specs:
+        if s.spec_id in missing and (
+                s.spec_id not in panels or unlisted_instruments(s, panels[s.spec_id])):
+            raise ValueError(f"no baseline for {s.spec_id}, and a stand-in needs its skill "
+                             "panel with every instrument of its universe")
+    made_up_book = {p.synthetic for p in production}
+    if len(made_up_book) > 1:
+        raise ValueError("a production book is either real or synthetic, not a mix")
 
     work = [_prepare(s, digests, paper_texts) for s in specs]
     for w in work:
@@ -252,8 +276,16 @@ def explore(
         except EvaluationRejected as exc:
             w.early += list(exc.reason_codes) or ["EVALUATION_REJECTED"]
             continue
-        _evidence(w, baselines[w.spec.spec_id], production,
-                  comparators.get(w.spec.spec_id))
+        sid, book, panel = w.spec.spec_id, production, panels.get(w.spec.spec_id)
+        if sid not in baselines:
+            baselines[sid] = baseline_from_positions(w.returns, panel, stand_ins)
+            w.stand_ins += (baseline_note(baselines[sid]),)
+        if (not book and stand_ins is not None and panel is not None
+                and adds_up(w.returns, panel)):
+            book = (synthetic_book(w.returns, panel, stand_ins, now=now),)
+        if any(p.synthetic for p in book):
+            w.stand_ins += (book_note(book),)
+        _evidence(w, baselines[sid], book, comparators.get(sid))
 
     n_trials = max(prior_trial_count + len(specs), 1)
     evaluated = [w for w in work if not w.early and w.evidence is not None]
@@ -279,7 +311,9 @@ def explore(
         fate = fates.get(w.spec.spec_id) or _early_fate(w.spec, w.early, now)
         al = w.aligned if not w.early else None
         buckets = analyse_conditions(al, conditions, policy) if al else []
-        comps = compare_with_production(al, policy) if al else []
+        # Nothing follows from how it compares with a made-up strategy.
+        comps = (compare_with_production(al, policy)
+                 if al and not w.evidence.main_is_synthetic else [])
         exposure = model_exposure(
             w.spec.models, al.dates, needs_model=w.spec.method_kind == "llm",
             readers=[d.extractor_model for d in w.digests if d.extractor_model],
@@ -290,6 +324,7 @@ def explore(
             grade=w.returns.evidence_kind if w.returns else "synthetic",
             dates=al.dates if al else (), buckets=buckets, production=comps,
             policy=policy, decided_at=now, early_reasons=w.early, exposure=exposure,
+            stand_ins=w.stand_ins,
         )
         if al and policy.version != "exploration/1":
             v = with_skill_checks(v, run_skill_checks(
@@ -325,6 +360,8 @@ def explore(
     }
     if comparators:  # absent otherwise, so earlier runs keep their digest
         manifest["overlay_specs"] = sorted(comparators)
+    if stand_ins is not None:
+        manifest["stand_ins"] = stand_ins.model_dump(mode="json")
     digest = hashlib.sha256(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

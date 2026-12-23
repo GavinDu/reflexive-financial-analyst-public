@@ -45,11 +45,13 @@ What the static test forbids the package to import: `data_loader`, `rfa`, networ
 | `PaperDigest` | a person or an LLM reading the paper | every concept, stated condition and stated failure mode carries a quote and locator; `rationale_tier` A/B/C (from the strategy funnel note); text hash must match `paper.content_sha256` |
 | `StrategySpec` | you, or an evolution proposal | names its papers and concepts; signal code under `sandbox_candidates`; parameters must sit inside the ranges the paper reports; optional condition gates and production overlay; `lineage` records generation, parents and the date of the data it was discovered on |
 | `StrategyReturns` | your backtest flow | daily `gross` and `turnover` on one calendar, the net weight held that day (`exposure`, optional, needed to credit an edge in one condition), `cost_bps`, engine and config digest; candidate returns must name the spec hash; `post_publication_oos` requires data panel and lineage digests |
-| `ProductionStrategy` | your production book | version, code and config digests, book weight, approval time, and its returns over the same window |
+| `ProductionStrategy` | your production book | version, code and config digests, book weight, approval time, and its returns over the same window; `synthetic` marks a made-up book |
 | `SkillPanel` | your backtest flow; without it nothing is put up for approval, unless `check_not_run="allowed"` | the positions and returns behind the candidate's series, and the simplest input's series; must add up to the candidate's returns |
 | `ConditionSeries` | your data (regime classifier, vol bucket, news intensity, ...) | one label per session, each known on an earlier calendar date than the session it describes |
 
 Data requirements name provider record kinds by string (the nine kinds in `data_loader.providers.schema.RecordKind`, including `price_bar`, `implied_probability`, `holding_position` and `source_profile` from PR 129), so the module does not import the data layer. Module boundaries: [../MODULE_BOUNDARIES.md](../MODULE_BOUNDARIES.md).
+
+A baseline or a production book you don't have can be filled in with `stand_ins`; a made-up book decides nothing: [stand-ins.md](stand-ins.md).
 
 Your flow plugs in as one function:
 

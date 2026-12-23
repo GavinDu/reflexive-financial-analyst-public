@@ -22,7 +22,8 @@ Decision, in order:
    (only with ``post_publication_oos`` evidence; ``replication`` evidence
    caps this at ``keep_watching``). Under ``exploration/3`` a fake-skill check
    that failed, or was not run, turns it into ``keep_watching``
-   (``with_skill_checks``)
+   (``with_skill_checks``). A made-up main book decides nothing here or in
+   step 6: see ``stand_ins`` and docs/research/stand-ins.md
 6. No unconditional edge, but a tested bucket supports it, or it complements
    a production strategy                             -> ``evolve_and_retest``
    (an edge that only lives in some conditions usually looks cost-fragile
@@ -66,12 +67,13 @@ import math
 from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 from ..research.model_training import ModelExposure
 from ..research.papers.fates import Fate, FateRecommendation
 from ..research.papers.skill import reasons_after_checks
 from ..research.skill_contracts import SkillChecks
+from ..research.stand_in_contracts import StandIn
 from .compare import ProductionComparison
 from .conditions import ConditionBucket
 from .contracts import EvidenceKind, PaperDigest, StrategySpec
@@ -136,9 +138,18 @@ class ExplorationVerdict(BaseModel):
     # evidence was judged.
     skill_checks: SkillChecks | None = None
     model_exposure: ModelExposure | None = None
+    # Inputs that were filled in because nobody supplied them.
+    stand_ins: tuple[StandIn, ...] = ()
     live_effect: Literal[False] = False
     broker_execution_allowed: Literal[False] = False
     research_visibility_only: Literal[True] = Field(default=True)
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.stand_ins:  # dumps, and hashes, as it did before this field
+            out.pop("stand_ins", None)
+        return out
 
     def sha256(self) -> str:
         body = self.model_dump(mode="json")
@@ -234,6 +245,8 @@ _HEADLINES = {
     "insufficient_evidence": "Not enough real evidence to judge it yet.",
 }
 
+_MADE_UP_BOOK = " The main book was made up, so what it adds to yours is not known."
+
 _STOPPED = ("Passed the return tests, but not every fake-skill check; keep tracking it at "
             "zero capital.")
 
@@ -263,6 +276,7 @@ def build_verdict(
     decided_at: str,
     early_reasons: Sequence[str] = (),
     exposure: ModelExposure | None = None,
+    stand_ins: tuple[StandIn, ...] = (),
 ) -> ExplorationVerdict:
     decision, reasons = _decide(fate, grade, buckets, production, early_reasons, exposure)
     if policy.version == "exploration/1" and exposure is not None and not exposure.reason_code:
@@ -367,7 +381,7 @@ def build_verdict(
             "corr_with_main", "drawdown_main", "drawdown_blended",
             "p_standalone_holm", "p_incremental_holm",
             "value_main_final", "value_blended_final", "value_ratio_final",
-            "p_overlay_holm", "overlay",
+            "p_overlay_holm", "overlay", "main_is_synthetic",
         ) if fate.metrics and k in fate.metrics},
         "deflated_sharpe": (fate.metrics or {}).get("deflated_sharpe"),
     }
@@ -382,7 +396,9 @@ def build_verdict(
         evidence_last_date=dates[-1] if dates else None,
         n_days=len(dates),
         decision=decision,
-        headline=_HEADLINES[decision],
+        headline=_HEADLINES[decision] + (
+            _MADE_UP_BOOK if decision == "candidate_for_approval"
+            and any(s.fills == "main_book" for s in stand_ins) else ""),
         reason_codes=tuple(reasons),
         unconditional=unconditional,
         preconditions=tuple(pre),
@@ -394,4 +410,5 @@ def build_verdict(
         decided_at=decided_at,
         requires_human_approval=decision == "candidate_for_approval",
         model_exposure=exposure,
+        stand_ins=stand_ins,
     )
