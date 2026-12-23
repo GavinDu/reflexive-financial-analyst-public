@@ -44,7 +44,7 @@ What the static test forbids the package to import: `data_loader`, `rfa`, networ
 |---|---|---|
 | `PaperDigest` | a person or an LLM reading the paper | every concept, stated condition and stated failure mode carries a quote and locator; `rationale_tier` A/B/C (from the strategy funnel note); text hash must match `paper.content_sha256` |
 | `StrategySpec` | you, or an evolution proposal | names its papers and concepts; signal code under `sandbox_candidates`; parameters must sit inside the ranges the paper reports; optional condition gates and production overlay; `lineage` records generation, parents and the date of the data it was discovered on |
-| `StrategyReturns` | your backtest flow | daily `gross` and `turnover` on one calendar, `cost_bps`, engine and config digest; candidate returns must name the spec hash; `post_publication_oos` requires data panel and lineage digests |
+| `StrategyReturns` | your backtest flow | daily `gross` and `turnover` on one calendar, the net weight held that day (`exposure`, optional, needed to credit an edge in one condition), `cost_bps`, engine and config digest; candidate returns must name the spec hash; `post_publication_oos` requires data panel and lineage digests |
 | `ProductionStrategy` | your production book | version, code and config digests, book weight, approval time, and its returns over the same window |
 | `ConditionSeries` | your data (regime classifier, vol bucket, news intensity, ...) | one label per session, each known on an earlier calendar date than the session it describes |
 
@@ -82,6 +82,8 @@ For each production strategy, on the shared calendar: correlation, the candidate
 ## 5. Conditions (`conditions.py`)
 
 For each condition value with at least 63 sessions: does the candidate beat the baseline there (`supports`), does it lose money there (`harms`), or neither (`neutral`). Fewer sessions, or an `unknown` label, is `untested`. Each direction is Holm-adjusted across every tested bucket of every variable, because looking at many buckets is a search in itself. A condition found this way is a hypothesis about the next period; it becomes a gated child spec that is re-tested only on later data.
+
+Policy `exploration/2` (2026-12-23, the default) matches exposure inside each bucket. The baseline sits at the candidate's average exposure; `exploration/1` used it unscaled everywhere, so a strategy that holds more in calm, rising markets "beat" it there only by holding more. On real prices the two regime gates held 98-100% in calm markets against 77% on average and were marked `supports`; at the exposure they had there, the gain was slightly negative. Now the baseline is scaled to the candidate's mean exposure in the bucket. A cash baseline stays cash and only matches a bucket where the candidate is within 5% of neutral. If the exposure is not declared or can't be matched, an apparent edge is `unmatched`: listed with the untested buckets, never a precondition, never a reason to evolve. `ExplorationPolicy(version="exploration/1")` still reproduces old verdicts and their hashes.
 
 ## 6. The verdict (`verdict.py`)
 

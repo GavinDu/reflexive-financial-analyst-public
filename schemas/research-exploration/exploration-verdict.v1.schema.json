@@ -3,6 +3,18 @@
     "ConditionBucket": {
       "additionalProperties": false,
       "properties": {
+        "baseline_scale": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Scale"
+        },
         "max_drawdown": {
           "anyOf": [
             {
@@ -24,6 +36,18 @@
             }
           ],
           "title": "Mean Excess Daily"
+        },
+        "mean_exposure": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mean Exposure"
         },
         "mean_net_daily": {
           "anyOf": [
@@ -93,7 +117,8 @@
             "supports",
             "harms",
             "neutral",
-            "untested"
+            "untested",
+            "unmatched"
           ],
           "title": "Status",
           "type": "string"

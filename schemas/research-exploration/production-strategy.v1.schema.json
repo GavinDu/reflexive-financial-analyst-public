@@ -2,7 +2,7 @@
   "$defs": {
     "StrategyReturns": {
       "additionalProperties": false,
-      "description": "Daily output of the backtest flow for one strategy.\n\n``gross`` is the return before trading costs, ``turnover`` the traded\nfraction of capital that day; net = gross - turnover * cost_bps / 1e4.",
+      "description": "Daily output of the backtest flow for one strategy.\n\n``gross`` is the return before trading costs, ``turnover`` the traded\nfraction of capital that day; net = gross - turnover * cost_bps / 1e4.\n\n``exposure`` is the net weight (longs minus shorts) that earned that day's\nreturn. It is optional, but a candidate without it can't be credited with\nan edge in one condition (``conditions``, exploration/2): holding more in\nthat condition would look the same.",
       "properties": {
         "cost_bps": {
           "maximum": 1000,
@@ -41,6 +41,21 @@
           ],
           "title": "Evidence Kind",
           "type": "string"
+        },
+        "exposure": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exposure"
         },
         "gross": {
           "items": {

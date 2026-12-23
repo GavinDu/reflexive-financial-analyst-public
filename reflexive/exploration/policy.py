@@ -7,6 +7,8 @@ inputs reach the same verdict.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..research.papers.fates import FatePolicy
@@ -14,7 +16,10 @@ from ..research.papers.fates import FatePolicy
 
 class ExplorationPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", allow_inf_nan=False)
-    version: str = "exploration/1"
+    # exploration/2 (2026-12-23) compares each condition bucket with the baseline
+    # at the exposure the candidate had in that bucket; exploration/1 used its
+    # average exposure everywhere (see conditions).
+    version: Literal["exploration/1", "exploration/2"] = "exploration/2"
     fate: FatePolicy = Field(default_factory=FatePolicy)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
     # Conditions: a bucket needs this many sessions before it can support

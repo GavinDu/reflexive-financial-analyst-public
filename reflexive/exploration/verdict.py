@@ -38,7 +38,8 @@ Never-use cases (any one is enough to switch it off):
   instruments outside the spec's universe, and running it alongside a
   production strategy it is redundant with (``structural`` / ``tested``).
 
-Untested buckets are listed separately: the default for them is off.
+Untested buckets are listed separately: the default for them is off. So are
+buckets that look good but whose exposure could not be matched.
 
 A verdict is analysis. ``live_effect`` and ``broker_execution_allowed`` are
 always False, and ``candidate_for_approval`` only means it may be put to a
@@ -121,7 +122,11 @@ class ExplorationVerdict(BaseModel):
     research_visibility_only: Literal[True] = Field(default=True)
 
     def sha256(self) -> str:
-        raw = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        body = self.model_dump(mode="json")
+        if self.policy_version == "exploration/1":  # hashes as it did before these fields
+            for b in body["conditions"]:
+                b.pop("mean_exposure"), b.pop("baseline_scale")
+        raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -228,6 +233,13 @@ def build_verdict(
                 variable=b.variable, relation="in", values=(b.value,), basis="tested",
                 confirmed_by_test=True, n_days=b.n_days,
                 text=f"Beats the baseline when {b.variable} is {b.value} ({b.n_days} sessions).",
+            ))
+        elif b.status == "unmatched":
+            untested.append(VerdictCondition(
+                variable=b.variable, relation="in", values=(b.value,), basis="tested",
+                n_days=b.n_days,
+                text=(f"Looks better when {b.variable} is {b.value}, but its exposure there "
+                      "could not be matched, so holding more could explain it. Off by default."),
             ))
         elif b.status == "harms":
             never.append(VerdictCondition(
