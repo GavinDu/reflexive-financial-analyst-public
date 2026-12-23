@@ -27,7 +27,7 @@
      "data_end": "2009-12-31",
      "results_seen_through": null,
      "terms": "allowed",
-     "content_sha256": null,
+     "content_sha256": "bb2cb5bad9612861f2ab6e9949219a85fcfb1d84be1dbe5450470afeb2cbb5ac",
      "not_checked": []
     }
    ],
@@ -243,7 +243,7 @@
      "data_end": "1998-08-31",
      "results_seen_through": null,
      "terms": "allowed",
-     "content_sha256": null,
+     "content_sha256": "4da1a0adf14a59cfb6cd8edf1b6d0bdcc8f253c5e3c0116347f6b1d38a44e7ba",
      "not_checked": [
       "exact first posting date; January 1998 is used"
      ]
