@@ -39,6 +39,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.probability_contract",
         "reflexive.research.model_training",
         "reflexive.research.skill_contracts",
+        "reflexive.research.stand_in_contracts",
         "reflexive.research.papers.intake",
         "reflexive.exploration.contracts",
         "reflexive.event_analogs.contracts",
@@ -49,6 +50,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "shared_tools": (
         "reflexive.research.selection_bias",
         "reflexive.research.skill_checks",
+        "reflexive.research.stand_ins",
         "reflexive.research.purged_folds",
         "reflexive.research.research_splits",
         "reflexive.research.papers.sandbox",

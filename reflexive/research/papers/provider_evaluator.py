@@ -15,7 +15,12 @@ provider instead:
    source snapshots and both pivots; its digest goes into the evidence.
 
 Every failure raises ``EvaluationRejected`` with a stable reason code. There
-is no fallback to synthetic data. Evidence from this evaluator is labelled
+is no fallback to synthetic data, with one exception that has to be asked for:
+``holdings_dataset=None`` with ``stand_ins`` puts a made-up main book beside the
+real prices. That book decides nothing (``papers.fates``), the evidence says so
+in ``main_is_synthetic``, and a candidate whose signal or plain input reads the
+holdings is refused. A holdings dataset that is named but missing or broken is never
+replaced. Evidence from this evaluator is labelled
 ``post_publication_oos``; only that label, with its lineage digest, can pass
 ``approval.integrate_into_main``, and that still needs a human approval.
 
@@ -50,6 +55,8 @@ from data_loader.providers.observation_sync import (
 )
 
 from ..registry import Candidate
+from ..stand_in_contracts import StandIns
+from ..stand_ins import synthetic_holdings
 from .errors import EvaluationRejected
 from .fates import EvidenceBundle
 from .intake import IdeaSpec
@@ -175,37 +182,52 @@ def load_provider_world(
     provider: DataProvider,
     *,
     prices_dataset: str,
-    holdings_dataset: str,
+    holdings_dataset: str | None,
     asof: date,
     max_gross: float = 1.0,
+    stand_ins: StandIns | None = None,
 ) -> SimulationWorld:
     """Point-in-time close and holdings panels from ``provider`` as of ``asof``.
+
+    ``holdings_dataset=None`` says there is no book to load; it needs
+    ``stand_ins``, which makes one up.
 
     Raises ``EvaluationRejected`` with a stable reason code on any problem.
     """
     if prices_dataset == holdings_dataset:
         raise _reject("WRONG_RECORD_KIND", "prices and holdings must be separate datasets")
+    if holdings_dataset is None and stand_ins is None:
+        raise _reject("DATASET_MISSING", "no holdings dataset, and stand_ins is off")
     cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
     with tempfile.TemporaryDirectory(prefix="rfa-provider-eval-") as tmp:
         work = Path(tmp)
         prices = _load_dataset(provider, prices_dataset, cutoff, work)
-        held = _load_dataset(provider, holdings_dataset, cutoff, work)
+        held = (_load_dataset(provider, holdings_dataset, cutoff, work)
+                if holdings_dataset is not None else None)
     close = prices.frame
     _check_prices(close)
-    holdings = _align_holdings(held.frame, close, max_gross)
+    if held is not None:
+        holdings = _align_holdings(held.frame, close, max_gross)
+        held_sources, held_licenses = held.sources, held.license_ids
+        step, params, made_up = ("align-holdings", "1"), {"max_gross": max_gross}, {}
+    else:
+        holdings = synthetic_holdings(close.index, list(close.columns), seed=stand_ins.seed)
+        held_sources, held_licenses = (), ()
+        step, params = ("synthetic-holdings", stand_ins.version), {"seed": stand_ins.seed}
+        made_up = {"synthetic_holdings": True, "stand_ins": stand_ins.model_dump(mode="json")}
 
     price_digests = tuple(s.digest for s in prices.sources)
-    hold_digests = tuple(s.digest for s in held.sources)
+    hold_digests = tuple(s.digest for s in held_sources)
     close_sha, hold_sha = _frame_sha(close), _frame_sha(holdings)
     built_at = cutoff
     envelope = (
         ProvenanceEnvelope.from_sources(
-            *prices.sources, *held.sources, decision_asof=cutoff
+            *prices.sources, *held_sources, decision_asof=cutoff
         )
         .then("pivot-closes", RECEIPT_SCHEMA, close_sha,
               performed_at=built_at, parents=price_digests)
-        .then("align-holdings", "1", hold_sha, performed_at=built_at,
-              parents=(*hold_digests, close_sha), params={"max_gross": max_gross})
+        .then(*step, hold_sha, performed_at=built_at,
+              parents=(*hold_digests, close_sha), params=params)
         .then("paper-evidence-panel", "1",
               canonical_sha256({"close": close_sha, "holdings": hold_sha}),
               performed_at=built_at, parents=(close_sha, hold_sha))
@@ -222,10 +244,11 @@ def load_provider_world(
         "source": "provider",
         "provider_id": provider.provider_id,
         "datasets": {"prices": prices_dataset, "holdings": holdings_dataset},
-        "license_ids": sorted({*prices.license_ids, *held.license_ids}),
+        "license_ids": sorted({*prices.license_ids, *held_licenses}),
         "news_dates_synthetic": False,
         "lineage": envelope.model_dump(mode="json"),
         "lineage_sha256": envelope.lineage_sha256,
+        **made_up,
     }
     return SimulationWorld(
         close=close,
@@ -256,10 +279,17 @@ class ProviderEvaluator(SimulatedEvaluator):
         fn = self.resolver(cand.target)
         if "news" in inspect.signature(fn).parameters:
             raise _reject("NEWS_NOT_PROVIDED", "provider evaluation carries prices and holdings")
+        made_up = bool(self.world.provenance.get("synthetic_holdings"))
+        if made_up:
+            rule = self.simplest(cand) if self.simplest else None
+            plain = [self.resolver(rule.target)] if rule is not None and rule.target else []
+            if any("holdings" in inspect.signature(f).parameters for f in (fn, *plain)):
+                raise _reject("HOLDINGS_NOT_PROVIDED",
+                              "the signal or its plain input reads the main book, which is made up")
         ev = super().__call__(cand, idea)
         if not ev.dates:
             raise _reject("NO_POST_PUBLICATION_DATA", idea.paper.key)
         body = ev.model_dump(exclude={"skill_panel"})
         body.update(evidence_kind="post_publication_oos", lineage_sha256=self._lineage_sha256,
-                    skill_panel=ev.skill_panel)
+                    skill_panel=ev.skill_panel, main_is_synthetic=made_up)
         return EvidenceBundle.model_validate(body)

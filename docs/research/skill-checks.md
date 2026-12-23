@@ -47,6 +47,8 @@ explore(..., skill_panels={spec.spec_id: panel})                  # exploration
 SimulatedEvaluator(world, simplest=lambda cand: SimplestRule(...))  # daily paper run
 ```
 
+A missing baseline or main book can be filled in; positions and the plain input can't: [stand-ins.md](stand-ins.md).
+
 A panel that does not add up to the strategy's own returns is refused. Without a panel the first three read `not_run`; the fourth needs none. `SimulatedEvaluator` and `ProviderEvaluator` build the positions themselves and need only `simplest`. Supply it the first time: the daily run does not test an idea twice, so an idea stopped for a missing check stays stopped there.
 
 ## Wrong calls on made-up worlds, when the checks were designed

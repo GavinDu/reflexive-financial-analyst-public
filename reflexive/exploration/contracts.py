@@ -445,6 +445,8 @@ class ProductionStrategy(BaseModel):
     book_weight: float = Field(ge=0, le=1)
     approved_at: str
     returns: StrategyReturns
+    # A made-up book. It is reported and decides nothing (docs/research/stand-ins.md).
+    synthetic: bool = False
 
     @model_validator(mode="after")
     def _check(self):

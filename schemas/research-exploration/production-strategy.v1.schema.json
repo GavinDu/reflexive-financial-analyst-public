@@ -157,6 +157,11 @@
       "title": "Strategy Id",
       "type": "string"
     },
+    "synthetic": {
+      "default": false,
+      "title": "Synthetic",
+      "type": "boolean"
+    },
     "version": {
       "maxLength": 40,
       "minLength": 1,

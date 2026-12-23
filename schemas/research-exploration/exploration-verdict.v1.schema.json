@@ -688,6 +688,47 @@
       "title": "SmallestEffect",
       "type": "object"
     },
+    "StandIn": {
+      "additionalProperties": false,
+      "description": "One input that your flow did not supply as real, and what was used.",
+      "properties": {
+        "fills": {
+          "enum": [
+            "baseline",
+            "main_book"
+          ],
+          "title": "Fills",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "derived",
+            "synthetic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "returns_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Returns Sha256",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fills",
+        "kind",
+        "text",
+        "returns_sha256"
+      ],
+      "title": "StandIn",
+      "type": "object"
+    },
     "VerdictCondition": {
       "additionalProperties": false,
       "properties": {
@@ -925,6 +966,14 @@
     "spec_sha256": {
       "title": "Spec Sha256",
       "type": "string"
+    },
+    "stand_ins": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/StandIn"
+      },
+      "title": "Stand Ins",
+      "type": "array"
     },
     "unconditional": {
       "additionalProperties": true,
