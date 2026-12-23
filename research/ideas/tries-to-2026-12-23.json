@@ -1,0 +1,558 @@
+{
+ "schema_version": "rfa/idea-discovery/1",
+ "note": "All tries on real prices to 2026-12-23. The first 14 are those of tries-to-2026-12-22.json, unchanged: run before the ledger recorded tries, and not counted in the quarterly limit. The last two are the first ideas of batch-2026-12-23. Sharpe ratios are net, annualized and as reported then. They are kept for the reader and are not fed to the pass rule.",
+ "tries": [
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.recal-var-target",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "target-tail-risk",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "measure": "recalibrated-var"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.72,
+   "n_days": 5384,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.fhs-es-target",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "target-tail-risk",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "measure": "skewed-expected-shortfall"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.75,
+   "n_days": 5384,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.regime-gate-binary",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "stress-regime-probability",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "mode": "binary"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.66,
+   "n_days": 5384,
+   "result": "keep watching (first read as evolve; corrected Dec 23)"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.regime-gate-soft",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "stress-regime-probability",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "mode": "soft"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.76,
+   "n_days": 5384,
+   "result": "keep watching (first read as evolve; corrected Dec 23)"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.leadlag-ridge",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "cross-asset-lead-lag",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {
+     "mode": "ridge"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": -1.78,
+   "n_days": 5384,
+   "result": "reject: cost"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.leadlag-network",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "cross-asset-lead-lag",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {
+     "mode": "network"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": -1.79,
+   "n_days": 5384,
+   "result": "reject: cost"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.leadlag-pooled",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "cross-asset-lead-lag",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {
+     "mode": "pooled"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": -1.78,
+   "n_days": 5384,
+   "result": "reject: cost"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.es-risk-parity",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "risk-parity",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-credit",
+     "us-equity-sectors",
+     "us-treasuries"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "measure": "es"
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY",
+     "IEF",
+     "TLT",
+     "LQD"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.6,
+   "n_days": 5384,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.powerlaw-kelly",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "growth-optimal-size",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "bitcoin"
+    ],
+    "form": "sizing",
+    "holding_days": 1,
+    "params": {
+     "fraction": 0.5
+    },
+    "instruments": [
+     "BTC-USD"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 1.03,
+   "n_days": 2561,
+   "result": "keep watching (first read as evolve; corrected Dec 23)"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.powerlaw-reversion",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "distance-from-fitted-trend",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "bitcoin"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 1,
+    "params": {},
+    "instruments": [
+     "BTC-USD"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.65,
+   "n_days": 2561,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.news-open-ls",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "news-sentiment",
+    "inputs": [
+     "company-headlines",
+     "daily-prices"
+    ],
+    "assets": [
+     "us-large-stocks"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {
+     "entry": "next open or close"
+    },
+    "instruments": []
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 1.08,
+   "n_days": 254,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.news-open-long",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "news-sentiment",
+    "inputs": [
+     "company-headlines",
+     "daily-prices"
+    ],
+    "assets": [
+     "us-large-stocks"
+    ],
+    "form": "long_only_selection",
+    "holding_days": 1,
+    "params": {
+     "entry": "next open or close"
+    },
+    "instruments": []
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": -0.62,
+   "n_days": 254,
+   "result": "reject: cost"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.news-repo-ls",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "news-sentiment",
+    "inputs": [
+     "company-headlines",
+     "daily-prices"
+    ],
+    "assets": [
+     "us-large-stocks"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {
+     "entry": "repo timing"
+    },
+    "instruments": []
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.38,
+   "n_days": 254,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-22.news-repo-long",
+   "tried_at": "2026-12-22",
+   "source_id": "working-papers",
+   "direction": "spare",
+   "recipe": {
+    "signal": "news-sentiment",
+    "inputs": [
+     "company-headlines",
+     "daily-prices"
+    ],
+    "assets": [
+     "us-large-stocks"
+    ],
+    "form": "long_only_selection",
+    "holding_days": 1,
+    "params": {
+     "entry": "repo timing"
+    },
+    "instruments": []
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": null,
+   "candidate_id": null,
+   "net_sharpe": 0.59,
+   "n_days": 254,
+   "result": "keep watching"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-23.half-year-season",
+   "tried_at": "2026-12-23",
+   "source_id": "working-papers",
+   "direction": "older_research",
+   "recipe": {
+    "signal": "half-year-season",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 126,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": "half-year-season",
+   "candidate_id": null,
+   "net_sharpe": 0.506,
+   "n_days": 6032,
+   "result": "keep watching: did not beat holding half SPY all year (p 0.59 corrected); Sharpe under the 0.70 needed"
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "try_id": "2026-12-23.trend-across-funds",
+   "tried_at": "2026-12-23",
+   "source_id": "working-papers",
+   "direction": "older_research",
+   "recipe": {
+    "signal": "own-past-return",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "commodities",
+     "currencies",
+     "gold",
+     "us-credit",
+     "us-equity-index",
+     "us-treasuries"
+    ],
+    "form": "long_short",
+    "holding_days": 21,
+    "params": {
+     "lookback_months": 12
+    },
+    "instruments": [
+     "SPY",
+     "TLT",
+     "IEF",
+     "LQD",
+     "GLD",
+     "USO",
+     "UUP"
+    ]
+   },
+   "seen_in": "pipeline_run",
+   "idea_id": "trend-across-funds",
+   "candidate_id": null,
+   "net_sharpe": 0.476,
+   "n_days": 3661,
+   "result": "keep watching: did not beat holding the seven funds (p 0.59 corrected); Sharpe under the 0.90 needed"
+  }
+ ]
+}

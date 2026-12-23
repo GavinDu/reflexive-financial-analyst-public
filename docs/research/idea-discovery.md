@@ -30,7 +30,7 @@ The real rules also test cost at twice the assumed level, correct across the bat
 
 ## The first batch, on paper
 
-Fifteen ideas, picked from the original papers and screened with the 14 strategies tested on real prices on 2026-12-22 on the count. Nothing here has been backtested. "Different" is measured against those 14 only, because the real book's recipes are not in the repo. "Expected Sharpe" is before the comparison with simply holding the assets.
+Fifteen ideas, picked from the original papers and screened with the 14 strategies tested on real prices on 2026-12-22 on the count. The table was made before any backtest. The first two were tested later on 2026-12-23 and neither passed: [idea-backtests-20261223.md](idea-backtests-20261223.md). "Different" is measured against those 14 only, because the real book's recipes are not in the repo. "Expected Sharpe" is before the comparison with simply holding the assets.
 
 | # | Idea | Direction | Outcome | Clean years | Expected Sharpe after cut and cost | Needed to pass | Chance | Different | Score | Reasons |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -64,7 +64,7 @@ Many turnover and volatility figures are estimates; each record lists its own un
 - **Past results are kept out of the bar.** The deflated Sharpe rule can use the spread of past tries' Sharpe ratios. Earlier exploration runs passed only their number, which gives the lowest bar the rule allows. With 14 tries and ten clean years that bar is 1.07. Feeding in the spread of the 14 real results would make it 2.41, or 1.30 without the three lead-lag strategies that lost to cost. `record_try` stores the Sharpe ratio for the reader and `trial_sharpes()` still ignores it, so nothing changed here. Which spread to use is an open decision. Note that `papers.pipeline` does feed in the Sharpe ratios it has evaluated itself.
 - **Unrecorded looks are invisible.** The count holds only what someone writes down.
 - **Famous ideas are partly picked because they kept working**, and an AI that proposes them may have seen later results in its training. The records are marked `famous`; the bias cannot be removed.
-- **The batch files cannot go to a test yet.** No source text has been saved and hashed, so `to_ref` refuses them.
+- **Only two ideas in the batch can go to a test.** Their source excerpts are saved and hashed. For the other 13 `to_ref` refuses.
 
 ## Sources
 
@@ -89,6 +89,6 @@ Many turnover and volatility figures are estimates; each record lists its own un
 | `reflexive/ideas/policy.py` | every setting |
 | `reflexive/ideas/repeats.py`, `rank.py`, `tries.py`, `screen.py` | the checks, the ranking, the count and the screen |
 | `schemas/idea-discovery/` | JSON Schemas of the contracts |
-| `research/ideas/` | the first batch and the 14 earlier tries |
+| `research/ideas/` | the first batch, the 14 earlier tries, and all 16 tries after the first two tests |
 
 Data collectors stay outside this repository.
