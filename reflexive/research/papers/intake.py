@@ -30,6 +30,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+
+# Where an idea can come from. The first four are the original paper sources;
+# the rest let an idea that no paper describes enter the same pipeline with the
+# same dates and the same hash of the text that was read (``reflexive.ideas``).
+SourceKind = Literal[
+    "arxiv", "ssrn", "journal", "other",
+    "working_paper", "official_report", "market_calendar", "filing", "dataset",
+    "practitioner", "forum", "product", "own_archive", "ai_proposal",
+]
 METHOD_WEIGHTS = {"rule": 1.0, "statistical_model": 0.8, "ml_model": 0.5, "llm": 0.3}
 
 
@@ -44,10 +53,10 @@ def _aware(value: str, name: str) -> datetime:
 
 
 class PaperRef(BaseModel):
-    """One specific version of one paper, as read."""
+    """One specific version of one paper, or of another written source, as read."""
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    source: Literal["arxiv", "ssrn", "journal", "other"]
+    source: SourceKind
     paper_id: str = Field(min_length=1, max_length=120)
     version: str = Field(min_length=1, max_length=20)
     title: str = Field(min_length=1, max_length=400)

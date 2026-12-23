@@ -1,0 +1,939 @@
+{
+ "schema_version": "rfa/idea-discovery/1",
+ "batch_id": "batch-2026-12-23",
+ "asof": "2026-12-23",
+ "available_data": [
+  "daily-prices",
+  "vix",
+  "company-headlines"
+ ],
+ "ideas": [
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "trend-across-funds",
+   "name": "Follow each fund's own 12-month trend",
+   "direction": "older_research",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "journal",
+     "ref": "https://fairmodel.econ.yale.edu/ec439/jpde.pdf",
+     "also_at": [
+      "doi:10.1016/j.jfineco.2011.11.003"
+     ],
+     "title": "Time series momentum (Moskowitz, Ooi, Pedersen)",
+     "first_public_at": "2011-12-11",
+     "version_date": "2012-05-31",
+     "data_end": "2009-12-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Assets that rose over the past 12 months tend to keep rising for the next one; 58 futures, 1985 to 2009.",
+    "sharpe_gross": 1.0,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.12,
+    "annual_turnover": 6.0,
+    "estimated": [
+     "annual_turnover"
+    ],
+    "size_note": "The paper says the Sharpe ratio is greater than one, before costs; 1.0 is used."
+   },
+   "recipe": {
+    "signal": "own-past-return",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "commodities",
+     "currencies",
+     "gold",
+     "us-credit",
+     "us-equity-index",
+     "us-treasuries"
+    ],
+    "form": "long_short",
+    "holding_days": 21,
+    "params": {
+     "lookback_months": 12
+    },
+    "instruments": [
+     "SPY",
+     "TLT",
+     "IEF",
+     "LQD",
+     "GLD",
+     "USO",
+     "UUP"
+    ]
+   },
+   "who_pays": "Investors who react slowly to news, then pile in",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": [
+    "seven US-listed funds stand in for the paper's 58 futures, so there is less to spread the risk over",
+    "a 12-month trend sleeve sat inside the made-up book used on Dec 22; its own result was never reported"
+   ]
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "dual-momentum",
+   "name": "Hold the stronger asset, or cash when both are falling",
+   "direction": "older_research",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "working_paper",
+     "ref": "https://gnanaganga.inflibnet.ac.in:8443/jspui/bitstream/123456789/14295/1/Risk%20Premia%20Harvesting%20through%20Dual%20Momentum.pdf",
+     "also_at": [],
+     "title": "Risk premia harvesting through dual momentum (Antonacci)",
+     "first_public_at": "2012-07-29",
+     "version_date": "2017-06-30",
+     "data_end": "2011-12-31",
+     "results_seen_through": "2013-12-31",
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "month of the 2017 journal issue; mid-year is used"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "Holding the stronger of two assets, and cash when its own past return is below cash, beat holding them; 1974 to 2011.",
+    "sharpe_gross": 1.07,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.09,
+    "annual_turnover": 3.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "Sharpe ratio of the four-part mix. Its gain over simply holding the same assets is not sized here."
+   },
+   "recipe": {
+    "signal": "absolute-and-relative-past-return",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "cash",
+     "gold",
+     "us-credit",
+     "us-equity-index",
+     "us-treasuries"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 21,
+    "params": {
+     "lookback_months": 12
+    },
+    "instruments": [
+     "SPY",
+     "LQD",
+     "HYG",
+     "TLT",
+     "GLD"
+    ]
+   },
+   "who_pays": "Investors who hold on to what has fallen",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": [
+    "foreign stocks and property are not in the prices held"
+   ]
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "sector-momentum",
+   "name": "Buy the strongest sector funds, short the weakest",
+   "direction": "older_research",
+   "origins": [
+    {
+     "source_id": "journals",
+     "kind": "journal",
+     "ref": "https://scispace.com/pdf/do-industries-explain-momentum-191hzflc9e.pdf",
+     "also_at": [],
+     "title": "Do industries explain momentum? (Moskowitz, Grinblatt)",
+     "first_public_at": "1999-01-01",
+     "version_date": "1999-08-31",
+     "data_end": "1995-07-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "the t-statistic of the raw six-month result"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "The three strongest of 20 industries beat the three weakest by 0.43% a month over the next six months; 1963 to 1995.",
+    "sharpe_gross": 0.52,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.1,
+    "annual_turnover": 8.0,
+    "estimated": [
+     "sharpe_gross",
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "0.43% a month over an assumed 10% volatility. The paper gives about 200% turnover a year; both legs, buys and sells, are counted here."
+   },
+   "recipe": {
+    "signal": "relative-past-return",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-sectors"
+    ],
+    "form": "long_short",
+    "holding_days": 126,
+    "params": {
+     "lookback_months": 6,
+     "legs": 3
+    },
+    "instruments": [
+     "XLB",
+     "XLE",
+     "XLF",
+     "XLI",
+     "XLK",
+     "XLP",
+     "XLU",
+     "XLV",
+     "XLY"
+    ]
+   },
+   "who_pays": "Investors slow to spread news from one company to its industry",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": [
+    "nine sector funds stand in for 20 industries"
+   ]
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "half-year-season",
+   "name": "Hold stocks November to April, cash May to October",
+   "direction": "older_research",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "working_paper",
+     "ref": "https://www.tias.edu/docs/default-source/Kennisartikelen/ssrn-id76248.pdf",
+     "also_at": [],
+     "title": "The Halloween indicator, 'Sell in May and go away' (Bouman, Jacobsen)",
+     "first_public_at": "1998-01-01",
+     "version_date": "2002-12-31",
+     "data_end": "1998-08-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "exact first posting date; January 1998 is used"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "US stocks returned 17.1% a year in November to April against 6.0% in May to October; 1970 to August 1998.",
+    "sharpe_gross": 0.86,
+    "active_sharpe_gross": 0.365,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.099,
+    "annual_turnover": 2.0,
+    "estimated": [
+     "sharpe_gross",
+     "active_sharpe_gross",
+     "annual_volatility"
+    ],
+    "size_note": "Worked out from the paper's half-year returns and volatilities, with cash earning nothing. The gain is against holding half stocks all year."
+   },
+   "recipe": {
+    "signal": "half-year-season",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 126,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "No agreed reason; holidays have been suggested",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "volatility-managed-market",
+   "name": "Hold less of the market after volatile months",
+   "direction": "older_research",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "working_paper",
+     "ref": "https://www.nber.org/papers/w22208",
+     "also_at": [],
+     "title": "Volatility managed portfolios (Moreira, Muir)",
+     "first_public_at": "2016-04-30",
+     "version_date": "2016-04-30",
+     "data_end": "2015-12-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Scaling the market by last month's variance lifted its Sharpe ratio from 0.42 to 0.52; 1926 to 2015.",
+    "sharpe_gross": 0.52,
+    "active_sharpe_gross": 0.33,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.185,
+    "annual_turnover": 8.8,
+    "estimated": [
+     "annual_volatility"
+    ],
+    "size_note": "Turnover is the paper's average monthly weight change of 0.73. The gain is its appraisal ratio."
+   },
+   "recipe": {
+    "signal": "target-volatility",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "sizing",
+    "holding_days": 21,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Investors who do not cut back when risk jumps",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "turn-of-month",
+   "name": "Hold stocks only around the turn of the month",
+   "direction": "forced_flows",
+   "origins": [
+    {
+     "source_id": "forced-flows",
+     "kind": "journal",
+     "ref": "https://ideas.repec.org/a/taf/ufajxx/v64y2008i2p49-64.html",
+     "also_at": [],
+     "title": "Equity returns at the turn of the month (McConnell, Xu)",
+     "first_public_at": "2006-01-01",
+     "version_date": "2008-03-31",
+     "data_end": "2005-12-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "exact first posting date; January 2006 is used"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "US stocks earned about 0.15% a day in a four-day window at the turn of the month and about nothing on other days; 1926 to 2005.",
+    "sharpe_gross": 0.97,
+    "active_sharpe_gross": 0.87,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.074,
+    "annual_turnover": 24.0,
+    "estimated": [
+     "sharpe_gross",
+     "active_sharpe_gross",
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "0.15% on 48 days a year with an assumed daily volatility of 1.07%."
+   },
+   "recipe": {
+    "signal": "turn-of-month",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 4,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Funds and savers whose money arrives on a schedule",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "fund-rebalancing",
+   "name": "Trade ahead of funds returning to their stock and bond mix",
+   "direction": "forced_flows",
+   "origins": [
+    {
+     "source_id": "forced-flows",
+     "kind": "working_paper",
+     "ref": "https://www.nber.org/papers/w33554",
+     "also_at": [],
+     "title": "The unintended consequences of rebalancing",
+     "first_public_at": "2025-03-01",
+     "version_date": "2026-01-14",
+     "data_end": "2023-03-17",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "exact first issue date; March 2025 is used",
+      "turnover"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "Stocks fall about 0.17% the day after funds hold too much of them, as funds sell stocks and buy bonds.",
+    "sharpe_gross": 1.11,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.092,
+    "annual_turnover": 40.0,
+    "estimated": [
+     "annual_turnover"
+    ],
+    "size_note": "10.2% a year at 9.2% volatility, before costs."
+   },
+   "recipe": {
+    "signal": "fund-rebalancing-pressure",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index",
+     "us-treasuries"
+    ],
+    "form": "long_short",
+    "holding_days": 1,
+    "params": {},
+    "instruments": [
+     "SPY",
+     "IEF"
+    ]
+   },
+   "who_pays": "Funds that must return to a fixed mix",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "option-expiry-week",
+   "name": "Hold large stocks in the week options expire",
+   "direction": "forced_flows",
+   "origins": [
+    {
+     "source_id": "journals",
+     "kind": "journal",
+     "ref": "https://ideas.repec.org/a/eee/jbfina/v37y2013i11p4226-4240.html",
+     "also_at": [],
+     "title": "Returns and option activity over the option-expiration week (Stivers, Sun)",
+     "first_public_at": "2013-11-30",
+     "version_date": "2013-11-30",
+     "data_end": null,
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "sample period",
+      "any figure; only the abstract page was read"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "Large stocks with active options return more in the week options expire than in other weeks.",
+    "sharpe_gross": null,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.08,
+    "annual_turnover": 24.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "The abstract page gives no numbers."
+   },
+   "recipe": {
+    "signal": "option-expiry-week",
+    "inputs": [
+     "daily-prices"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 5,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Option dealers unwinding their hedges",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "treasury-auction-cycle",
+   "name": "Short Treasuries before auctions, hold them after",
+   "direction": "forced_flows",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "working_paper",
+     "ref": "https://www.fmg.ac.uk/sites/default/files/publications/DP684.pdf",
+     "also_at": [],
+     "title": "Anticipated and repeated shocks in liquid markets (Lou, Yan, Zhang)",
+     "first_public_at": "2011-06-30",
+     "version_date": "2011-06-30",
+     "data_end": "2008-06-30",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Treasury prices fall in the days before an auction and recover after it; 1980 to June 2008.",
+    "sharpe_gross": 1.08,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.05,
+    "annual_turnover": 48.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "The paper reports 0.95 after its own costs for the last ten years, using two-year notes."
+   },
+   "recipe": {
+    "signal": "auction-supply-cycle",
+    "inputs": [
+     "daily-prices",
+     "treasury-auction-calendar"
+    ],
+    "assets": [
+     "us-treasuries"
+    ],
+    "form": "long_short",
+    "holding_days": 10,
+    "params": {},
+    "instruments": [
+     "IEF"
+    ]
+   },
+   "who_pays": "Dealers with little room to absorb new supply",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": [
+    "a 7 to 10-year fund stands in for the notes"
+   ]
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "commodity-index-roll",
+   "name": "Trade ahead of index funds rolling their commodity futures",
+   "direction": "forced_flows",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "ssrn",
+     "ref": "https://papers.ssrn.com/abstract=1716841",
+     "also_at": [
+      "https://academiccommons.columbia.edu/doi/10.7916/D8H41ZDD"
+     ],
+     "title": "Limits to arbitrage and commodity index investment: front-running the Goldman roll (Mou)",
+     "first_public_at": "2010-11-29",
+     "version_date": "2011-07-17",
+     "data_end": "2010-03-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Two strategies that trade ahead of the index roll had Sharpe ratios as high as 4.39; 2000 to March 2010.",
+    "sharpe_gross": 4.39,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.03,
+    "annual_turnover": 48.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "The best figure the abstract reports, so the cut may be too small."
+   },
+   "recipe": {
+    "signal": "index-roll-pressure",
+    "inputs": [
+     "futures-contract-curve"
+    ],
+    "assets": [
+     "commodities"
+    ],
+    "form": "long_short",
+    "holding_days": 10,
+    "params": {},
+    "instruments": []
+   },
+   "who_pays": "Index funds that must roll on published dates",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "speculators-in-stock-futures",
+   "name": "Follow large speculators in S&P 500 futures",
+   "direction": "positioning_macro",
+   "origins": [
+    {
+     "source_id": "futures-positioning",
+     "kind": "working_paper",
+     "ref": "https://scispace.com/pdf/investor-sentiment-market-timing-and-futures-returns-3a1nk4l7aq.pdf",
+     "also_at": [],
+     "title": "Investor sentiment, market timing, and futures returns (Wang)",
+     "first_public_at": "2000-09-30",
+     "version_date": "2000-09-30",
+     "data_end": "2000-03-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "S&P 500 futures tend to continue in the direction large speculators lean, over one to eight weeks; 1993 to March 2000.",
+    "sharpe_gross": null,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.15,
+    "annual_turnover": 12.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "No risk-adjusted size, and the sample is one long bull market."
+   },
+   "recipe": {
+    "signal": "speculator-net-position",
+    "inputs": [
+     "daily-prices",
+     "futures-positions"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 20,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Hedgers who pay to pass on risk",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "commodity-hedging-pressure",
+   "name": "Buy commodities hedgers are short, short the ones they hold",
+   "direction": "positioning_macro",
+   "origins": [
+    {
+     "source_id": "futures-positioning",
+     "kind": "journal",
+     "ref": "https://ideas.repec.org/a/eee/jbfina/v37y2013i7p2652-2664.html",
+     "also_at": [
+      "https://climateimpact.edhec.edu/publications/capturing-risk-premium-commodity-futures"
+     ],
+     "title": "Capturing the risk premium of commodity futures: the role of hedging pressure (Basu, Miffre)",
+     "first_public_at": "2012-02-01",
+     "version_date": "2013-07-31",
+     "data_end": null,
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": [
+      "sample period",
+      "the Sharpe ratios; the abstract says only that they beat long-only"
+     ]
+    }
+   ],
+   "claim": {
+    "statement": "Long-short commodity portfolios sorted on hedgers' and speculators' positions beat long-only commodity benchmarks.",
+    "sharpe_gross": null,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.12,
+    "annual_turnover": 12.0,
+    "estimated": [
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": ""
+   },
+   "recipe": {
+    "signal": "hedger-net-position",
+    "inputs": [
+     "futures-daily-prices",
+     "futures-positions"
+    ],
+    "assets": [
+     "commodities"
+    ],
+    "form": "long_short",
+    "holding_days": 21,
+    "params": {},
+    "instruments": []
+   },
+   "who_pays": "Producers who pay to lock in a price",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "commodity-open-interest",
+   "name": "Hold commodities when open interest is growing",
+   "direction": "positioning_macro",
+   "origins": [
+    {
+     "source_id": "futures-positioning",
+     "kind": "working_paper",
+     "ref": "https://www.nber.org/papers/w16712",
+     "also_at": [],
+     "title": "What does futures market interest tell us about the macroeconomy and asset prices? (Hong, Yogo)",
+     "first_public_at": "2011-01-31",
+     "version_date": "2012-06-30",
+     "data_end": "2008-12-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Growth in commodity open interest predicts commodity returns: 0.73 points a month for one standard deviation; 1966 to 2008.",
+    "sharpe_gross": null,
+    "active_sharpe_gross": null,
+    "t_stat": 2.5,
+    "sample_years": 43.0,
+    "annual_volatility": 0.16,
+    "annual_turnover": 6.0,
+    "estimated": [
+     "annual_turnover"
+    ],
+    "size_note": "4.62% monthly volatility for the commodity portfolio."
+   },
+   "recipe": {
+    "signal": "open-interest-growth",
+    "inputs": [
+     "futures-daily-prices",
+     "futures-open-interest"
+    ],
+    "assets": [
+     "commodities"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 21,
+    "params": {},
+    "instruments": []
+   },
+   "who_pays": "Hedgers whose demand outruns the capital on the other side",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": []
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "yield-curve-stock-timing",
+   "name": "Leave stocks when the yield curve warns of a bear market",
+   "direction": "positioning_macro",
+   "origins": [
+    {
+     "source_id": "macro-first-release",
+     "kind": "journal",
+     "ref": "https://ideas.repec.org/a/taf/ufajxx/v58y2002i3p82-90.html",
+     "also_at": [],
+     "title": "Using the yield curve to time the stock market (Resnick, Shoesmith)",
+     "first_public_at": "2002-05-31",
+     "version_date": "2002-05-31",
+     "data_end": "1999-12-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Moving to Treasury bills when a yield-curve model put bear-market odds above half earned 16.46% a year against 14.17% for holding; 1971 to 1999.",
+    "sharpe_gross": 0.65,
+    "active_sharpe_gross": 0.3,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.14,
+    "annual_turnover": 2.0,
+    "estimated": [
+     "sharpe_gross",
+     "active_sharpe_gross",
+     "annual_volatility",
+     "annual_turnover"
+    ],
+    "size_note": "The page gives returns only; both ratios are my estimates."
+   },
+   "recipe": {
+    "signal": "yield-curve-slope",
+    "inputs": [
+     "daily-prices",
+     "treasury-yields"
+    ],
+    "assets": [
+     "cash",
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 21,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Investors slow to price a coming recession",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": false,
+   "notes": [
+    "only the 10-year yield is held; the three-month one is missing"
+   ]
+  },
+  {
+   "schema_version": "rfa/idea-discovery/1",
+   "idea_id": "fed-meeting-drift",
+   "name": "Hold stocks into scheduled Federal Reserve decisions",
+   "direction": "spare",
+   "origins": [
+    {
+     "source_id": "working-papers",
+     "kind": "working_paper",
+     "ref": "https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr512.pdf",
+     "also_at": [],
+     "title": "The pre-FOMC announcement drift (Lucca, Moench)",
+     "first_public_at": "2011-09-30",
+     "version_date": "2013-08-31",
+     "data_end": "2011-03-31",
+     "results_seen_through": null,
+     "terms": "allowed",
+     "content_sha256": null,
+     "not_checked": []
+    }
+   ],
+   "claim": {
+    "statement": "Stocks rose 0.49% in the 24 hours before scheduled Fed decisions; September 1994 to March 2011.",
+    "sharpe_gross": 0.84,
+    "active_sharpe_gross": null,
+    "t_stat": null,
+    "sample_years": null,
+    "annual_volatility": 0.04,
+    "annual_turnover": 16.0,
+    "estimated": [
+     "annual_volatility"
+    ],
+    "size_note": "0.84 is the close-to-close version, which daily prices can trade; the 2 pm version is 1.14."
+   },
+   "recipe": {
+    "signal": "scheduled-announcement-drift",
+    "inputs": [
+     "daily-prices",
+     "fomc-calendar"
+    ],
+    "assets": [
+     "us-equity-index"
+    ],
+    "form": "long_only_timing",
+    "holding_days": 1,
+    "params": {},
+    "instruments": [
+     "SPY"
+    ]
+   },
+   "who_pays": "Not settled; the authors found no full explanation",
+   "proposed_by": "llm",
+   "proposed_at": "2026-12-23",
+   "tries_needed": 1,
+   "famous": true,
+   "notes": []
+  }
+ ]
+}

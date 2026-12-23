@@ -1,0 +1,459 @@
+{
+  "$defs": {
+    "Claim": {
+      "additionalProperties": false,
+      "description": "What the source says, before any cut. Annual figures, before costs.",
+      "properties": {
+        "active_sharpe_gross": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Active Sharpe Gross"
+        },
+        "annual_turnover": {
+          "maximum": 2000,
+          "minimum": 0,
+          "title": "Annual Turnover",
+          "type": "number"
+        },
+        "annual_volatility": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 3,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Annual Volatility"
+        },
+        "estimated": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Estimated",
+          "type": "array"
+        },
+        "sample_years": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 200,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sample Years"
+        },
+        "sharpe_gross": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharpe Gross"
+        },
+        "size_note": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Size Note",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 1000,
+          "minLength": 10,
+          "title": "Statement",
+          "type": "string"
+        },
+        "t_stat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "T Stat"
+        }
+      },
+      "required": [
+        "statement",
+        "annual_turnover"
+      ],
+      "title": "Claim",
+      "type": "object"
+    },
+    "IdeaRecord": {
+      "additionalProperties": false,
+      "description": "One idea, from any source, written down before any return is looked at.",
+      "properties": {
+        "claim": {
+          "$ref": "#/$defs/Claim"
+        },
+        "direction": {
+          "enum": [
+            "older_research",
+            "forced_flows",
+            "positioning_macro",
+            "spare"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "famous": {
+          "default": false,
+          "title": "Famous",
+          "type": "boolean"
+        },
+        "idea_id": {
+          "title": "Idea Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Name",
+          "type": "string"
+        },
+        "notes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Notes",
+          "type": "array"
+        },
+        "origins": {
+          "items": {
+            "$ref": "#/$defs/Origin"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "title": "Origins",
+          "type": "array"
+        },
+        "proposed_at": {
+          "title": "Proposed At",
+          "type": "string"
+        },
+        "proposed_by": {
+          "enum": [
+            "human",
+            "llm",
+            "hybrid"
+          ],
+          "title": "Proposed By",
+          "type": "string"
+        },
+        "recipe": {
+          "$ref": "#/$defs/Recipe"
+        },
+        "schema_version": {
+          "const": "rfa/idea-discovery/1",
+          "default": "rfa/idea-discovery/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "tries_needed": {
+          "default": 1,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Tries Needed",
+          "type": "integer"
+        },
+        "who_pays": {
+          "maxLength": 600,
+          "minLength": 3,
+          "title": "Who Pays",
+          "type": "string"
+        }
+      },
+      "required": [
+        "idea_id",
+        "name",
+        "direction",
+        "origins",
+        "claim",
+        "recipe",
+        "who_pays",
+        "proposed_by",
+        "proposed_at"
+      ],
+      "title": "IdeaRecord",
+      "type": "object"
+    },
+    "Origin": {
+      "additionalProperties": false,
+      "description": "One document or dataset the idea came from, as it was read.",
+      "properties": {
+        "also_at": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Also At",
+          "type": "array"
+        },
+        "content_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Sha256"
+        },
+        "data_end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Data End"
+        },
+        "first_public_at": {
+          "title": "First Public At",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "arxiv",
+            "ssrn",
+            "journal",
+            "other",
+            "working_paper",
+            "official_report",
+            "market_calendar",
+            "filing",
+            "dataset",
+            "practitioner",
+            "forum",
+            "product",
+            "own_archive",
+            "ai_proposal"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "not_checked": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Not Checked",
+          "type": "array"
+        },
+        "ref": {
+          "maxLength": 400,
+          "minLength": 3,
+          "title": "Ref",
+          "type": "string"
+        },
+        "results_seen_through": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Results Seen Through"
+        },
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "terms": {
+          "enum": [
+            "allowed",
+            "personal_use",
+            "unclear",
+            "forbidden"
+          ],
+          "title": "Terms",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "version_date": {
+          "title": "Version Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "kind",
+        "ref",
+        "title",
+        "first_public_at",
+        "version_date",
+        "terms"
+      ],
+      "title": "Origin",
+      "type": "object"
+    },
+    "Recipe": {
+      "additionalProperties": false,
+      "description": "The strategy in fixed terms. The wording of a summary never enters here.",
+      "properties": {
+        "assets": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 13,
+          "minItems": 1,
+          "title": "Assets",
+          "type": "array"
+        },
+        "form": {
+          "enum": [
+            "long_short",
+            "long_only_timing",
+            "long_only_selection",
+            "sizing"
+          ],
+          "title": "Form",
+          "type": "string"
+        },
+        "holding_days": {
+          "maximum": 2520,
+          "minimum": 1,
+          "title": "Holding Days",
+          "type": "integer"
+        },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "instruments": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Instruments",
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "signal": {
+          "title": "Signal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "signal",
+        "inputs",
+        "assets",
+        "form",
+        "holding_days"
+      ],
+      "title": "Recipe",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/idea-discovery/1/idea-batch.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A file of ideas to screen together, and what data is held to test them.",
+  "properties": {
+    "asof": {
+      "title": "Asof",
+      "type": "string"
+    },
+    "available_data": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Available Data",
+      "type": "array"
+    },
+    "batch_id": {
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "ideas": {
+      "items": {
+        "$ref": "#/$defs/IdeaRecord"
+      },
+      "maxItems": 500,
+      "minItems": 1,
+      "title": "Ideas",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "rfa/idea-discovery/1",
+      "default": "rfa/idea-discovery/1",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "batch_id",
+    "asof",
+    "available_data",
+    "ideas"
+  ],
+  "title": "IdeaBatch",
+  "type": "object"
+}
