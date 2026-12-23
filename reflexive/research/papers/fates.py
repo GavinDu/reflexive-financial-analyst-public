@@ -65,6 +65,15 @@ made-up one can't say, so a standalone edge is KEEP_INDEPENDENT with
 SYNTHETIC_MAIN_BOOK among its reasons: never INTEGRATE, never
 REDUNDANT_WITH_MAIN. The numbers against that book are still reported.
 
+``paper-fate/4`` (docs/research/no-main-book.md, 2026-12-23) is ``paper-fate/3``
+with one change: a main book that nobody supplied (``main_is_absent``) decides
+nothing either. Before, its place was taken by zeros. Against zeros steps 5 to 7
+only measure the candidate itself: it "improves" them whenever it makes money, and
+"deepens their drawdown" past the limit when its own drawdown is past about 20%,
+which was then called REDUNDANT_WITH_MAIN. Now a standalone edge is
+KEEP_INDEPENDENT with NO_MAIN_BOOK among its reasons. A book that was supplied is
+judged as before, also one that happens to be flat.
+
 Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
@@ -104,12 +113,15 @@ class Fate(StrEnum):
     DISCARD = "discard"
 
 
-FATE_VERSIONS = ("paper-fate/1", "paper-fate/2", "paper-fate/3")
+FATE_VERSIONS = ("paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4")
+# Versions under which an approval must have been through the fake-skill checks.
+CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4")
 
 
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    version: Literal["paper-fate/1", "paper-fate/2", "paper-fate/3"] = "paper-fate/3"
+    version: Literal[
+        "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4"] = "paper-fate/4"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -124,7 +136,7 @@ class FatePolicy(BaseModel):
     # against its volatility-matched comparator and still count as "same
     # return".
     overlay_growth_margin: float = Field(default=0.005, ge=0, le=0.05)
-    # paper-fate/3: what a fake-skill check that was NOT RUN does to an approval.
+    # From paper-fate/3 on: what a fake-skill check that was NOT RUN does to an approval.
     # "blocks" stops it, as a failed check does; "allowed" lets it through with
     # SKILL_CHECK_NOT_RUN among its reasons. A failed check stops it either way.
     check_not_run: Literal["blocks", "allowed"] = "blocks"
@@ -135,7 +147,11 @@ class FatePolicy(BaseModel):
 
     @property
     def checks_decide(self) -> bool:
-        return self.version == "paper-fate/3"
+        return self.version in CHECKED_VERSIONS
+
+    @property
+    def absent_book_decides_nothing(self) -> bool:
+        return self.version == "paper-fate/4"
 
     @model_validator(mode="after")
     def _setting_has_a_reader(self):
@@ -201,12 +217,16 @@ class EvidenceBundle(BaseModel):
     overlay_comparator: OverlayComparator | None = None
     # Positions behind the series, for the fake-skill checks (``papers.skill``).
     # Not part of the evidence digest: the checks record its own digest, and a
-    # paper-fate/3 recommendation carries that digest with their answers.
+    # checked recommendation carries that digest with their answers.
     skill_panel: SkillPanel | None = None
     # ``main`` is a stand-in for a book nobody supplied (``research.stand_ins``).
     # Left out of the digest when false, so bundles from before hash as they did.
     # The simulation bench does not set it: all of its evidence is synthetic.
     main_is_synthetic: bool = False
+    # Nobody supplied a main book: ``main`` is zeros that stand for nothing. Read
+    # from paper-fate/4 on; left out of the digest when false. A book that was
+    # supplied and earned nothing is not absent.
+    main_is_absent: bool = False
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -224,6 +244,8 @@ class EvidenceBundle(BaseModel):
             raise ValueError("turnover must be non-negative")
         if any(r < -1 for r in (*self.gross, *self.baseline, *self.main)):
             raise ValueError("returns below -100% are not realizable")
+        if self.main_is_absent and (self.main_is_synthetic or any(self.main)):
+            raise ValueError("an absent main book is neither made up nor has returns")
         if self.evidence_kind == "post_publication_oos" and not (
             _SHA256.fullmatch(self.lineage_sha256)
             and _SHA256.fullmatch(self.data_panel_sha256)
@@ -247,6 +269,8 @@ class EvidenceBundle(BaseModel):
             d.pop("overlay_comparator", None)
         if not self.main_is_synthetic:
             del d["main_is_synthetic"]
+        if not self.main_is_absent:
+            del d["main_is_absent"]
         raw = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -268,6 +292,7 @@ class Assessment(BaseModel):
     # p-values (both must hold); None for every other candidate.
     p_overlay: float | None = None
     main_is_synthetic: bool = False
+    main_is_absent: bool = False
 
 
 class FateRecommendation(BaseModel):
@@ -488,6 +513,7 @@ def assess(
         policy_version=policy.version,
         p_overlay=p_overlay,
         main_is_synthetic=ev.main_is_synthetic,
+        main_is_absent=ev.main_is_absent,
     )
 
 
@@ -526,7 +552,7 @@ def decide(
 ) -> FateRecommendation:
     """Apply the fate rule to one assessment with family-adjusted p-values.
 
-    Under ``paper-fate/3`` this is the fate before the fake-skill checks; put it
+    From ``paper-fate/3`` on this is the fate before the fake-skill checks; put it
     through ``papers.skill.apply_checks``.
     """
     policy = policy or FatePolicy()
@@ -535,6 +561,7 @@ def decide(
             f"assessment made under {a.policy_version}, decided under {policy.version}")
     reasons: list[str] = list(a.hard_fail)
     dsr = (a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0
+    no_book = a.main_is_absent and policy.absent_book_decides_nothing
     standalone = (
         not reasons and dsr >= policy.dsr_min and p_standalone_adj < policy.alpha
     )
@@ -552,7 +579,7 @@ def decide(
             reasons.append("DEFLATED_SHARPE_BELOW_BAR")
         if p_standalone_adj >= policy.alpha:
             reasons.append("NOT_BETTER_THAN_B1_BASELINE")
-    elif a.main_is_synthetic:
+    elif a.main_is_synthetic or no_book:  # nothing to compare it with
         fate = Fate.KEEP_INDEPENDENT
         reasons.append("STANDALONE_EDGE")
     elif (
@@ -582,6 +609,10 @@ def decide(
         metrics["main_is_synthetic"] = True
         if fate != Fate.DISCARD:
             reasons.append("SYNTHETIC_MAIN_BOOK")
+    if no_book:
+        metrics["main_is_absent"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("NO_MAIN_BOOK")
     return FateRecommendation(
         candidate_id=a.candidate_id,
         paper_key=a.paper_key,

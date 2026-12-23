@@ -73,12 +73,12 @@ def _crash_world(seed, crash_mu=-0.004):
 
 # -- versions and contracts ----------------------------------------------------
 
-def test_default_is_v3_and_the_earlier_rules_stay_available():
-    assert FatePolicy().version == "paper-fate/3"
+def test_default_is_v4_and_the_earlier_rules_stay_available():
+    assert FatePolicy().version == "paper-fate/4"
     assert V1.version == "paper-fate/1" and V2.version == "paper-fate/2"
     with pytest.raises(ValueError):
-        FatePolicy(version="paper-fate/4")
-    # The setting only paper-fate/3 reads: earlier policies dump as they always did.
+        FatePolicy(version="paper-fate/9")
+    # The setting is read from paper-fate/3 on: earlier policies dump as they always did.
     assert FatePolicy().model_dump()["check_not_run"] == "blocks"
     assert "check_not_run" not in V1.model_dump() and "check_not_run" not in V2.model_dump()
     with pytest.raises(ValueError, match="does not read check_not_run"):
@@ -107,6 +107,7 @@ def test_bundle_hash_is_unchanged_when_no_overlay_comparator():
     d.pop("overlay_comparator")
     d.pop("skill_panel")
     d.pop("main_is_synthetic")
+    d.pop("main_is_absent")
     old = hashlib.sha256(
         json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert ev.sha256() == old

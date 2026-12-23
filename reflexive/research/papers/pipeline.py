@@ -13,7 +13,7 @@ One run:
    dependency.
 4. Assess every candidate, Holm-adjust across the day's family, decide fates.
    Then run the four fake-skill checks (``skill``) on each fate. They are
-   written into the candidate's report. Under ``paper-fate/3`` they can turn an
+   written into the candidate's report. From ``paper-fate/3`` on they can turn an
    approval into DISCARD; under earlier versions they change no fate.
 5. Write each candidate's frozen report (with the recommendation and its
    hash) and an append-only run manifest.

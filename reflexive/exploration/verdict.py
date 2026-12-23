@@ -20,10 +20,11 @@ Decision, in order:
 4. The paper's own effect does not replicate         -> ``reject``
 5. Fate INTEGRATE or KEEP_INDEPENDENT                -> ``candidate_for_approval``
    (only with ``post_publication_oos`` evidence; ``replication`` evidence
-   caps this at ``keep_watching``). Under ``exploration/3`` a fake-skill check
+   caps this at ``keep_watching``). From ``exploration/3`` on a fake-skill check
    that failed, or was not run, turns it into ``keep_watching``
    (``with_skill_checks``). A made-up main book decides nothing here or in
-   step 6: see ``stand_ins`` and docs/research/stand-ins.md
+   step 6: see ``stand_ins`` and docs/research/stand-ins.md. From
+   ``exploration/4`` on a missing one doesn't either
 6. No unconditional edge, but a tested bucket supports it, or it complements
    a production strategy                             -> ``evolve_and_retest``
    (an edge that only lives in some conditions usually looks cost-fragile
@@ -246,6 +247,7 @@ _HEADLINES = {
 }
 
 _MADE_UP_BOOK = " The main book was made up, so what it adds to yours is not known."
+_NO_BOOK = " There was no main book, so what it adds to yours is not known."
 
 _STOPPED = ("Passed the return tests, but not every fake-skill check; keep tracking it at "
             "zero capital.")
@@ -381,7 +383,7 @@ def build_verdict(
             "corr_with_main", "drawdown_main", "drawdown_blended",
             "p_standalone_holm", "p_incremental_holm",
             "value_main_final", "value_blended_final", "value_ratio_final",
-            "p_overlay_holm", "overlay", "main_is_synthetic",
+            "p_overlay_holm", "overlay", "main_is_synthetic", "main_is_absent",
         ) if fate.metrics and k in fate.metrics},
         "deflated_sharpe": (fate.metrics or {}).get("deflated_sharpe"),
     }
@@ -398,7 +400,9 @@ def build_verdict(
         decision=decision,
         headline=_HEADLINES[decision] + (
             _MADE_UP_BOOK if decision == "candidate_for_approval"
-            and any(s.fills == "main_book" for s in stand_ins) else ""),
+            and any(s.fills == "main_book" for s in stand_ins) else
+            _NO_BOOK if decision == "candidate_for_approval"
+            and fate.metrics.get("main_is_absent") else ""),
         reason_codes=tuple(reasons),
         unconditional=unconditional,
         preconditions=tuple(pre),

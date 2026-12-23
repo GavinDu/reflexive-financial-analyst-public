@@ -45,7 +45,7 @@ An approval then means "has an edge on its own". What it adds to your real book 
 
 - An input that was supplied and is broken, or a dataset that is named and missing, fails as before. Only an absent one is filled.
 - The baseline needs a `SkillPanel` that adds up to the strategy's returns on every day and lists every instrument of `spec.universe`. An equal weight of only the names a strategy chose is not its market. If the universe is a label and not a list of instruments, supply the baseline.
-- Without positions that cover every day and add up, there is nothing to hold the made-up book in. A missing book then stays empty, as before, and the checks block.
+- Without positions that cover every day and add up, there is nothing to hold the made-up book in. A missing book then stays missing, and the checks block.
 - On provider prices, a strategy whose signal or plain input reads the main book is refused (`HOLDINGS_NOT_PROVIDED`).
 - A production book is either real or synthetic, not a mix.
 
@@ -71,7 +71,7 @@ The rules, seeds and world sizes were written down before any result. The 19 kin
 - **Filling both in changes no answer** in 5,700 worlds: the same strategies go forward, fake and real.
 - **Five other made-up books** moved none of the 1,140 verdicts they were tried on. Had the book been allowed to decide, it would have thrown out 10 of the 5,700 as redundant.
 - **Without positions or without a plain input** none of those 1,140 went forward, filled in or not.
-- **Leaving the book out without a stand-in is worse than it looks.** The rule then holds the strategy against an empty book and can reject it as `REDUNDANT_WITH_MAIN` when its own drawdown is deep, about 20% or more. That stopped 595 of the 5,700, and 582 of those were real effects. The rule is unchanged here; `stand_ins` avoids it.
+- **Leaving the book out without a stand-in is worse than it looks.** The rule then holds the strategy against an empty book and can reject it as `REDUNDANT_WITH_MAIN` when its own drawdown is deep, about 20% or more. That stopped 595 of the 5,700, and 582 of those were real effects. **Fixed later the same day** in `paper-fate/4`: a missing book decides nothing, as a made-up one does ([no-main-book.md](no-main-book.md)). The column above shows `paper-fate/3`.
 
 "Both supplied" uses a book that has nothing to do with the strategy. A real book that already holds the same bet would stop some of these as redundant, and a made-up one can't.
 

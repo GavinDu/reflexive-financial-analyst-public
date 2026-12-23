@@ -21,7 +21,10 @@ class ExplorationPolicy(BaseModel):
     # average exposure everywhere (see conditions). exploration/3 (2026-12-23) lets
     # the fake-skill checks stop an approval; everything else is exploration/2. It
     # goes with paper-fate/3, whose ``check_not_run`` is the setting for both.
-    version: Literal["exploration/1", "exploration/2", "exploration/3"] = "exploration/3"
+    # exploration/4 (2026-12-23) goes with paper-fate/4: a main book that was not
+    # supplied decides nothing (docs/research/no-main-book.md).
+    version: Literal[
+        "exploration/1", "exploration/2", "exploration/3", "exploration/4"] = "exploration/4"
     fate: FatePolicy = Field(default_factory=FatePolicy)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
     # Conditions: a bucket needs this many sessions before it can support
@@ -40,17 +43,19 @@ class ExplorationPolicy(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _earlier_versions_keep_their_fate_rule(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "fate" not in data \
-                and data.get("version") in ("exploration/1", "exploration/2"):
-            return {**data, "fate": FatePolicy(version="paper-fate/2")}
+        was = {"exploration/1": "paper-fate/2", "exploration/2": "paper-fate/2",
+               "exploration/3": "paper-fate/3"}
+        if isinstance(data, dict) and "fate" not in data and data.get("version") in was:
+            return {**data, "fate": FatePolicy(version=was[data["version"]])}
         return data
 
     @model_validator(mode="after")
-    def _checks_decide_in_both_or_neither(self):
-        if (self.version == "exploration/3") != self.fate.checks_decide:
-            raise ValueError(
-                f"{self.version} does not go with {self.fate.version}: the fake-skill checks "
-                "decide under exploration/3 with paper-fate/3 and under no earlier version")
+    def _goes_with_its_fate_rule(self):
+        pairs = {"exploration/3": ("paper-fate/3",), "exploration/4": ("paper-fate/4",)}
+        allowed = pairs.get(self.version, ("paper-fate/1", "paper-fate/2"))
+        if self.fate.version not in allowed:
+            raise ValueError(f"{self.version} does not go with {self.fate.version}, "
+                             f"only with {' or '.join(allowed)}")
         return self
 
 

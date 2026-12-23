@@ -495,7 +495,7 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
     report = explore(overlay_comparators={spec.spec_id: comp}, **common)
     v = report.verdicts[0]
-    assert v.unconditional["policy_version"] == "paper-fate/3"
+    assert v.unconditional["policy_version"] == "paper-fate/4"
     assert v.skill_checks.no_change.status == "not_applicable"
     assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
     assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)
