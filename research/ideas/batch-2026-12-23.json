@@ -595,31 +595,31 @@
      "kind": "ssrn",
      "ref": "https://papers.ssrn.com/abstract=1716841",
      "also_at": [
-      "https://academiccommons.columbia.edu/doi/10.7916/D8H41ZDD"
+      "https://academiccommons.columbia.edu/doi/10.7916/D8H41ZDD",
+      "https://www.cftc.gov/sites/default/files/idc/groups/public/@swaps/documents/file/plstudy_33_yu.pdf"
      ],
      "title": "Limits to arbitrage and commodity index investment: front-running the Goldman roll (Mou)",
      "first_public_at": "2010-11-29",
      "version_date": "2011-07-17",
      "data_end": "2010-03-31",
-     "results_seen_through": null,
+     "results_seen_through": "2024-06-30",
      "terms": "allowed",
      "content_sha256": null,
      "not_checked": []
     }
    ],
    "claim": {
-    "statement": "Two strategies that trade ahead of the index roll had Sharpe ratios as high as 4.39; 2000 to March 2010.",
-    "sharpe_gross": 4.39,
+    "statement": "Shorting the contract the index sells and buying the one it rolls into, 10 days early, across all 19 markets earned 3.71% a year at 1.35% volatility, Sharpe 2.75, January 2000 to March 2010, before costs.",
+    "sharpe_gross": 2.75,
     "active_sharpe_gross": null,
     "t_stat": null,
-    "sample_years": null,
-    "annual_volatility": 0.03,
+    "sample_years": 10.25,
+    "annual_volatility": 0.0135,
     "annual_turnover": 48.0,
     "estimated": [
-     "annual_volatility",
      "annual_turnover"
     ],
-    "size_note": "The best figure the abstract reports, so the cut may be too small."
+    "size_note": "Table IV panel A. The abstract's 4.39 is gold and silver only, 5 days early, scaled as if traded all year; on a calendar basis it is 1.78 with 0.23% a year. Turnover: two legs in and out, 12 rolls a year."
    },
    "recipe": {
     "signal": "index-roll-pressure",
@@ -639,7 +639,11 @@
    "proposed_at": "2026-12-23",
    "tries_needed": 1,
    "famous": false,
-   "notes": []
+   "notes": [
+    "Full text read 2026-12-23 (version of 15 July 2011, copy on the CFTC site). It takes off no trading costs and says returns fell close to 0 from 2006.",
+    "Irwin, Sanders and Yan (2023): the spread fell 32.1 bp a roll before the roll in 2004-2011 and 3.1 bp (t = 0.9) in 2012-2019.",
+    "Saverys (Imperial College MSc thesis, 2024) reran the same strategy for 2010-2024: monthly Sharpe 0.09, 0.018% a month before costs. results_seen_through is our estimate of where that sample ends."
+   ]
   },
   {
    "schema_version": "rfa/idea-discovery/1",
