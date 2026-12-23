@@ -26,17 +26,17 @@ Each of the first three is `passed`, `failed`, `not_run` (something was not supp
 - **A strategy that already is one plain input** (a trend rule, a calendar rule) skips `simplest` only. It must still beat sitting still and other days.
 - **`smallest_effect`** never stops anything. It says how much a "no" is worth.
 - **A stopped approval** stays visible: `unconditional.fate`, or `metrics.skill_checks.fate_before_checks` in the daily run, holds the fate before the checks. It grows no gate, overlay or robustness children.
-- **The approval gate** refuses a `paper-fate/3` recommendation that carries no check answers or a failed one. The answers and the digest of the positions are part of the recommendation, so an approval is bound to them.
+- **The approval gate** refuses a recommendation from `paper-fate/3` or later that carries no check answers or a failed one. The answers and the digest of the positions are part of the recommendation, so an approval is bound to them.
 
 The setting is `FatePolicy.check_not_run`, one for both paths:
 
 ```python
-ExplorationPolicy()                                                    # exploration/3 + paper-fate/3, a missing check blocks
+ExplorationPolicy()                                                    # the default: a missing check blocks
 ExplorationPolicy(fate=FatePolicy(check_not_run="allowed"))            # a missing check is only named
 ExplorationPolicy(version="exploration/2")                             # the rule before, with paper-fate/2
 ```
 
-`exploration/3` goes only with `paper-fate/3`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
+`exploration/3` goes only with `paper-fate/3`, `exploration/4` (now the default, [no-main-book.md](no-main-book.md)) with `paper-fate/4`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
 
 ## What your backtest flow adds
 

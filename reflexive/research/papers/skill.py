@@ -170,7 +170,7 @@ def reasons_after_checks(reasons: Sequence[str], checks: SkillChecks) -> tuple[s
 
 
 def apply_checks(rec: FateRecommendation, checks: SkillChecks) -> FateRecommendation:
-    """The last step of ``paper-fate/3``; earlier versions pass through unchanged.
+    """The last step from ``paper-fate/3`` on; earlier versions pass through unchanged.
 
     The answers and the digest of the positions go into the recommendation, so an
     approval, which is bound to the recommendation's hash, is bound to them too.

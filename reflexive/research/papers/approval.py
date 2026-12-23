@@ -6,7 +6,7 @@
 * Only a permitted human reviewer (``ApproverPolicy``) can approve; the
   pipeline and other automated actors cannot.
 * Only the latest review counts.
-* A ``paper-fate/3`` recommendation must carry the answers of the fake-skill
+* From ``paper-fate/3`` on a recommendation must carry the answers of the fake-skill
   checks, none of them failed; one that skipped them cannot be authorised.
 * ``authorize_fate`` is the single way to obtain an ``AuthorizedFate``; the
   object cannot be built directly. INTEGRATE goes one step further:
@@ -30,7 +30,7 @@ from ...bayes.investigate.models import Case, Evidence, Node, NodeType, ReviewDe
 from ...bayes.investigate.store import Store
 from ..approvals import ApproverPolicy, file_sha256, latest_review
 from ..registry import Candidate, Registry, module_source_sha256
-from .fates import Fate, FateRecommendation
+from .fates import CHECKED_VERSIONS, Fate, FateRecommendation
 
 _TOKEN = object()
 
@@ -118,7 +118,7 @@ def approval_problems(
 ) -> list[str]:
     if rec.fate == Fate.DISCARD:
         return ["discard_needs_no_approval"]
-    if rec.policy_version == "paper-fate/3":
+    if rec.policy_version in CHECKED_VERSIONS:
         checks = rec.metrics.get("skill_checks") or {}
         answers = [checks.get(n) for n in ("no_change", "shuffled", "simplest")]
         if None in answers:
@@ -171,6 +171,8 @@ def integrate_into_main(
         raise PermissionError("only an INTEGRATE recommendation can enter the main flow")
     if rec.metrics.get("main_is_synthetic"):  # an overlay judged beside a made-up book
         raise PermissionError("evidence with a made-up main book cannot enter the main flow")
+    if rec.metrics.get("main_is_absent"):
+        raise PermissionError("evidence without a main book cannot enter the main flow")
     auth = authorize_fate(rec, store, policy)
     cand = registry.get(rec.candidate_id)
     if cand.status != "backtested" or not cand.report_path:

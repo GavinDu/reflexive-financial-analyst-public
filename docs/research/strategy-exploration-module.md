@@ -51,7 +51,7 @@ What the static test forbids the package to import: `data_loader`, `rfa`, networ
 
 Data requirements name provider record kinds by string (the nine kinds in `data_loader.providers.schema.RecordKind`, including `price_bar`, `implied_probability`, `holding_position` and `source_profile` from PR 129), so the module does not import the data layer. Module boundaries: [../MODULE_BOUNDARIES.md](../MODULE_BOUNDARIES.md).
 
-A baseline or a production book you don't have can be filled in with `stand_ins`; a made-up book decides nothing: [stand-ins.md](stand-ins.md).
+A baseline or a production book you don't have can be filled in with `stand_ins`; a made-up book decides nothing: [stand-ins.md](stand-ins.md). Since `exploration/4` a book that is simply missing decides nothing either: [no-main-book.md](no-main-book.md).
 
 Your flow plugs in as one function:
 
@@ -106,7 +106,7 @@ Each verdict lists:
 
 On synthetic or replication evidence every tested item is marked as not a finding about the market.
 
-Every verdict on evidence also carries four fake-skill checks (`skill_checks`) and how much of the evidence is clean of model training (`model_exposure`). Since `exploration/3` (2026-12-23, the default) an approval becomes `keep_watching` when one of the first three checks failed or was not run: [skill-checks.md](skill-checks.md).
+Every verdict on evidence also carries four fake-skill checks (`skill_checks`) and how much of the evidence is clean of model training (`model_exposure`). Since `exploration/3` (2026-12-23) an approval becomes `keep_watching` when one of the first three checks failed or was not run: [skill-checks.md](skill-checks.md).
 
 ## 7. Evolution (`evolution.py`)
 

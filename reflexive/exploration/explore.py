@@ -24,13 +24,16 @@ For each spec:
    evolution proposals.
 7. The four fake-skill checks (``papers.skill``) run on every verdict on
    evidence. Three of them need the positions your flow held, passed in
-   ``skill_panels``; without them they read "not run". Under ``exploration/3``
+   ``skill_panels``; without them they read "not run". From ``exploration/3`` on
    an approval becomes ``keep_watching`` when one of the three failed or, unless
    ``FatePolicy.check_not_run`` says otherwise, was not run.
 
 A baseline or a production book you did not supply can be filled in with
 ``stand_ins`` (docs/research/stand-ins.md). A made-up book decides nothing, and
-every verdict lists what was filled (``ExplorationVerdict.stand_ins``).
+every verdict lists what was filled (``ExplorationVerdict.stand_ins``). With no
+production book and no stand-in there is nothing to compare with, so from
+``exploration/4`` on the missing book decides nothing either: a strategy with an
+edge of its own is kept independent (docs/research/no-main-book.md).
 
 A pretrained model that a spec names (``StrategySpec.models``) must have been
 trained before the evidence starts; see ``research.model_training``.
@@ -162,7 +165,8 @@ def _prepare(
 
 def _evidence(w: _Work, baseline: StrategyReturns,
               production: Sequence[ProductionStrategy],
-              comparator: StrategyReturns | None = None) -> None:
+              comparator: StrategyReturns | None = None, *,
+              mark_absent_book: bool = True) -> None:
     spec, r = w.spec, w.returns
     assert r is not None
     if r.role != "candidate" or r.strategy_id != spec.spec_id or r.spec_sha256 != spec.sha256():
@@ -199,6 +203,7 @@ def _evidence(w: _Work, baseline: StrategyReturns,
         evidence_kind=r.evidence_kind,
         lineage_sha256=r.lineage_sha256,
         main_is_synthetic=any(p.synthetic for p in production),
+        main_is_absent=mark_absent_book and not production,
         overlay_comparator=(
             None if comparator is None else OverlayComparator(
                 name=comparator.strategy_id,
@@ -285,7 +290,9 @@ def explore(
             book = (synthetic_book(w.returns, panel, stand_ins, now=now),)
         if any(p.synthetic for p in book):
             w.stand_ins += (book_note(book),)
-        _evidence(w, baselines[sid], book, comparators.get(sid))
+        # Earlier rules don't read the mark; without it their digests stay as they were.
+        _evidence(w, baselines[sid], book, comparators.get(sid),
+                  mark_absent_book=policy.fate.absent_book_decides_nothing)
 
     n_trials = max(prior_trial_count + len(specs), 1)
     evaluated = [w for w in work if not w.early and w.evidence is not None]
