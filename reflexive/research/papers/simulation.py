@@ -235,16 +235,22 @@ def news_signal_panel(
 
     An event counts from the first session strictly after its knowledge date.
     """
-    raw = pd.DataFrame(0.0, index=dates, columns=list(tickers))
-    idx = dates.normalize()
+    column = {t: j for j, t in enumerate(tickers)}
+    days: list[date] = []
+    cols: list[int] = []
+    scores: list[float] = []
     for k in news:
-        day = pd.Timestamp(k.knowledge_time.astimezone(UTC).date())
-        pos = int(idx.searchsorted(day, side="right"))
-        if pos >= len(dates):
-            continue
-        for ent in set(k.event.entities):
-            if ent in raw.columns:
-                raw.iat[pos, raw.columns.get_loc(ent)] += k.score
+        named = [column[e] for e in set(k.event.entities) if e in column]
+        if named:
+            days += [k.knowledge_time.astimezone(UTC).date()] * len(named)
+            cols += named
+            scores += [k.score] * len(named)
+    values = np.zeros((len(dates), len(tickers)))
+    if days:
+        rows = dates.normalize().searchsorted(pd.DatetimeIndex(days), side="right")
+        known = rows < len(dates)
+        np.add.at(values, (rows[known], np.array(cols)[known]), np.array(scores)[known])
+    raw = pd.DataFrame(values, index=dates, columns=list(tickers))
     alpha = 1.0 - 0.5 ** (1.0 / half_life_days)
     return raw.ewm(alpha=alpha, adjust=False).mean()
 

@@ -87,8 +87,14 @@ def slide_pvalue(positions, returns, *, min_shift: int = 21, max_shifts: int = 1
     if len(offsets) > max_shifts:
         offsets = np.unique(np.linspace(offsets[0], offsets[-1], max_shifts).round().astype(int))
     twice = np.concatenate([moving, moving])
-    slid = np.array([_t((twice[k : k + n] * r).sum(axis=1)) for k in offsets])
-    p = (1 + int((slid >= observed - 1e-12).sum())) / (len(offsets) + 1)
+    level = observed - 1e-12
+    slid = np.empty(len(offsets))
+    for i, k in enumerate(offsets):
+        slid[i] = _t(np.einsum("tj,tj->t", twice[k : k + n], r))
+        # Too close to call: add up in the plain order.
+        if abs(slid[i] - level) <= 1e-9 * max(1.0, abs(level)):
+            slid[i] = _t((twice[k : k + n] * r).sum(axis=1))
+    p = (1 + int((slid >= level).sum())) / (len(offsets) + 1)
     return {"statistic": observed, "p_value": float(p), "n_slides": len(offsets)}
 
 
