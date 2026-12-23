@@ -30,7 +30,7 @@ The real rules also test cost at twice the assumed level, correct across the bat
 
 ## The first batch, on paper
 
-Fifteen ideas, picked from the original papers and screened with the 14 strategies tested on real prices on 2026-12-22 on the count. The table was made before any backtest. The first two were tested later on 2026-12-23 and neither passed: [idea-backtests-20261223.md](idea-backtests-20261223.md). "Different" is measured against those 14 only, because the real book's recipes are not in the repo. "Expected Sharpe" is before the comparison with simply holding the assets.
+Fifteen ideas, picked from the original papers and screened with the 14 strategies tested on real prices on 2026-12-22 on the count. The table was made before any backtest. The commodity index roll row was corrected later the same day, after its full paper was read; no returns were computed for it. The first two were tested later on 2026-12-23 and neither passed: [idea-backtests-20261223.md](idea-backtests-20261223.md). "Different" is measured against those 14 only, because the real book's recipes are not in the repo. "Expected Sharpe" is before the comparison with simply holding the assets.
 
 | # | Idea | Direction | Outcome | Clean years | Expected Sharpe after cut and cost | Needed to pass | Chance | Different | Score | Reasons |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -41,20 +41,20 @@ Fifteen ideas, picked from the original papers and screened with the 14 strategi
 | 5 | Buy the strongest sector funds, short the weakest | older_research | watch_forward | 27.3 | 0.22 | 0.65 | 1% | 0.55 | 0.006 | CHANCE_OF_PASSING_TOO_LOW |
 | 6 | Hold less of the market after volatile months | older_research | watch_forward | 10.7 | 0.24 | 1.05 | 0% | 0.53 | 0.002 | CHANCE_OF_PASSING_TOO_LOW |
 | 7 | Trade ahead of funds returning to their stock and bond mix | forced_flows | watch_forward | 0.9 | 0.34 | 3.55 | 0% | 0.70 | 0.001 | TOO_LITTLE_CLEAN_HISTORY |
-| 8 | Trade ahead of index funds rolling their commodity futures | forced_flows | shelve | 15.4 | 1.40 | 0.87 | 98% | 0.90 | 0.882 | DATA_MISSING, needs futures-contract-curve |
-| 9 | Leave stocks when the yield curve warns of a bear market | positioning_macro | shelve | 24.6 | 0.32 | 0.69 | 3% | 0.85 | 0.028 | DATA_MISSING, needs treasury-yields |
-| 10 | Follow large speculators in S&P 500 futures | positioning_macro | shelve | 26.2 | 0.16 | 0.67 | 0% | 0.85 | 0.004 | DATA_MISSING, needs futures-positions |
-| 11 | Hold stocks into scheduled Federal Reserve decisions | spare | shelve | 13.3 | 0.22 | 0.94 | 0% | 0.75 | 0.003 | DATA_MISSING, needs fomc-calendar |
-| 12 | Hold commodities when open interest is growing | positioning_macro | shelve | 14.5 | 0.17 | 0.90 | 0% | 0.90 | 0.003 | DATA_MISSING, needs futures-daily-prices, needs futures-open-interest |
-| 13 | Buy commodities hedgers are short, short the ones they hold | positioning_macro | shelve | 13.4 | 0.15 | 0.93 | 0% | 0.90 | 0.002 | DATA_MISSING, needs futures-daily-prices, needs futures-positions |
-| 14 | Short Treasuries before auctions, hold them after | forced_flows | drop | 15.5 | 0.06 | 0.87 | 0% | 0.85 | 0.001 | GAIN_UNDER_TWICE_COST, DATA_MISSING, needs treasury-auction-calendar |
-| 15 | Hold large stocks in the week options expire | forced_flows | drop | 13.1 | 0.05 | 0.95 | 0% | 0.80 | 0.000 | GAIN_UNDER_TWICE_COST |
+| 8 | Leave stocks when the yield curve warns of a bear market | positioning_macro | shelve | 24.6 | 0.32 | 0.69 | 3% | 0.85 | 0.028 | DATA_MISSING, needs treasury-yields |
+| 9 | Follow large speculators in S&P 500 futures | positioning_macro | shelve | 26.2 | 0.16 | 0.67 | 0% | 0.85 | 0.004 | DATA_MISSING, needs futures-positions |
+| 10 | Hold stocks into scheduled Federal Reserve decisions | spare | shelve | 13.3 | 0.22 | 0.94 | 0% | 0.75 | 0.003 | DATA_MISSING, needs fomc-calendar |
+| 11 | Hold commodities when open interest is growing | positioning_macro | shelve | 14.5 | 0.17 | 0.90 | 0% | 0.90 | 0.003 | DATA_MISSING, needs futures-daily-prices, needs futures-open-interest |
+| 12 | Buy commodities hedgers are short, short the ones they hold | positioning_macro | shelve | 13.4 | 0.15 | 0.93 | 0% | 0.90 | 0.002 | DATA_MISSING, needs futures-daily-prices, needs futures-positions |
+| 13 | Short Treasuries before auctions, hold them after | forced_flows | drop | 15.5 | 0.06 | 0.87 | 0% | 0.85 | 0.001 | GAIN_UNDER_TWICE_COST, DATA_MISSING, needs treasury-auction-calendar |
+| 14 | Hold large stocks in the week options expire | forced_flows | drop | 13.1 | 0.05 | 0.95 | 0% | 0.80 | 0.000 | GAIN_UNDER_TWICE_COST |
+| 15 | Trade ahead of index funds rolling their commodity futures | forced_flows | drop | 2.5 | -0.40 | 2.17 | 0% | 0.90 | 0.000 | GAIN_UNDER_TWICE_COST, DATA_MISSING, needs futures-contract-curve |
 
 What it says:
 
 - **Two ideas are worth a try today**, and testing both has about a 13% chance of producing one pass. Halved claims land near 0.4 to 0.5, while the rule needs 0.7 to 1.1 for the years available.
 - **All four positioning and macro ideas wait for data** that is free but not held: weekly futures positions, futures prices and open interest, and the three-month Treasury yield. Even with the data, none is above 3%.
-- **The commodity index roll ranks far above the rest**, but its claim is the best figure in the abstract and it needs futures prices by contract month. Check that claim in the full paper before paying for data.
+- **The commodity index roll is dropped.** It first showed a 98% chance, because the abstract's Sharpe ratio of 4.39 was paired with our own guess of 3% volatility. In the full paper 4.39 is gold and silver only, scaled as if traded all year, at a volatility of 0.13% a year on a calendar basis. All 19 markets gave 2.75 at 1.35%, before costs, and 5 bps a side takes more than the halved gain. Later work also finds the effect mostly gone: [Irwin, Sanders and Yan (2023)](https://ideas.repec.org/a/wly/apecpp/v45y2023i2p1025-1050.html) for 2012 to 2019, and a 2024 Imperial College master's thesis that reran the trade for 2010 to 2024. Those later results leave 2.5 clean years. Futures prices by contract month are not worth buying for this idea.
 - **The auction cycle and option-expiry ideas are dropped on cost.** For option expiry no size could be read, so the small default was used.
 
 Many turnover and volatility figures are estimates; each record lists its own under `claim.estimated`. The second-ranked idea sits just above the 5% line, so a small change in those estimates would move it to watch.
