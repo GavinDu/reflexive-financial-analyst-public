@@ -34,7 +34,7 @@ Why the tests stay: one final compounded number from about a year of sessions ca
 - `paper-fate/1` recommendations keep their version and stay valid; nothing is re-decided retroactively.
 - `exploration` reuses the fate rule, so it picks up `paper-fate/2` without its own change.
 
-**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `paper-fate/2` is the default `FatePolicy`, and `FatePolicy(version="paper-fate/1")` still gives the old rule. `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
+**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `FatePolicy(version="paper-fate/1")` still gives the old rule. The default is now `paper-fate/3` (2026-12-23): the same numbers, after which the fake-skill checks can stop an approval ([research/skill-checks.md](research/skill-checks.md)). `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
 
 ### Risk overlays (added 2026-12-21, part of `paper-fate/2`)
 
@@ -86,5 +86,5 @@ crates/
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.
 2. Port the backtest and the compounded value path, with parity tests.
-3. Port the fate rule only after `paper-fate/2` has landed in Python, so the port has one reference.
+3. Port the fate rule only after `paper-fate/2` has landed in Python, so the port has one reference. The checks of `paper-fate/3` are a separate step after it (`papers.skill.apply_checks`).
 4. Ledgers, the snapshot reader and as-of selection, the allocator and tax follow if the timings justify them.

@@ -1,10 +1,12 @@
-"""The four fake-skill checks: right answers on worlds where the truth is known.
+"""The four fake-skill checks: right answers on worlds where the truth is known,
+and what they do to an approval.
 
 Every series is made up from a seed; no market data.
 """
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import numpy as np
@@ -14,7 +16,7 @@ from reflexive.exploration.explore import explore
 from reflexive.exploration.policy import ExplorationPolicy
 from reflexive.research.model_training import PretrainedModel
 from reflexive.research.papers.fates import FatePolicy
-from reflexive.research.papers.skill import run_skill_checks
+from reflexive.research.papers.skill import check_codes, run_skill_checks
 from reflexive.research.skill_checks import (
     beyond,
     block_mean_error,
@@ -30,6 +32,10 @@ from tests import test_exploration_module as em
 N, M = 504, 4
 FAST = SkillPolicy(n_boot=499, max_shifts=199)
 POLICY = ExplorationPolicy(n_boot=499, fate=FatePolicy(n_boot=499))
+ALLOWED = ExplorationPolicy(n_boot=499, fate=FatePolicy(n_boot=499, check_not_run="allowed"))
+BEFORE = ExplorationPolicy(version="exploration/2", n_boot=499,
+                           fate=FatePolicy(version="paper-fate/2", n_boot=499))
+WHOLE = SimplestInput(description="its own trend", is_whole_signal=True)
 
 
 def _world(seed=0, edge=0.0, m=M, n=N):
@@ -135,7 +141,6 @@ def test_a_real_signal_passes_and_keeps_its_decision():
     assert (c.no_change.status, c.shuffled.status, c.simplest.status) == ("passed",) * 3
     assert c.failed == () and not c.would_change_decision
     assert c.decision_if_checks_decided == "candidate_for_approval"
-    assert c.decides is False
 
 
 def test_a_good_mix_held_all_along_is_not_a_signal():
@@ -170,7 +175,7 @@ def test_cost_counts_against_trading_on_the_signal():
     assert dear.status == "failed"
 
 
-def test_what_was_not_supplied_reads_not_run_and_would_block_an_approval():
+def test_what_was_not_supplied_reads_not_run_and_blocks_an_approval_by_default():
     w, r = _world(edge=0.03)
     none = _checks(w, r, panel=None)
     assert none.missing == ("no_change", "shuffled", "simplest")
@@ -178,8 +183,9 @@ def test_what_was_not_supplied_reads_not_run_and_would_block_an_approval():
     assert none.would_change_decision
     unnamed = _checks(w, r)
     assert unnamed.missing == ("simplest",) and "no simplest input" in unnamed.simplest.reason
-    whole = _checks(w, r, simplest=SimplestInput(description="its own trend",
-                                                 is_whole_signal=True))
+    lenient = FatePolicy(check_not_run="allowed")
+    assert not _checks(w, r, fate_policy=lenient).would_change_decision
+    whole = _checks(w, r, simplest=WHOLE)
     assert whole.simplest.status == "not_applicable" and not whole.would_change_decision
 
 
@@ -222,7 +228,17 @@ def test_panel_rules():
         SimplestInput(description="itself")
 
 
-# -- beside a verdict -------------------------------------------------------------
+def test_a_failed_check_stops_an_approval_whatever_the_setting_for_missing_ones():
+    w, r = _world(seed=3)
+    w = np.array([0.7, 0.1, 0.1, 0.1]) + 0.05 * w
+    r[:, 0] += 0.002
+    for setting in ("blocks", "allowed"):
+        c = _checks(w, r, fate_policy=FatePolicy(check_not_run=setting))
+        assert c.failed and c.missing == ("simplest",) and c.would_change_decision
+        assert check_codes(c)[0] == "SKILL_CHECK_FAILED:no_change"
+
+
+# -- on a verdict -----------------------------------------------------------------
 
 def _verdict(w, r, spec=None, panels=True, simplest=None, policy=POLICY, exposure=None):
     spec = spec or em._spec()
@@ -240,25 +256,90 @@ def _verdict(w, r, spec=None, panels=True, simplest=None, policy=POLICY, exposur
     ).verdicts[0]
 
 
-def test_the_checks_sit_beside_the_verdict_and_change_nothing_in_it():
+def _good_mix():
     w, r = _world(seed=3)
     w = np.array([0.7, 0.1, 0.1, 0.1]) + 0.05 * w
     r = r / 2
     r[:, 0] += 0.002
-    with_panel, without = (_verdict(w, r, panels=p) for p in (True, False))
-    assert with_panel.decision == without.decision == "candidate_for_approval"
-    assert with_panel.reason_codes == without.reason_codes
-    assert with_panel.skill_checks.failed and with_panel.skill_checks.would_change_decision
-    assert without.skill_checks.missing == ("no_change", "shuffled", "simplest")
-    again = type(with_panel).model_validate_json(with_panel.model_dump_json())
-    assert again.sha256() == with_panel.sha256()
+    return w, r
 
 
-def test_exploration_1_records_stay_as_they_were():
+def test_a_failed_check_turns_an_approval_into_keep_watching():
+    w, r = _good_mix()
+    before, now = (_verdict(w, r, simplest=WHOLE, policy=p) for p in (BEFORE, POLICY))
+    assert before.decision == "candidate_for_approval" and before.requires_human_approval
+    assert before.skill_checks.would_change_decision and not before.skill_checks.decides
+    assert now.decision == "keep_watching" == now.skill_checks.decision_if_checks_decided
+    assert now.skill_checks.decides and not now.requires_human_approval
+    assert now.reason_codes == (
+        "SKILL_CHECK_FAILED:no_change", "SKILL_CHECK_FAILED:shuffled", *before.reason_codes)
+    assert "fake-skill check" in now.headline
+    assert now.unconditional["fate"] == before.unconditional["fate"]  # the fate before the checks
+    again = type(now).model_validate_json(now.model_dump_json())
+    assert again.sha256() == now.sha256() != before.sha256()
+
+
+def test_a_stopped_approval_grows_no_tuned_children():
+    w, r = _good_mix()
+    spec, digest = em._spec(), em._digest()
+
+    def kinds(policy):
+        returns = em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec)
+        return {p.mutation for p in explore(
+            asof=date(2026, 12, 23), specs=[spec], digests={digest.paper.key: digest},
+            paper_texts={digest.paper.key: em.PAPER_TEXT}, run_backtest=lambda s: returns,
+            baseline=em._returns("b1", "baseline", np.zeros(N), turnover=0.0),
+            policy=policy, now=em.NOW, skill_policy=FAST,
+            skill_panels={spec.spec_id: _panel(w, r, WHOLE, spec=spec)}).proposals}
+    assert "robustness" in kinds(BEFORE) and not kinds(POLICY)
+
+
+@pytest.mark.parametrize(("policy", "decision"), [
+    (POLICY, "keep_watching"), (ALLOWED, "candidate_for_approval"),
+    (BEFORE, "candidate_for_approval")])
+def test_one_setting_says_what_a_check_that_was_not_run_does(policy, decision):
     w, r = _world(edge=0.03)
-    v = _verdict(w, r, policy=ExplorationPolicy(version="exploration/1", n_boot=499,
-                                                fate=FatePolicy(n_boot=499)))
+    v = _verdict(w, r, panels=False, policy=policy)
+    codes = tuple(f"SKILL_CHECK_NOT_RUN:{n}" for n in ("no_change", "shuffled", "simplest"))
+    assert v.decision == decision and v.skill_checks.missing == ("no_change", "shuffled", "simplest")
+    assert v.requires_human_approval == (decision == "candidate_for_approval")
+    if policy is BEFORE:
+        assert not set(codes) & set(v.reason_codes)
+    else:  # first when it stopped the approval, last when it was let through
+        assert (v.reason_codes[:3] if decision == "keep_watching" else v.reason_codes[-3:]) == codes
+
+
+def test_the_checks_never_touch_a_verdict_that_is_not_an_approval():
+    w, r = _world(seed=1)
+    before, now = (_verdict(w, r, policy=p) for p in (BEFORE, POLICY))
+    assert before.decision != "candidate_for_approval" and now.skill_checks.missing
+    assert (now.decision, now.reason_codes, now.headline) \
+        == (before.decision, before.reason_codes, before.headline)
+
+
+def test_earlier_policies_stay_available_and_keep_their_identity():
+    w, r = _world(edge=0.03)
+    v = _verdict(w, r, policy=ExplorationPolicy(
+        version="exploration/1", n_boot=499, fate=FatePolicy(version="paper-fate/2", n_boot=499)))
     assert v.skill_checks is None and v.model_exposure is None
+    # Both dumps as main wrote them before paper-fate/3 existed; run digests hash them.
+    two = ExplorationPolicy(version="exploration/2")
+    assert two.fate == FatePolicy(version="paper-fate/2")
+    assert json.dumps(two.model_dump(mode="json"), sort_keys=True) == (
+        '{"alpha": 0.05, "blend_weight": 0.1, "bucket_block_days": 5, "fate": {"alpha": 0.05, '
+        '"block_days": 21, "cost_stress_multiplier": 2.0, "dsr_min": 0.95, "integrate_weight": '
+        '0.1, "max_corr_independent": 0.5, "max_drawdown_worsening": 0.02, "min_holdout_days": '
+        '252, "n_boot": 2000, "overlay_growth_margin": 0.005, "seed": 0, "version": '
+        '"paper-fate/2"}, "max_corr_complement": 0.5, "max_drawdown_worsening": 0.02, '
+        '"min_bucket_days": 63, "n_boot": 2000, "redundant_corr": 0.8, "seed": 0, '
+        '"tail_quantile": 0.1, "version": "exploration/2"}')
+
+
+@pytest.mark.parametrize(("version", "fate"), [
+    ("exploration/3", "paper-fate/2"), ("exploration/2", "paper-fate/3")])
+def test_the_checks_decide_in_both_rules_or_in_neither(version, fate):
+    with pytest.raises(ValueError, match="does not go with"):
+        ExplorationPolicy(version=version, fate=FatePolicy(version=fate))
 
 
 def test_a_panel_from_another_spec_is_refused():
@@ -286,7 +367,7 @@ def _llm(cutoff):
 ])
 def test_evidence_a_model_was_trained_on_does_not_count(models, kind, decision, code, status):
     w, r = _world(edge=0.03)
-    v = _verdict(w, r, spec=em._spec(models=models, method_kind=kind))
+    v = _verdict(w, r, spec=em._spec(models=models, method_kind=kind), simplest=WHOLE)
     assert v.decision == decision, v.reason_codes
     assert v.model_exposure.status == status
     assert (v.reason_codes[0] == code) if code else ("MODEL" not in " ".join(v.reason_codes))

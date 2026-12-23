@@ -6,6 +6,8 @@
 * Only a permitted human reviewer (``ApproverPolicy``) can approve; the
   pipeline and other automated actors cannot.
 * Only the latest review counts.
+* A ``paper-fate/3`` recommendation must carry the answers of the fake-skill
+  checks, none of them failed; one that skipped them cannot be authorised.
 * ``authorize_fate`` is the single way to obtain an ``AuthorizedFate``; the
   object cannot be built directly. INTEGRATE goes one step further:
   ``integrate_into_main`` promotes the registry candidate with the same
@@ -116,6 +118,13 @@ def approval_problems(
 ) -> list[str]:
     if rec.fate == Fate.DISCARD:
         return ["discard_needs_no_approval"]
+    if rec.policy_version == "paper-fate/3":
+        checks = rec.metrics.get("skill_checks") or {}
+        answers = [checks.get(n) for n in ("no_change", "shuffled", "simplest")]
+        if None in answers:
+            return ["skill_checks_not_applied"]
+        if "failed" in answers:
+            return ["skill_check_failed"]
     case_id = case_id_for(rec)
     if not store.get_case(case_id):
         return ["review_case_missing"]

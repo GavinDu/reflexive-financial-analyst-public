@@ -35,6 +35,7 @@ from reflexive.exploration.policy import EvolutionPolicy, ExplorationPolicy
 from reflexive.exploration.schemas import export_json_schemas
 from reflexive.research.papers.fates import FatePolicy
 from reflexive.research.papers.intake import PaperRef, screen_ideas
+from reflexive.research.skill_contracts import SimplestInput, SkillPanel
 
 REPO = Path(__file__).resolve().parents[1]
 H = "a" * 64
@@ -187,7 +188,7 @@ def _world(seed=0, calm=0.0, stress=0.0, edge=0.0, n=N_DAYS):
 
 
 def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DATES,
-         texts=None, digests=None, runner=None, conditions=None, library=()):
+         texts=None, digests=None, runner=None, conditions=None, library=(), panels=False):
     spec = spec or _spec()
     digest = _digest()
     digests = digests if digests is not None else {digest.paper.key: digest}
@@ -205,8 +206,19 @@ def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DA
         production=[_prod("prod-macro", p1, dates=dates), _prod("prod-news", p2, dates=dates)],
         conditions=conditions if conditions is not None else [_conditions(dates)],
         library=library, policy=POLICY, now=NOW,
+        skill_panels={spec.spec_id: _switching(spec, cand, dates)} if panels else None,
     )
     return report, calls
+
+
+def _switching(spec, gross, dates=DATES):
+    """Positions that earn ``gross`` by being on the right side of a coin flip each day."""
+    side = np.random.default_rng(77).choice([-1.0, 1.0], len(gross))
+    return SkillPanel(
+        strategy_id=spec.spec_id, spec_sha256=spec.sha256(), dates=dates, instruments=("X",),
+        positions=tuple((float(s),) for s in side),
+        asset_returns=tuple((float(x),) for x in np.asarray(gross) * side),
+        simplest=SimplestInput(description="itself", is_whole_signal=True))
 
 
 # -- grounding -------------------------------------------------------------------
@@ -286,7 +298,7 @@ def test_strong_independent_edge_is_a_candidate_for_approval():
     cand, base, p1, _ = _world(edge=0.0015)
     rng = np.random.default_rng(9)
     p2 = rng.normal(0.0002, 0.006, len(cand))
-    report, _ = _run(cand, base, p1, p2)
+    report, _ = _run(cand, base, p1, p2, panels=True)
     v = report.verdicts[0]
     assert v.decision == "candidate_for_approval", v.reason_codes
     assert v.requires_human_approval
@@ -465,7 +477,7 @@ def test_baseline_can_be_given_per_spec():
 
 
 def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
-    """paper-fate/2: a spec with a comparator is judged as an overlay against it."""
+    """From paper-fate/2 on, a spec with a comparator is judged as an overlay against it."""
     rng = np.random.default_rng(11)
     book = rng.normal(0.0004, 0.01, N_DAYS)
     _, _, p1, _ = _world()
@@ -483,7 +495,8 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
     report = explore(overlay_comparators={spec.spec_id: comp}, **common)
     v = report.verdicts[0]
-    assert v.unconditional["policy_version"] == "paper-fate/2"
+    assert v.unconditional["policy_version"] == "paper-fate/3"
+    assert v.skill_checks.no_change.status == "not_applicable"
     assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
     assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)
     assert "OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL" in v.reason_codes
@@ -521,7 +534,8 @@ def _buckets(cand, base, exposure, version="exploration/2"):
                                         exposure=exposure),
         baseline=_returns("b1", "baseline", base, turnover=0.0),
         production=[_prod("prod-macro", p1)], conditions=[_conditions()],
-        policy=POLICY.model_copy(update={"version": version}), now=NOW,
+        policy=ExplorationPolicy(version=version, n_boot=499, fate=FatePolicy(
+            version="paper-fate/2", n_boot=499)), now=NOW,
     )
     v = report.verdicts[0]
     return v, {b.value: b for b in v.conditions}

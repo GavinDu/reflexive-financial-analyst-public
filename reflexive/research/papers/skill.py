@@ -13,9 +13,11 @@ Every strategy verdict answers four questions (docs/research/skill-checks.md):
 4. ``smallest_effect``: how large an edge would the pass rules have found four
    times out of five? A "no" says nothing about anything smaller.
 
-They are reported and decide nothing. ``decision_if_checks_decided`` shows the
-alternative: an approval would become "not yet" if any of the first three failed
-or was not run. The checks can only take an approval away, never give one.
+From ``paper-fate/3`` on they decide: an approval becomes "not yet" if any of the
+first three failed or, with ``FatePolicy.check_not_run="blocks"``, was not run.
+Under earlier versions they are reported, and ``decision_if_checks_decided``
+shows what they would have done. The checks can only take an approval away, never
+give one. ``smallest_effect`` never stops anything: it measures the test.
 
 Used by the exploration verdict and by the daily paper run, so both paths give
 the same answer on the same evidence.
@@ -46,7 +48,7 @@ from ..skill_contracts import (
     SkillPolicy,
     SmallestEffect,
 )
-from .fates import FatePolicy
+from .fates import Fate, FatePolicy, FateRecommendation
 
 _YEAR = 252
 _OVERLAY = "a risk overlay claims lower risk, not a better return"
@@ -100,9 +102,10 @@ def run_skill_checks(
 ) -> SkillChecks:
     """The four results for one strategy.
 
-    ``decision`` is the verdict already reached and ``approving`` whether it lets
-    the strategy go forward to a person; ``otherwise`` is what it would become if
-    the checks decided and one was not passed. ``baseline`` is net of cost.
+    ``decision`` is the verdict before the checks and ``approving`` whether it lets
+    the strategy go forward to a person; ``otherwise`` is what it becomes when the
+    checks stop it. ``fate_policy`` says whether they decide and what a check that
+    was not run does. ``baseline`` is net of cost.
     ``family_size`` is the number of strategies that share ``alpha`` in the batch.
     """
     policy = policy or SkillPolicy()
@@ -137,7 +140,8 @@ def run_skill_checks(
         simplest = _simplest(panel, rows, net, c, boot, policy)
 
     checks = (still, shuffled, simplest)
-    stops = approving and any(x.status in ("failed", "not_run") for x in checks)
+    stopping = {"failed"} if fate_policy.check_not_run == "allowed" else {"failed", "not_run"}
+    stops = approving and any(x.status in stopping for x in checks)
     return SkillChecks(
         no_change=still, shuffled=shuffled, simplest=simplest,
         smallest_effect=_smallest(net, base, n_trials, trial_sharpe_variance, family_size,
@@ -145,7 +149,50 @@ def run_skill_checks(
         n_days=n, panel_sha256=panel.sha256() if panel is not None else "", policy=policy,
         decision_if_checks_decided=otherwise if stops else decision,
         would_change_decision=stops,
+        decides=fate_policy.checks_decide,
     )
+
+
+def check_codes(checks: SkillChecks) -> tuple[str, ...]:
+    """Reason codes for the checks that failed or were not run."""
+    return (*(f"SKILL_CHECK_FAILED:{n}" for n in checks.failed),
+            *(f"SKILL_CHECK_NOT_RUN:{n}" for n in checks.missing))
+
+
+def reasons_after_checks(reasons: Sequence[str], checks: SkillChecks) -> tuple[str, ...]:
+    """The reasons of an approval once the checks have had their say.
+
+    Stopped: what stopped it comes first. Let through although a check was not
+    run (``check_not_run="allowed"``): that is said last.
+    """
+    codes = check_codes(checks)
+    return (*codes, *reasons) if checks.would_change_decision else (*reasons, *codes)
+
+
+def apply_checks(rec: FateRecommendation, checks: SkillChecks) -> FateRecommendation:
+    """The last step of ``paper-fate/3``; earlier versions pass through unchanged.
+
+    The answers and the digest of the positions go into the recommendation, so an
+    approval, which is bound to the recommendation's hash, is bound to them too.
+    """
+    if not checks.decides:
+        return rec
+    metrics = {**rec.metrics, "skill_checks": {
+        "no_change": checks.no_change.status,
+        "shuffled": checks.shuffled.status,
+        "simplest": checks.simplest.status,
+        "panel_sha256": checks.panel_sha256,
+        "fate_before_checks": rec.fate.value,
+    }}
+    if rec.fate == Fate.DISCARD:
+        return rec.model_copy(update={"metrics": metrics})
+    stopped = checks.would_change_decision
+    return rec.model_copy(update={
+        "metrics": metrics,
+        "fate": Fate.DISCARD if stopped else rec.fate,
+        "reason_codes": reasons_after_checks(rec.reason_codes, checks),
+        "requires_human_approval": not stopped,
+    })
 
 
 def _no_change(net, still, boot, policy: SkillPolicy) -> SkillCheck:

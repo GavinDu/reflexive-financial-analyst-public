@@ -499,7 +499,6 @@
       "description": "The four results that every strategy verdict carries.",
       "properties": {
         "decides": {
-          "const": false,
           "default": false,
           "title": "Decides",
           "type": "boolean"
@@ -558,7 +557,7 @@
     },
     "SkillPolicy": {
       "additionalProperties": false,
-      "description": "Settings of the checks. None of them touches a pass rule.",
+      "description": "Settings of the checks. From ``paper-fate/3`` on they are pass-rule settings.\n\nWhat a check that was not run does is ``FatePolicy.check_not_run``.",
       "properties": {
         "alpha": {
           "default": 0.05,

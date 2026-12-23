@@ -18,7 +18,7 @@ import pytest
 from data_loader.providers import NewsSnapshotDirectoryProvider, ProviderError
 from reflexive.research.model_training import PretrainedModel
 from reflexive.research.papers.errors import EvaluationRejected
-from reflexive.research.papers.fates import Fate
+from reflexive.research.papers.fates import Fate, FatePolicy
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.papers.pipeline import CandidateBuild, run_daily
 from reflexive.research.papers.simulation import (
@@ -170,13 +170,17 @@ def test_replay_keeps_event_attributes_and_marks_dates_synthetic(provider):
     assert world.provenance["synthetic_prices"] is True
 
 
+PRICE_ONLY = SimplestRule("12-month price trend, no news",
+                          "reflexive.research.sandbox_candidates.ts_momentum.weights")
+
+
 @pytest.mark.parametrize(("beta", "expect_edge"), [(0.0, False), (0.05, True)])
 def test_fate_rule_recovers_the_planted_answer(provider, tmp_path, beta, expect_edge):
     result, world = simulate_daily(
         provider=provider, dataset_id="market-news-daily", ideas=[_idea("n1")],
         build_candidate=_build, registry=Registry(tmp_path / f"reg{beta}"),
         asof=ASOF, mode="replay", news_beta=beta, seed=11, tickers=TICKERS,
-        now="2026-12-13T00:00:00+00:00",
+        now="2026-12-13T00:00:00+00:00", simplest=lambda cand: PRICE_ONLY,
     )
     rec = result.recommendations[0]
     assert result.live_effect is False and rec.live_effect is False
@@ -378,18 +382,17 @@ def test_baseline_matches_net_exposure():
     assert baseline_exposure(neutral.iloc[:0]) == 0.0
 
 
-def test_every_report_carries_the_skill_checks_and_no_fate_changes(provider, tmp_path):
+def test_the_daily_run_reports_the_skill_checks_and_acts_on_them(provider, tmp_path):
     news, _ = load_news_asof(provider, "market-news-daily", datetime(2026, 12, 11, tzinfo=UTC))
     world = build_world(news, asof=ASOF, tickers=TICKERS, mode="replay", news_beta=0.05, seed=11)
-    price_only = SimplestRule("12-month price trend, no news",
-                              "reflexive.research.sandbox_candidates.ts_momentum.weights")
 
-    def run(name, simplest):
+    def run(name, simplest, policy=None):
         return run_daily(
             asof=ASOF, ideas=[_idea("n1")], available_datasets=("prices", "news"),
             registry=Registry(tmp_path / name), build_candidate=_build,
-            evaluate=SimulatedEvaluator(world, simplest=simplest), now="2026-12-13T00:00:00+00:00")
-    result = run("with", lambda cand: price_only)
+            evaluate=SimulatedEvaluator(world, simplest=simplest), fate_policy=policy,
+            now="2026-12-13T00:00:00+00:00")
+    result = run("with", lambda cand: PRICE_ONLY)
     rec = result.recommendations[0]
     checks = result.skill_checks[rec.candidate_id]
     assert (checks.no_change.status, checks.shuffled.status, checks.simplest.status) \
@@ -397,14 +400,21 @@ def test_every_report_carries_the_skill_checks_and_no_fate_changes(provider, tmp
     assert checks.smallest_effect.status == "measured"
     report = json.loads(Path(Registry(tmp_path / "with").get(
         rec.candidate_id).report_path).read_text())
-    assert report["skill_checks"]["decides"] is False
+    assert report["skill_checks"]["decides"] is True
+    assert rec.metrics["skill_checks"]["panel_sha256"] == checks.panel_sha256
     assert report["skill_checks"]["panel_sha256"] == checks.panel_sha256
     assert report["model_exposure"]["status"] == "not_stated"
-    # Naming no simplest input leaves the fate as it was and says what is missing.
-    other = run("without", None)
-    assert other.recommendations[0].fate == rec.fate
-    assert other.recommendations[0].evidence_sha256 == rec.evidence_sha256
-    assert other.skill_checks[other.recommendations[0].candidate_id].missing == ("simplest",)
+    # Naming no simplest input stops the approval and says what is missing.
+    other = run("without", None).recommendations[0]
+    assert rec.fate != Fate.DISCARD and other.fate == Fate.DISCARD
+    assert other.reason_codes == ("SKILL_CHECK_NOT_RUN:simplest", *rec.reason_codes)
+    assert other.evidence_sha256 == rec.evidence_sha256
+    # The rule before this one reported the same gap and let it through.
+    before = run("before", None, FatePolicy(version="paper-fate/2"))
+    assert before.recommendations[0].fate == rec.fate
+    checks = before.skill_checks[before.recommendations[0].candidate_id]
+    assert checks.missing == ("simplest",) and not checks.decides
+    assert checks.would_change_decision
 
 
 def test_evidence_starts_after_the_training_cutoff_of_a_model_behind_the_signal(provider):

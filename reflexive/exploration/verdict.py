@@ -20,7 +20,9 @@ Decision, in order:
 4. The paper's own effect does not replicate         -> ``reject``
 5. Fate INTEGRATE or KEEP_INDEPENDENT                -> ``candidate_for_approval``
    (only with ``post_publication_oos`` evidence; ``replication`` evidence
-   caps this at ``keep_watching``)
+   caps this at ``keep_watching``). Under ``exploration/3`` a fake-skill check
+   that failed, or was not run, turns it into ``keep_watching``
+   (``with_skill_checks``)
 6. No unconditional edge, but a tested bucket supports it, or it complements
    a production strategy                             -> ``evolve_and_retest``
    (an edge that only lives in some conditions usually looks cost-fragile
@@ -46,10 +48,10 @@ Never-use cases (any one is enough to switch it off):
 Untested buckets are listed separately: the default for them is off. So are
 buckets that look good but whose exposure could not be matched.
 
-Beside the decision, every verdict on evidence carries the four fake-skill
-checks (``papers.skill``) and how much of the evidence is clean of model
-training (``research.model_training``). The checks are reported and decide
-nothing.
+Every verdict on evidence carries the four fake-skill checks (``papers.skill``)
+and how much of the evidence is clean of model training
+(``research.model_training``). ``skill_checks.decides`` says whether the checks
+could stop an approval; ``unconditional`` always holds the fate before them.
 
 A verdict is analysis. ``live_effect`` and ``broker_execution_allowed`` are
 always False, and ``candidate_for_approval`` only means it may be put to a
@@ -68,6 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..research.model_training import ModelExposure
 from ..research.papers.fates import Fate, FateRecommendation
+from ..research.papers.skill import reasons_after_checks
 from ..research.skill_contracts import SkillChecks
 from .compare import ProductionComparison
 from .conditions import ConditionBucket
@@ -230,6 +233,20 @@ _HEADLINES = {
     "reject": "Does not hold up; do not use.",
     "insufficient_evidence": "Not enough real evidence to judge it yet.",
 }
+
+_STOPPED = ("Passed the return tests, but not every fake-skill check; keep tracking it at "
+            "zero capital.")
+
+
+def with_skill_checks(v: ExplorationVerdict, checks: SkillChecks) -> ExplorationVerdict:
+    """Attach the checks and, where they decide, let them stop an approval."""
+    update: dict = {"skill_checks": checks}
+    if checks.decides and v.decision == "candidate_for_approval":
+        update["reason_codes"] = reasons_after_checks(v.reason_codes, checks)
+        if checks.would_change_decision:
+            update |= {"decision": checks.decision_if_checks_decided, "headline": _STOPPED,
+                       "requires_human_approval": False}
+    return v.model_copy(update=update)
 
 
 def build_verdict(

@@ -71,7 +71,7 @@ from data_loader.providers.contract import DataProvider, select_snapshots_asof
 from ..registry import Candidate
 from ..skill_contracts import SimplestInput, SkillPanel
 from .errors import EvaluationRejected
-from .fates import EvidenceBundle
+from .fates import EvidenceBundle, FatePolicy
 from .intake import IdeaSpec
 from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
@@ -617,9 +617,14 @@ def simulate_daily(
     tickers: Sequence[str] | None = None, cost_bps: float = 5.0,
     available_datasets: Sequence[str] = ("prices", "news", "holdings"),
     now: str | None = None, max_staleness_days: int = 3,
+    simplest: Callable[[Candidate], SimplestRule | None] | None = None,
+    fate_policy: FatePolicy | None = None,
 ) -> tuple[DailyRunResult, SimulationWorld]:
     """One simulated pipeline day: provider news as of ``asof``, synthetic
-    prices and holdings, then the ordinary daily run. Research only."""
+    prices and holdings, then the ordinary daily run. Research only.
+
+    ``simplest`` names each candidate's simplest input (see ``SimplestRule``);
+    without it that check is not run, which stops an approval by default."""
     cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
     news, prov = load_news_asof(provider, dataset_id, cutoff)
     world = build_world(news, asof=asof, tickers=tickers, mode=mode,
@@ -628,6 +633,7 @@ def simulate_daily(
     result = run_daily(
         asof=asof, ideas=ideas, available_datasets=available_datasets,
         registry=registry, build_candidate=build_candidate,
-        evaluate=SimulatedEvaluator(world, cost_bps=cost_bps), now=now,
+        evaluate=SimulatedEvaluator(world, cost_bps=cost_bps, simplest=simplest),
+        fate_policy=fate_policy, now=now,
     )
     return result, world
