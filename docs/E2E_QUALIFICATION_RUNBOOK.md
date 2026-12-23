@@ -101,6 +101,7 @@ Artifacts are uploaded even when diagnostic jobs fail. A failed or incomplete ru
 - **Interpreter setup:** verify CPython 3.14.10 and Ubuntu 24.04; do not fall back to Python 3.15 while VectorBT 1.2.2 excludes it.
 - **Dependency installation:** inspect the complete pip output and exact wheel availability; do not infer native compatibility from import success.
 - **Ruff:** the strict full-repository gate is authoritative. Review and resolve every finding; no automatic lint bypass is permitted.
+- **Dependency audit:** an advisory with no released fix may be ignored only by its exact ID, with an end date, in the audit step of `tests.yml`. The one current exception is CVE-2026-137940 (pillow), which ends on 2027-01-16; delete it once pillow 13.1.0 is released.
 - **Native engines:** verify the exact installed version and execute native integration tests. Missing required engines must fail their dedicated job.
 - **E2E:** inspect `e2e-failure.json`, stage receipts, stdout/stderr, and the archive verification result.
 - **Qualification:** reject mismatched SHAs, attempts, incomplete job/step receipts, unknown conclusions, or missing artifacts.
