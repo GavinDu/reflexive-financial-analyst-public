@@ -46,6 +46,7 @@ What the static test forbids the package to import: `data_loader`, `rfa`, networ
 | `StrategySpec` | you, or an evolution proposal | names its papers and concepts; signal code under `sandbox_candidates`; parameters must sit inside the ranges the paper reports; optional condition gates and production overlay; `lineage` records generation, parents and the date of the data it was discovered on |
 | `StrategyReturns` | your backtest flow | daily `gross` and `turnover` on one calendar, the net weight held that day (`exposure`, optional, needed to credit an edge in one condition), `cost_bps`, engine and config digest; candidate returns must name the spec hash; `post_publication_oos` requires data panel and lineage digests |
 | `ProductionStrategy` | your production book | version, code and config digests, book weight, approval time, and its returns over the same window |
+| `SkillPanel` | your backtest flow, optional | the positions and returns behind the candidate's series, and the simplest input's series; must add up to the candidate's returns |
 | `ConditionSeries` | your data (regime classifier, vol bucket, news intensity, ...) | one label per session, each known on an earlier calendar date than the session it describes |
 
 Data requirements name provider record kinds by string (the nine kinds in `data_loader.providers.schema.RecordKind`, including `price_bar`, `implied_probability`, `holding_position` and `source_profile` from PR 129), so the module does not import the data layer. Module boundaries: [../MODULE_BOUNDARIES.md](../MODULE_BOUNDARIES.md).
@@ -90,7 +91,7 @@ Policy `exploration/2` (2026-12-23, the default) matches exposure inside each bu
 | Decision | When |
 |---|---|
 | `reject` | ungrounded digest, sandbox violation, look-ahead, in-sample or discovery-window evidence, returns that do not match the spec; replication failed; or no edge and losing money, gone at stressed cost or redundant with the book |
-| `insufficient_evidence` | the evidence is `synthetic`, or the post-publication holdout is shorter than 252 sessions |
+| `insufficient_evidence` | the evidence is `synthetic`, a named model may have been trained on it or its cutoff is unknown ([model-training-dates.md](model-training-dates.md)), or the post-publication holdout is shorter than 252 sessions |
 | `candidate_for_approval` | the fate rule says integrate or keep independent on `post_publication_oos` evidence (replication-only evidence is capped at `keep_watching`) |
 | `evolve_and_retest` | no edge overall, but a tested condition supports it or it complements a production strategy |
 | `keep_watching` | no usable edge yet; shadow-track it at zero capital |
@@ -102,6 +103,8 @@ Each verdict lists:
 - **Untested**: buckets with too few sessions. The default for them is off.
 
 On synthetic or replication evidence every tested item is marked as not a finding about the market.
+
+Every verdict on evidence also carries four fake-skill checks (`skill_checks`) and how much of the evidence is clean of model training (`model_exposure`). The checks decide nothing: [skill-checks.md](skill-checks.md).
 
 ## 7. Evolution (`evolution.py`)
 

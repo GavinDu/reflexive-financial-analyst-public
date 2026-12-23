@@ -85,6 +85,7 @@ def test_bundle_hash_is_unchanged_when_no_overlay_comparator():
     ev = _bundle(rng.normal(0, 0.01, 300))
     d = ev.model_dump(mode="json")
     d.pop("overlay_comparator")
+    d.pop("skill_panel")
     old = hashlib.sha256(
         json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert ev.sha256() == old

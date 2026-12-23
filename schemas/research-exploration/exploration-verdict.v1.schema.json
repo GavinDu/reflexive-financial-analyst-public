@@ -149,6 +149,151 @@
       "title": "ConditionBucket",
       "type": "object"
     },
+    "ModelExposure": {
+      "additionalProperties": false,
+      "description": "How much of the evidence the models behind it may have been trained on.",
+      "properties": {
+        "clean_days": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clean Days"
+        },
+        "clean_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clean From"
+        },
+        "models": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PretrainedModel"
+          },
+          "title": "Models",
+          "type": "array"
+        },
+        "n_days": {
+          "title": "N Days",
+          "type": "integer"
+        },
+        "readers_that_may_know": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Readers That May Know",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "rfa/model-exposure/1",
+          "default": "rfa/model-exposure/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "not_stated",
+            "no_model",
+            "clean",
+            "partly_clean",
+            "not_clean",
+            "cutoff_unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "clean_from",
+        "n_days",
+        "clean_days",
+        "text"
+      ],
+      "title": "ModelExposure",
+      "type": "object"
+    },
+    "PretrainedModel": {
+      "additionalProperties": false,
+      "description": "One pretrained model or LLM, at one exact version, and when it was trained.",
+      "properties": {
+        "dates_from": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Dates From",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "release_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Release Date"
+        },
+        "training_cutoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Training Cutoff"
+        },
+        "used_for": {
+          "enum": [
+            "signal",
+            "news_digest",
+            "belief",
+            "source_digest",
+            "idea"
+          ],
+          "title": "Used For",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "used_for"
+      ],
+      "title": "PretrainedModel",
+      "type": "object"
+    },
     "ProductionComparison": {
       "additionalProperties": false,
       "properties": {
@@ -287,6 +432,261 @@
         "relation"
       ],
       "title": "ProductionComparison",
+      "type": "object"
+    },
+    "SkillCheck": {
+      "additionalProperties": false,
+      "description": "One of the first three checks.",
+      "properties": {
+        "compared_with": {
+          "default": "",
+          "title": "Compared With",
+          "type": "string"
+        },
+        "gain_annual": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gain Annual"
+        },
+        "p_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "P Value"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "not_run",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "text"
+      ],
+      "title": "SkillCheck",
+      "type": "object"
+    },
+    "SkillChecks": {
+      "additionalProperties": false,
+      "description": "The four results that every strategy verdict carries.",
+      "properties": {
+        "decides": {
+          "const": false,
+          "default": false,
+          "title": "Decides",
+          "type": "boolean"
+        },
+        "decision_if_checks_decided": {
+          "title": "Decision If Checks Decided",
+          "type": "string"
+        },
+        "n_days": {
+          "title": "N Days",
+          "type": "integer"
+        },
+        "no_change": {
+          "$ref": "#/$defs/SkillCheck"
+        },
+        "panel_sha256": {
+          "default": "",
+          "title": "Panel Sha256",
+          "type": "string"
+        },
+        "policy": {
+          "$ref": "#/$defs/SkillPolicy"
+        },
+        "schema_version": {
+          "const": "rfa/skill-checks/1",
+          "default": "rfa/skill-checks/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "shuffled": {
+          "$ref": "#/$defs/SkillCheck"
+        },
+        "simplest": {
+          "$ref": "#/$defs/SkillCheck"
+        },
+        "smallest_effect": {
+          "$ref": "#/$defs/SmallestEffect"
+        },
+        "would_change_decision": {
+          "title": "Would Change Decision",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "no_change",
+        "shuffled",
+        "simplest",
+        "smallest_effect",
+        "n_days",
+        "policy",
+        "decision_if_checks_decided",
+        "would_change_decision"
+      ],
+      "title": "SkillChecks",
+      "type": "object"
+    },
+    "SkillPolicy": {
+      "additionalProperties": false,
+      "description": "Settings of the checks. None of them touches a pass rule.",
+      "properties": {
+        "alpha": {
+          "default": 0.05,
+          "exclusiveMaximum": 0.5,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "block_days": {
+          "default": 21,
+          "minimum": 1,
+          "title": "Block Days",
+          "type": "integer"
+        },
+        "max_shifts": {
+          "default": 1000,
+          "maximum": 20000,
+          "minimum": 19,
+          "title": "Max Shifts",
+          "type": "integer"
+        },
+        "min_shift_days": {
+          "default": 21,
+          "minimum": 1,
+          "title": "Min Shift Days",
+          "type": "integer"
+        },
+        "n_boot": {
+          "default": 2000,
+          "maximum": 20000,
+          "minimum": 199,
+          "title": "N Boot",
+          "type": "integer"
+        },
+        "power": {
+          "default": 0.8,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0.5,
+          "title": "Power",
+          "type": "number"
+        },
+        "seed": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "tolerance": {
+          "default": 1e-06,
+          "exclusiveMinimum": 0,
+          "maximum": 0.001,
+          "title": "Tolerance",
+          "type": "number"
+        },
+        "version": {
+          "const": "skill-checks/1",
+          "default": "skill-checks/1",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "title": "SkillPolicy",
+      "type": "object"
+    },
+    "SmallestEffect": {
+      "additionalProperties": false,
+      "description": "The fourth check: what the existing tests could have seen at all.",
+      "properties": {
+        "alpha": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alpha"
+        },
+        "gain_annual": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gain Annual"
+        },
+        "power": {
+          "title": "Power",
+          "type": "number"
+        },
+        "sharpe_annual": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sharpe Annual"
+        },
+        "status": {
+          "enum": [
+            "measured",
+            "not_run",
+            "not_applicable"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "power",
+        "text"
+      ],
+      "title": "SmallestEffect",
       "type": "object"
     },
     "VerdictCondition": {
@@ -438,6 +838,17 @@
       "title": "Live Effect",
       "type": "boolean"
     },
+    "model_exposure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModelExposure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "n_days": {
       "title": "N Days",
       "type": "integer"
@@ -496,6 +907,17 @@
       "default": "rfa/exploration-verdict/1",
       "title": "Schema Version",
       "type": "string"
+    },
+    "skill_checks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkillChecks"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "spec_id": {
       "title": "Spec Id",

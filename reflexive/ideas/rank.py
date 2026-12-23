@@ -20,6 +20,7 @@ from statistics import NormalDist
 
 from pydantic import BaseModel, ConfigDict
 
+from ..research.model_training import NEVER
 from ..research.papers.fates import FatePolicy
 from ..research.selection_bias import expected_max_sharpe, trial_sharpe_variance
 from .contracts import IdeaRecord
@@ -41,7 +42,7 @@ class Sizing(BaseModel):
     annual_volatility: float
     annual_cost: float
     expected_gain: float
-    clean_from: str
+    clean_from: str  # "never" when a model behind the signal has an unknown cutoff
     clean_years: float
     sharpe_needed: float | None  # None when there is no clean history at all
     pass_chance: float
@@ -135,7 +136,7 @@ def size_idea(
         expected_sharpe_gross=round(gross, 4), expected_sharpe_net=round(net, 4),
         expected_active_sharpe_net=round(active, 4),
         annual_volatility=vol, annual_cost=round(annual_cost, 6),
-        expected_gain=round(gross * vol, 6), clean_from=start.isoformat(),
+        expected_gain=round(gross * vol, 6), clean_from="never" if start == NEVER else start.isoformat(),
         clean_years=round(years, 2),
         sharpe_needed=None if needed is None else round(needed, 3),
         pass_chance=round(chance, 4), notes=tuple(notes))

@@ -11,6 +11,9 @@ own past tests or an AI. It holds four things in fixed terms.
 * ``Recipe``: inputs, signal, assets, form and holding period, in the fixed
   terms of ``vocabulary``. Two ideas with the same recipe are the same idea,
   however they are worded.
+* ``models``: any pretrained model or LLM behind the signal, and the one that
+  proposed the idea. One behind the signal moves ``clean_from`` past its
+  training cutoff; with an unknown cutoff there is no clean day at all.
 * ``who_pays``: why the effect might last. It is kept for the reader and earns
   no points, because a good story has not predicted which ideas survive.
 
@@ -32,6 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..research.model_training import NEVER, PretrainedModel, models_clean_from
 from ..research.papers.intake import PaperRef, SourceKind
 from .vocabulary import ASSETS, DATASETS, SIGNALS, canonical_signal, holding_bucket
 
@@ -245,6 +249,8 @@ class IdeaRecord(BaseModel):
     # That cannot be removed; it is carried to the verdict as a note.
     famous: bool = False
     notes: tuple[str, ...] = Field(default=(), max_length=20)
+    # None = not stated, () = no model was used.
+    models: tuple[PretrainedModel, ...] | None = Field(default=None, max_length=10)
 
     @model_validator(mode="after")
     def _check(self):
@@ -265,8 +271,12 @@ class IdeaRecord(BaseModel):
         return min(date.fromisoformat(o.first_public_at) for o in self.origins)
 
     def clean_from(self) -> date:
-        """The latest clean date of any origin: the start of usable evidence."""
-        return max(o.clean_from() for o in self.origins)
+        """The start of usable evidence: the latest clean date of any origin or model.
+
+        ``NEVER`` when a model behind the signal has an unknown training cutoff.
+        """
+        origins = max(o.clean_from() for o in self.origins)
+        return max(origins, models_clean_from(self.models) or origins)
 
     def to_ref(self, *, retrieved_at: str) -> PaperRef:
         """The first origin as the record the test pipeline already takes.
@@ -279,6 +289,9 @@ class IdeaRecord(BaseModel):
             raise ValueError("the text that was read must be saved and hashed before a test")
         if o.terms in ("forbidden", "unclear"):
             raise ValueError("the source's terms do not clearly allow this use")
+        if self.clean_from() == NEVER:
+            raise ValueError("a model behind the signal has an unknown training cutoff, "
+                             "so no period is clean")
         return PaperRef(
             source=o.kind, paper_id=self.idea_id, version=o.version_date, title=o.title,
             published_at=f"{o.version_date}T00:00:00+00:00", retrieved_at=retrieved_at,

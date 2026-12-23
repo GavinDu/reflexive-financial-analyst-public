@@ -10,7 +10,7 @@ python -m reflexive.ideas research/ideas/batch-2026-12-23.json \
 ## What it does
 
 1. **One record for every idea** (`IdeaRecord`): origin, claim, who pays, recipe, tries needed. The recipe uses fixed terms (`vocabulary.py`). An unknown term is refused, so rewording cannot make an old idea new.
-2. **Clean date**: the first usable day comes after the source's data, its publication and any later results we have seen. `IdeaRecord.to_ref` hands that date to the existing hold-out rule. It refuses an idea whose text was not saved and hashed, or whose terms are unclear.
+2. **Clean date**: the first usable day comes after the source's data, its publication and any later results we have seen. `IdeaRecord.to_ref` hands that date to the existing hold-out rule. It refuses an idea whose text was not saved and hashed, or whose terms are unclear. A pretrained model behind the signal moves the date past its training cutoff ([model-training-dates.md](model-training-dates.md)).
 3. **Repeats**: same document, same recipe, or returns correlated at 0.9 or more in either direction. A joined idea keeps the earliest public date and the latest clean date.
 4. **Gates**: terms forbid the use, data missing, expected gain under twice its cost, or a repeat of a tested idea.
 5. **Rank**: chance of passing x how different it is / tries needed. All clean years count.

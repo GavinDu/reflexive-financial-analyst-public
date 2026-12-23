@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "SimplestInput": {
+      "additionalProperties": false,
+      "description": "The same flow fed one plain input: what is left without the clever part.\n\nChoose it before looking at any result: price only for a news signal, the\nlast return for a network of lagged returns, an equal weight for a sizing\nmodel. When the strategy already is one plain input, say so with\n``is_whole_signal`` and leave the series out.",
+      "properties": {
+        "description": {
+          "maxLength": 300,
+          "minLength": 3,
+          "title": "Description",
+          "type": "string"
+        },
+        "gross": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Gross",
+          "type": "array"
+        },
+        "is_whole_signal": {
+          "default": false,
+          "title": "Is Whole Signal",
+          "type": "boolean"
+        },
+        "turnover": {
+          "default": [],
+          "items": {
+            "type": "number"
+          },
+          "title": "Turnover",
+          "type": "array"
+        }
+      },
+      "required": [
+        "description"
+      ],
+      "title": "SimplestInput",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/research-exploration/1/skill-panel.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Positions and returns behind one strategy's daily series.\n\n``positions[t][j]`` is the weight in instrument j that EARNED day t's return\n``asset_returns[t][j]``, so the row sums of their product are the strategy's\ngross returns. A panel that does not add up to them is refused by the\nchecks. A position held for part of a day is its own column (\"AAPL@open\").\nCosts are the ones of the strategy's series.",
+  "properties": {
+    "asset_returns": {
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "title": "Asset Returns",
+      "type": "array"
+    },
+    "dates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Dates",
+      "type": "array"
+    },
+    "instruments": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 5000,
+      "minItems": 1,
+      "title": "Instruments",
+      "type": "array"
+    },
+    "positions": {
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "title": "Positions",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "rfa/skill-panel/1",
+      "default": "rfa/skill-panel/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "simplest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimplestInput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "spec_sha256": {
+      "default": "",
+      "title": "Spec Sha256",
+      "type": "string"
+    },
+    "strategy_id": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Strategy Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "strategy_id",
+    "dates",
+    "instruments",
+    "positions",
+    "asset_returns"
+  ],
+  "title": "SkillPanel",
+  "type": "object"
+}
