@@ -19,6 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from ..research.model_training import NEVER
 from ..research.papers.fates import FatePolicy
 from .contracts import CONTRACT_VERSION, IdeaRecord, Recipe, TryRecord
 from .policy import DiscoveryPolicy
@@ -73,6 +74,8 @@ def _gates(idea: IdeaRecord, s: Sizing, missing: tuple[str, ...], repeat_of: str
         drop.append("TERMS_FORBID_USE")
     if "unclear" in terms:
         shelve.append("TERMS_UNCLEAR")
+    if idea.clean_from() == NEVER:
+        shelve.append("MODEL_CUTOFF_UNKNOWN")
     if repeat_of:
         drop.append("REPEATS_A_TESTED_IDEA")
     if s.expected_gain <= 0:

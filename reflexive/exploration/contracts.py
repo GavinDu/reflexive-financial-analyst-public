@@ -44,6 +44,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..research.model_training import PretrainedModel
 from ..research.papers.intake import IdeaSpec, PaperRef
 from ..research.papers.sandbox import SANDBOX_PACKAGE
 
@@ -184,12 +185,19 @@ class PaperDigest(BaseModel):
     extractor_id: str = Field(min_length=1, max_length=120)
     extracted_at: str
     reviewed_by: str | None = Field(default=None, max_length=120)
+    # The LLM that read the paper, at its exact version. None = not recorded.
+    extractor_model: PretrainedModel | None = None
 
     @model_validator(mode="after")
     def _check(self):
         ids = [c.concept_id for c in self.concepts]
         if len(ids) != len(set(ids)):
             raise ValueError("concept ids must be unique within a digest")
+        if self.extractor_model is not None:
+            if self.extracted_by == "human":
+                raise ValueError("a digest written by a person has no extractor model")
+            if self.extractor_model.used_for != "source_digest":
+                raise ValueError("an extractor model is used for 'source_digest'")
         if _aware(self.extracted_at, "extracted_at") < _aware(
             self.paper.retrieved_at, "paper.retrieved_at"
         ):
@@ -203,7 +211,8 @@ class PaperDigest(BaseModel):
         raise KeyError(concept_id)
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when absent, so digests from before this field hash as they did.
+        return canonical_sha256(self, drop=() if self.extractor_model else ("extractor_model",))
 
 
 # -- strategy spec ---------------------------------------------------------
@@ -290,6 +299,9 @@ class StrategySpec(BaseModel):
     overlay_with: str | None = None
     overlay_weight: float | None = Field(default=None, gt=0, le=1)
     lineage: Lineage
+    # Every pretrained model or LLM whose output feeds the signal, also one that
+    # scored the news or the beliefs it reads. None = not stated, () = none.
+    models: tuple[PretrainedModel, ...] | None = Field(default=None, max_length=10)
 
     @model_validator(mode="after")
     def _check(self):
@@ -324,7 +336,8 @@ class StrategySpec(BaseModel):
         )
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when not stated, so specs from before this field hash as they did.
+        return canonical_sha256(self, drop=() if self.models is not None else ("models",))
 
     def to_idea_spec(self, digest: PaperDigest) -> IdeaSpec:
         """The daily paper run's view of this spec, for its screen and trial ledger."""
@@ -347,6 +360,7 @@ class StrategySpec(BaseModel):
             asset_universe=self.universe,
             rebalance_days=self.rebalance_days,
             free_parameters=self.free_parameters,
+            models=self.models,
         )
 
 

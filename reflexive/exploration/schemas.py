@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from ..research.skill_contracts import SkillPanel
 from .contracts import (
     CONTRACT_VERSION,
     ConditionSeries,
@@ -27,6 +28,7 @@ PUBLISHED_MODELS: dict[str, type[BaseModel]] = {
     "strategy-returns.v1.schema.json": StrategyReturns,
     "production-strategy.v1.schema.json": ProductionStrategy,
     "condition-series.v1.schema.json": ConditionSeries,
+    "skill-panel.v1.schema.json": SkillPanel,
     "exploration-verdict.v1.schema.json": ExplorationVerdict,
     "evolution-proposal.v1.schema.json": EvolutionProposal,
 }

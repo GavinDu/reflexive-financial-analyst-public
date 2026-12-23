@@ -78,6 +78,7 @@ from ..selection_bias import (
     paired_block_bootstrap_pvalue,
     sharpe_moments,
 )
+from ..skill_contracts import SkillPanel
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -157,6 +158,10 @@ class EvidenceBundle(BaseModel):
     # Present only for a risk overlay (paper-fate/2). Left out of the digest
     # when absent, so bundles from before this field hash as they did.
     overlay_comparator: OverlayComparator | None = None
+    # Positions behind the series, for the fake-skill checks (``papers.skill``).
+    # The fate rule never reads it, so it is not part of the evidence digest;
+    # the checks record its own digest.
+    skill_panel: SkillPanel | None = None
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -192,7 +197,7 @@ class EvidenceBundle(BaseModel):
         return self
 
     def sha256(self) -> str:
-        d = self.model_dump(mode="json")
+        d = self.model_dump(mode="json", exclude={"skill_panel"})
         if d.get("overlay_comparator") is None:
             d.pop("overlay_comparator", None)
         raw = json.dumps(d, sort_keys=True, separators=(",", ":"))

@@ -11,6 +11,11 @@ Decision, in order:
    the window an evolved spec was discovered on      -> ``reject``
 2. Evidence grade ``synthetic``                      -> ``insufficient_evidence``
    (the run checks mechanics only; nothing about the market follows)
+   A pretrained model behind the signal that may have been trained on any of
+   the evidence days, or whose training cutoff is unknown
+                                                     -> ``insufficient_evidence``
+   (the error can go either way, so it neither passes nor fails; a spec that
+   states no model is judged as before, and its verdict says so)
 3. Not enough holdout days                           -> ``insufficient_evidence``
 4. The paper's own effect does not replicate         -> ``reject``
 5. Fate INTEGRATE or KEEP_INDEPENDENT                -> ``candidate_for_approval``
@@ -41,6 +46,11 @@ Never-use cases (any one is enough to switch it off):
 Untested buckets are listed separately: the default for them is off. So are
 buckets that look good but whose exposure could not be matched.
 
+Beside the decision, every verdict on evidence carries the four fake-skill
+checks (``papers.skill``) and how much of the evidence is clean of model
+training (``research.model_training``). The checks are reported and decide
+nothing.
+
 A verdict is analysis. ``live_effect`` and ``broker_execution_allowed`` are
 always False, and ``candidate_for_approval`` only means it may be put to a
 person through ``papers.approval``.
@@ -56,7 +66,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..research.model_training import ModelExposure
 from ..research.papers.fates import Fate, FateRecommendation
+from ..research.skill_contracts import SkillChecks
 from .compare import ProductionComparison
 from .conditions import ConditionBucket
 from .contracts import EvidenceKind, PaperDigest, StrategySpec
@@ -117,6 +129,10 @@ class ExplorationVerdict(BaseModel):
     policy_version: str
     decided_at: str
     requires_human_approval: bool
+    # None on verdicts from before 2026-12-23, under exploration/1 and where no
+    # evidence was judged.
+    skill_checks: SkillChecks | None = None
+    model_exposure: ModelExposure | None = None
     live_effect: Literal[False] = False
     broker_execution_allowed: Literal[False] = False
     research_visibility_only: Literal[True] = Field(default=True)
@@ -126,6 +142,9 @@ class ExplorationVerdict(BaseModel):
         if self.policy_version == "exploration/1":  # hashes as it did before these fields
             for b in body["conditions"]:
                 b.pop("mean_exposure"), b.pop("baseline_scale")
+        for name in ("skill_checks", "model_exposure"):  # absent = hashes as it did
+            if body[name] is None:
+                del body[name]
         raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -176,10 +195,15 @@ def _decide(
     buckets: Sequence[ConditionBucket],
     production: Sequence[ProductionComparison],
     early: Sequence[str],
+    exposure: ModelExposure | None = None,
 ) -> tuple[Decision, list[str]]:
     reasons = list(dict.fromkeys([*early, *fate.reason_codes]))
     if _HARD_REJECT & set(reasons):
         return "reject", reasons
+    unclean = exposure.reason_code if exposure is not None else None
+    if unclean or "MODEL_CUTOFF_UNKNOWN" in reasons:
+        return "insufficient_evidence", list(dict.fromkeys(
+            [unclean or "MODEL_CUTOFF_UNKNOWN", *reasons]))
     if grade == "synthetic":
         return "insufficient_evidence", ["SYNTHETIC_EVIDENCE", *reasons]
     if "INSUFFICIENT_HOLDOUT" in reasons:
@@ -221,8 +245,11 @@ def build_verdict(
     policy: ExplorationPolicy,
     decided_at: str,
     early_reasons: Sequence[str] = (),
+    exposure: ModelExposure | None = None,
 ) -> ExplorationVerdict:
-    decision, reasons = _decide(fate, grade, buckets, production, early_reasons)
+    decision, reasons = _decide(fate, grade, buckets, production, early_reasons, exposure)
+    if policy.version == "exploration/1" and exposure is not None and not exposure.reason_code:
+        exposure = None  # keeps exploration/1 records as they were
 
     pre: list[VerdictCondition] = []
     never: list[VerdictCondition] = []
@@ -349,4 +376,5 @@ def build_verdict(
         policy_version=policy.version,
         decided_at=decided_at,
         requires_human_approval=decision == "candidate_for_approval",
+        model_exposure=exposure,
     )

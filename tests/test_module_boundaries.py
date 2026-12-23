@@ -37,6 +37,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.belief_contracts",
         "reflexive.research.causal_claims",
         "reflexive.research.probability_contract",
+        "reflexive.research.model_training",
+        "reflexive.research.skill_contracts",
         "reflexive.research.papers.intake",
         "reflexive.exploration.contracts",
         "reflexive.event_analogs.contracts",
@@ -46,6 +48,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     # Pure functions with no internal imports.
     "shared_tools": (
         "reflexive.research.selection_bias",
+        "reflexive.research.skill_checks",
         "reflexive.research.purged_folds",
         "reflexive.research.research_splits",
         "reflexive.research.papers.sandbox",

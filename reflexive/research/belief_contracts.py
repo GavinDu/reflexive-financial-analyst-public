@@ -27,6 +27,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .model_training import PretrainedModel, models_clean_from
+
 CONTRACT_VERSION = "rfa/belief-contracts/1"
 
 # The smallest number of sessions over which a belief-game fit is reported as
@@ -80,6 +82,9 @@ class BeliefState(_Frozen):
     price_reporting_excluded: int = Field(default=0, ge=0)
     series_version: str = Field(min_length=1)
     stance_method_version: str = Field(min_length=1)
+    # Pretrained models or LLMs that read stances or scored text for this
+    # reading. None = not stated, () = none.
+    models: tuple[PretrainedModel, ...] | None = Field(default=None, max_length=10)
 
     _hyp = field_validator("hypothesis_id")(classmethod(lambda c, v: _id(v, "hypothesis_id")))
     _t = field_validator("asof", mode="before")(classmethod(lambda c, v: _aware(v, "asof")))
@@ -95,6 +100,18 @@ class BeliefState(_Frozen):
         if self.p_log_odds is None and self.b_log_odds is None and self.pi_log_odds is None:
             raise ValueError("a belief state needs at least one of P, B or Pi")
         return self
+
+    @property
+    def clean_of_model_training(self) -> bool | None:
+        """Was this reading taken after every model behind it stopped learning?
+
+        ``None`` when the record does not say which models were used; False when
+        a cutoff is unknown.
+        """
+        if self.models is None:
+            return None
+        start = models_clean_from(self.models)
+        return start is None or self.asof.date() >= start
 
 
 class LearnedSourceWeight(_Frozen):

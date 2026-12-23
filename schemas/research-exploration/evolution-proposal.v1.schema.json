@@ -164,6 +164,72 @@
       "title": "ParamRange",
       "type": "object"
     },
+    "PretrainedModel": {
+      "additionalProperties": false,
+      "description": "One pretrained model or LLM, at one exact version, and when it was trained.",
+      "properties": {
+        "dates_from": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Dates From",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "release_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Release Date"
+        },
+        "training_cutoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Training Cutoff"
+        },
+        "used_for": {
+          "enum": [
+            "signal",
+            "news_digest",
+            "belief",
+            "source_digest",
+            "idea"
+          ],
+          "title": "Used For",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "used_for"
+      ],
+      "title": "PretrainedModel",
+      "type": "object"
+    },
     "StrategySpec": {
       "additionalProperties": false,
       "description": "One implementable strategy, small enough to check by eye.",
@@ -208,6 +274,22 @@
           ],
           "title": "Method Kind",
           "type": "string"
+        },
+        "models": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PretrainedModel"
+              },
+              "maxItems": 10,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Models"
         },
         "name": {
           "maxLength": 200,

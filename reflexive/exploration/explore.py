@@ -22,6 +22,12 @@ For each spec:
    series (the same book under the sizing it would replace; paper-fate/2).
 6. Conditions and production comparisons, then the verdict, then bounded
    evolution proposals.
+7. The four fake-skill checks (``papers.skill``) go beside every verdict on
+   evidence. Three of them need the positions your flow held, passed in
+   ``skill_panels``; without them they read "not run". They change no decision.
+
+A pretrained model that a spec names (``StrategySpec.models``) must have been
+trained before the evidence starts; see ``research.model_training``.
 
 Nothing here changes production. A ``candidate_for_approval`` verdict only
 means the spec may be registered and put to a person through
@@ -40,6 +46,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
+from ..research.model_training import model_exposure
 from ..research.papers.errors import EvaluationRejected
 from ..research.papers.fates import (
     EvidenceBundle,
@@ -50,7 +57,9 @@ from ..research.papers.fates import (
     decide_family,
 )
 from ..research.papers.sandbox import check_target
+from ..research.papers.skill import run_skill_checks
 from ..research.selection_bias import trial_sharpe_variance
+from ..research.skill_contracts import SkillPanel, SkillPolicy
 from ._align import Aligned, align
 from .compare import compare_with_production
 from .conditions import analyse_conditions
@@ -200,6 +209,8 @@ def explore(
     policy: ExplorationPolicy | None = None,
     evolution_policy: EvolutionPolicy | None = None,
     now: str | None = None,
+    skill_panels: Mapping[str, SkillPanel] | None = None,
+    skill_policy: SkillPolicy | None = None,
 ) -> ExplorationReport:
     policy = policy or ExplorationPolicy()
     evolution_policy = evolution_policy or EvolutionPolicy()
@@ -222,6 +233,13 @@ def explore(
     unknown = sorted(set(comparators) - set(ids))
     if unknown:
         raise ValueError(f"overlay comparators for unknown specs: {unknown}")
+    panels = dict(skill_panels or {})
+    for s in specs:
+        p = panels.get(s.spec_id)
+        if p is not None and (p.strategy_id != s.spec_id or p.spec_sha256 != s.sha256()):
+            raise ValueError(f"the skill panel for {s.spec_id} was built from another spec")
+    if unknown := sorted(set(panels) - set(ids)):
+        raise ValueError(f"skill panels for unknown specs: {unknown}")
 
     work = [_prepare(s, digests, paper_texts) for s in specs]
     for w in work:
@@ -237,16 +255,16 @@ def explore(
 
     n_trials = max(prior_trial_count + len(specs), 1)
     evaluated = [w for w in work if not w.early and w.evidence is not None]
+    variances = {
+        w.spec.spec_id: trial_sharpe_variance(prior_trial_sharpes, max(len(w.evidence.dates), 2))
+        for w in evaluated
+    }
     assessments = [
-        assess(
-            w.evidence,
-            n_trials=n_trials,
-            trial_sharpe_variance=trial_sharpe_variance(
-                prior_trial_sharpes, max(len(w.evidence.dates), 2)),
-            policy=policy.fate,
-        )
+        assess(w.evidence, n_trials=n_trials,
+               trial_sharpe_variance=variances[w.spec.spec_id], policy=policy.fate)
         for w in evaluated
     ]
+    family = sum(1 for a in assessments if a.p_overlay is None)
     fates = dict(zip(
         (w.spec.spec_id for w in evaluated),
         decide_family(assessments, policy=policy.fate, now=now),
@@ -260,13 +278,29 @@ def explore(
         al = w.aligned if not w.early else None
         buckets = analyse_conditions(al, conditions, policy) if al else []
         comps = compare_with_production(al, policy) if al else []
+        exposure = model_exposure(
+            w.spec.models, al.dates, needs_model=w.spec.method_kind == "llm",
+            readers=[d.extractor_model for d in w.digests if d.extractor_model],
+        ) if al else None
         v = build_verdict(
             spec=w.spec, digests=w.digests, fate=fate,
             candidate_returns_sha256=w.returns.sha256() if w.returns else "",
             grade=w.returns.evidence_kind if w.returns else "synthetic",
             dates=al.dates if al else (), buckets=buckets, production=comps,
-            policy=policy, decided_at=now, early_reasons=w.early,
+            policy=policy, decided_at=now, early_reasons=w.early, exposure=exposure,
         )
+        if al and policy.version != "exploration/1":
+            v = v.model_copy(update={"skill_checks": run_skill_checks(
+                decision=v.decision, approving=v.decision == "candidate_for_approval",
+                otherwise="keep_watching", dates=al.dates, gross=al.gross,
+                turnover=al.turnover, baseline=al.baseline, cost_bps=w.returns.cost_bps,
+                n_trials=n_trials, trial_sharpe_variance=variances[w.spec.spec_id],
+                family_size=family, fate_policy=policy.fate,
+                panel=panels.get(w.spec.spec_id),
+                overlay=policy.fate.version == "paper-fate/2"
+                and w.evidence.overlay_comparator is not None,
+                policy=skill_policy,
+            )})
         verdicts.append(v)
         proposals += propose(
             w.spec, v,

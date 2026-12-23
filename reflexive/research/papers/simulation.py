@@ -69,6 +69,7 @@ from data_loader.news import NewsEvent
 from data_loader.providers.contract import DataProvider, select_snapshots_asof
 
 from ..registry import Candidate
+from ..skill_contracts import SimplestInput, SkillPanel
 from .errors import EvaluationRejected
 from .fates import EvidenceBundle
 from .intake import IdeaSpec
@@ -468,6 +469,18 @@ def _resolve(target: str):
     return getattr(importlib.import_module(module), attr)
 
 
+@dataclass(frozen=True)
+class SimplestRule:
+    """The sandbox rule that uses the candidate's simplest input alone.
+
+    Leave ``target`` empty when the candidate already is one plain input.
+    """
+
+    description: str
+    target: str = ""
+    params: dict = field(default_factory=dict)
+
+
 @dataclass
 class SimulatedEvaluator:
     """Builds an EvidenceBundle for a candidate from a SimulationWorld.
@@ -482,6 +495,8 @@ class SimulatedEvaluator:
     lookahead_checkpoints: int = 4
     tolerance: float = 1e-9
     resolver: Callable[[str], Callable] = field(default=None)  # type: ignore[assignment]
+    # The simplest input for each candidate, chosen before any result is seen.
+    simplest: Callable[[Candidate], SimplestRule | None] | None = None
 
     def __post_init__(self):
         if self.resolver is None:
@@ -516,7 +531,9 @@ class SimulatedEvaluator:
         params = dict(cand.params or {})
         close = self.world.close
         full = self._weights(fn, params)
-        hs = pd.Timestamp(idea.paper.holdout_start())
+        if idea.model_cutoff_unknown():
+            raise EvaluationRejected(("MODEL_CUTOFF_UNKNOWN",), idea.paper.key)
+        hs = pd.Timestamp(idea.holdout_start())
         start = int(close.index.searchsorted(hs, side="left"))
         self._check_causal(fn, params, full, max(start - 1, 0))
 
@@ -561,6 +578,35 @@ class SimulatedEvaluator:
             cost_bps=self.cost_bps,
             data_panel_sha256=self.world.sha256(),
             data_vintage_asof=self.world.asof.isoformat(),
+            skill_panel=self._skill_panel(cand, full, hold),
+        )
+
+    def _skill_panel(self, cand: Candidate, weights: pd.DataFrame, hold) -> SkillPanel | None:
+        """Positions and returns of the evidence days, and the simplest input's series."""
+        close = self.world.close
+        days = close.index[hold]
+        if not len(days):
+            return None
+        held = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
+        held = held.shift(1).fillna(0.0)
+        rets = close.pct_change(fill_method=None).fillna(0.0)
+        rule = self.simplest(cand) if self.simplest else None
+        plain = None
+        if rule is not None and not rule.target:
+            plain = SimplestInput(description=rule.description, is_whole_signal=True)
+        elif rule is not None:
+            g, t = portfolio_series(
+                self._weights(self.resolver(rule.target), dict(rule.params)), close)
+            plain = SimplestInput(description=rule.description,
+                                  gross=tuple(map(float, g[hold])),
+                                  turnover=tuple(map(float, t[hold])))
+
+        def table(frame: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
+            return tuple(map(tuple, frame[hold].to_numpy(dtype=float).tolist()))
+        return SkillPanel(
+            strategy_id=cand.id, dates=tuple(days.strftime("%Y-%m-%d")),
+            instruments=tuple(map(str, close.columns)),
+            positions=table(held), asset_returns=table(rets), simplest=plain,
         )
 
 

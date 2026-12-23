@@ -78,6 +78,8 @@ def _child(parent: StrategySpec, mutation: Mutation, through: str, **changes) ->
         discovered_through=through,
     )
     payload = {k: v for k, v in base.items() if k not in ("spec_id", "lineage")}
+    if payload["models"] is None:  # child ids as they were before this field
+        del payload["models"]
     base["spec_id"] = _child_id(parent.spec_id, mutation, payload)
     return StrategySpec.model_validate(base, strict=False)
 

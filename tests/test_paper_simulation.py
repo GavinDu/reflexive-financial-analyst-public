@@ -16,11 +16,14 @@ import pandas as pd
 import pytest
 
 from data_loader.providers import NewsSnapshotDirectoryProvider, ProviderError
+from reflexive.research.model_training import PretrainedModel
+from reflexive.research.papers.errors import EvaluationRejected
 from reflexive.research.papers.fates import Fate
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.papers.pipeline import CandidateBuild, run_daily
 from reflexive.research.papers.simulation import (
     KnownNews,
+    SimplestRule,
     SimulatedEvaluator,
     build_world,
     fresh_sessions,
@@ -373,3 +376,48 @@ def test_baseline_matches_net_exposure():
     assert baseline_exposure(long_only) == pytest.approx(0.8)
     assert baseline_exposure(net_short) == pytest.approx(-0.3)
     assert baseline_exposure(neutral.iloc[:0]) == 0.0
+
+
+def test_every_report_carries_the_skill_checks_and_no_fate_changes(provider, tmp_path):
+    news, _ = load_news_asof(provider, "market-news-daily", datetime(2026, 12, 11, tzinfo=UTC))
+    world = build_world(news, asof=ASOF, tickers=TICKERS, mode="replay", news_beta=0.05, seed=11)
+    price_only = SimplestRule("12-month price trend, no news",
+                              "reflexive.research.sandbox_candidates.ts_momentum.weights")
+
+    def run(name, simplest):
+        return run_daily(
+            asof=ASOF, ideas=[_idea("n1")], available_datasets=("prices", "news"),
+            registry=Registry(tmp_path / name), build_candidate=_build,
+            evaluate=SimulatedEvaluator(world, simplest=simplest), now="2026-12-13T00:00:00+00:00")
+    result = run("with", lambda cand: price_only)
+    rec = result.recommendations[0]
+    checks = result.skill_checks[rec.candidate_id]
+    assert (checks.no_change.status, checks.shuffled.status, checks.simplest.status) \
+        == ("passed", "passed", "passed")
+    assert checks.smallest_effect.status == "measured"
+    report = json.loads(Path(Registry(tmp_path / "with").get(
+        rec.candidate_id).report_path).read_text())
+    assert report["skill_checks"]["decides"] is False
+    assert report["skill_checks"]["panel_sha256"] == checks.panel_sha256
+    assert report["model_exposure"]["status"] == "not_stated"
+    # Naming no simplest input leaves the fate as it was and says what is missing.
+    other = run("without", None)
+    assert other.recommendations[0].fate == rec.fate
+    assert other.recommendations[0].evidence_sha256 == rec.evidence_sha256
+    assert other.skill_checks[other.recommendations[0].candidate_id].missing == ("simplest",)
+
+
+def test_evidence_starts_after_the_training_cutoff_of_a_model_behind_the_signal(provider):
+    news, _ = load_news_asof(provider, "market-news-daily", datetime(2026, 12, 11, tzinfo=UTC))
+    world = build_world(news, asof=ASOF, tickers=TICKERS, mode="replay", seed=11)
+    llm = PretrainedModel(name="some-llm", version="v7", used_for="news_digest",
+                          training_cutoff="2025-06", dates_from="made up for this test")
+
+    class Cand:
+        id, target, params = "c", NEWS_TARGET, {"threshold": 0.02}
+    ev = SimulatedEvaluator(world)(Cand, _idea("n1").model_copy(update={"models": (llm,)}))
+    assert ev.holdout_start == "2025-07-01" and ev.dates[0] > "2025-07-01"
+    unknown = llm.model_copy(update={"training_cutoff": None})
+    with pytest.raises(EvaluationRejected) as err:
+        SimulatedEvaluator(world)(Cand, _idea("n1").model_copy(update={"models": (unknown,)}))
+    assert err.value.reason_codes == ("MODEL_CUTOFF_UNKNOWN",)

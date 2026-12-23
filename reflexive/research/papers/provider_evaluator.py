@@ -259,6 +259,7 @@ class ProviderEvaluator(SimulatedEvaluator):
         ev = super().__call__(cand, idea)
         if not ev.dates:
             raise _reject("NO_POST_PUBLICATION_DATA", idea.paper.key)
-        body = ev.model_dump()
-        body.update(evidence_kind="post_publication_oos", lineage_sha256=self._lineage_sha256)
+        body = ev.model_dump(exclude={"skill_panel"})
+        body.update(evidence_kind="post_publication_oos", lineage_sha256=self._lineage_sha256,
+                    skill_panel=ev.skill_panel)
         return EvidenceBundle.model_validate(body)

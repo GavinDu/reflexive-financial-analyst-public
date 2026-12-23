@@ -601,5 +601,6 @@ def test_series_and_verdicts_from_before_the_exposure_field_keep_their_hash():
     old = v.model_dump(mode="json")
     for b in old["conditions"]:
         assert b.pop("mean_exposure") is None and b.pop("baseline_scale") is None
+    assert old.pop("skill_checks") is None and old.pop("model_exposure") is None
     raw = json.dumps(old, sort_keys=True, separators=(",", ":")).encode()
     assert v.sha256() == hashlib.sha256(raw).hexdigest()
