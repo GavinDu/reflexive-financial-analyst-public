@@ -19,12 +19,14 @@ For each spec:
    unconditional fate uses ``papers.fates`` with the trial budget (prior
    trials plus this run's specs) and Holm across the run. A spec given an
    entry in ``overlay_comparators`` is judged as a risk overlay against that
-   series (the same book under the sizing it would replace; paper-fate/2).
+   series (the same book under the sizing it would replace; from paper-fate/2).
 6. Conditions and production comparisons, then the verdict, then bounded
    evolution proposals.
-7. The four fake-skill checks (``papers.skill``) go beside every verdict on
+7. The four fake-skill checks (``papers.skill``) run on every verdict on
    evidence. Three of them need the positions your flow held, passed in
-   ``skill_panels``; without them they read "not run". They change no decision.
+   ``skill_panels``; without them they read "not run". Under ``exploration/3``
+   an approval becomes ``keep_watching`` when one of the three failed or, unless
+   ``FatePolicy.check_not_run`` says otherwise, was not run.
 
 A pretrained model that a spec names (``StrategySpec.models``) must have been
 trained before the evidence starts; see ``research.model_training``.
@@ -73,7 +75,7 @@ from .contracts import (
 from .evolution import EvolutionProposal, propose
 from .grounding import check_grounding
 from .policy import EvolutionPolicy, ExplorationPolicy
-from .verdict import ExplorationVerdict, build_verdict
+from .verdict import ExplorationVerdict, build_verdict, with_skill_checks
 
 
 class BacktestRunner(Protocol):
@@ -290,17 +292,17 @@ def explore(
             policy=policy, decided_at=now, early_reasons=w.early, exposure=exposure,
         )
         if al and policy.version != "exploration/1":
-            v = v.model_copy(update={"skill_checks": run_skill_checks(
+            v = with_skill_checks(v, run_skill_checks(
                 decision=v.decision, approving=v.decision == "candidate_for_approval",
                 otherwise="keep_watching", dates=al.dates, gross=al.gross,
                 turnover=al.turnover, baseline=al.baseline, cost_bps=w.returns.cost_bps,
                 n_trials=n_trials, trial_sharpe_variance=variances[w.spec.spec_id],
                 family_size=family, fate_policy=policy.fate,
                 panel=panels.get(w.spec.spec_id),
-                overlay=policy.fate.version == "paper-fate/2"
+                overlay=policy.fate.judges_overlays
                 and w.evidence.overlay_comparator is not None,
                 policy=skill_policy,
-            )})
+            ))
         verdicts.append(v)
         proposals += propose(
             w.spec, v,

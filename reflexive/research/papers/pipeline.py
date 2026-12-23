@@ -12,8 +12,9 @@ One run:
    Data access lives in the evaluator, so this module has no data-layer
    dependency.
 4. Assess every candidate, Holm-adjust across the day's family, decide fates.
-   Then run the four fake-skill checks (``skill``) beside each fate. They are
-   written into the candidate's report and change no fate.
+   Then run the four fake-skill checks (``skill``) on each fate. They are
+   written into the candidate's report. Under ``paper-fate/3`` they can turn an
+   approval into DISCARD; under earlier versions they change no fate.
 5. Write each candidate's frozen report (with the recommendation and its
    hash) and an append-only run manifest.
 
@@ -47,7 +48,7 @@ from .fates import (
 )
 from .intake import IdeaSpec, ScreenPolicy, screen_ideas
 from .sandbox import check_target
-from .skill import run_skill_checks
+from .skill import apply_checks, run_skill_checks
 
 
 @dataclass(frozen=True)
@@ -65,7 +66,8 @@ class DailyRunResult:
     recommendations: list[FateRecommendation]
     manifest_sha256: str
     live_effect: bool = False
-    # Beside each evaluated candidate's fate, by candidate id. They decide nothing.
+    # Behind each evaluated candidate's fate, by candidate id; ``decides`` says
+    # whether the fate policy read them.
     skill_checks: dict[str, SkillChecks] = field(default_factory=dict)
 
 
@@ -166,6 +168,7 @@ def run_daily(
             n_trials=n_trials, trial_sharpe_variance=var, family_size=family,
             fate_policy=fate_policy, panel=ev.skill_panel, overlay=a.p_overlay is not None,
         )
+        rec = apply_checks(rec, skill[cand.id])
         _write(registry, cand, rec, extra={
             "skill_checks": skill[cand.id].model_dump(mode="json"),
             "model_exposure": model_exposure(

@@ -49,7 +49,17 @@ Policy versions. ``paper-fate/1`` is the rule above. ``paper-fate/2``
   Step 3 for an overlay: the growth shortfall must stay inside the margin
   at the stressed cost, or it is COST_FRAGILE.
 
-``paper-fate/1`` recommendations keep their version; nothing is re-decided.
+``paper-fate/3`` (docs/research/skill-checks.md, decided 2026-12-23) keeps every
+number of ``paper-fate/2`` and adds one step after it: the fake-skill checks
+(``papers.skill``) can stop an approval. INTEGRATE or KEEP_INDEPENDENT becomes
+DISCARD when ``no_change``, ``shuffled`` or ``simplest`` failed, and, with
+``check_not_run="blocks"``, also when one of them was not run. A check that does
+not apply stops nothing, so risk overlays are judged as in ``paper-fate/2``. The
+checks need the positions behind the returns, so they run after ``decide``:
+``papers.skill.apply_checks`` is the step, and ``papers.approval`` refuses a
+``paper-fate/3`` approval that did not go through it.
+
+Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
 always False). INTEGRATE and KEEP_INDEPENDENT need a human approval
@@ -67,7 +77,7 @@ from enum import StrEnum
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from ..selection_bias import (
     block_bootstrap_pvalue,
@@ -88,12 +98,12 @@ class Fate(StrEnum):
     DISCARD = "discard"
 
 
-FATE_VERSIONS = ("paper-fate/1", "paper-fate/2")
+FATE_VERSIONS = ("paper-fate/1", "paper-fate/2", "paper-fate/3")
 
 
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    version: Literal["paper-fate/1", "paper-fate/2"] = "paper-fate/2"
+    version: Literal["paper-fate/1", "paper-fate/2", "paper-fate/3"] = "paper-fate/3"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -104,10 +114,35 @@ class FatePolicy(BaseModel):
     block_days: int = Field(default=21, ge=1)
     n_boot: int = Field(default=2000, ge=199, le=20_000)
     seed: int = Field(default=0, ge=0)
-    # paper-fate/2 risk overlays: annual log growth an overlay may give up
+    # Risk overlays (from paper-fate/2): annual log growth an overlay may give up
     # against its volatility-matched comparator and still count as "same
     # return".
     overlay_growth_margin: float = Field(default=0.005, ge=0, le=0.05)
+    # paper-fate/3: what a fake-skill check that was NOT RUN does to an approval.
+    # "blocks" stops it, as a failed check does; "allowed" lets it through with
+    # SKILL_CHECK_NOT_RUN among its reasons. A failed check stops it either way.
+    check_not_run: Literal["blocks", "allowed"] = "blocks"
+
+    @property
+    def judges_overlays(self) -> bool:
+        return self.version != "paper-fate/1"
+
+    @property
+    def checks_decide(self) -> bool:
+        return self.version == "paper-fate/3"
+
+    @model_validator(mode="after")
+    def _setting_has_a_reader(self):
+        if self.check_not_run != "blocks" and not self.checks_decide:
+            raise ValueError(f"{self.version} does not read check_not_run")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.checks_decide:  # earlier policies dump, and hash, as they did
+            out.pop("check_not_run", None)
+        return out
 
 
 class OverlayComparator(BaseModel):
@@ -155,12 +190,12 @@ class EvidenceBundle(BaseModel):
     # lineage may say post_publication_oos.
     evidence_kind: Literal["synthetic", "replication", "post_publication_oos"] = "synthetic"
     lineage_sha256: str = ""
-    # Present only for a risk overlay (paper-fate/2). Left out of the digest
+    # Present only for a risk overlay (from paper-fate/2). Left out of the digest
     # when absent, so bundles from before this field hash as they did.
     overlay_comparator: OverlayComparator | None = None
     # Positions behind the series, for the fake-skill checks (``papers.skill``).
-    # The fate rule never reads it, so it is not part of the evidence digest;
-    # the checks record its own digest.
+    # Not part of the evidence digest: the checks record its own digest, and a
+    # paper-fate/3 recommendation carries that digest with their answers.
     skill_panel: SkillPanel | None = None
 
     @model_validator(mode="after")
@@ -217,7 +252,7 @@ class Assessment(BaseModel):
     corr_with_main: float | None
     drawdown_worsening: float | None
     policy_version: str = ""
-    # Risk overlays only (paper-fate/2): max of the drawdown and growth
+    # Risk overlays only (from paper-fate/2): max of the drawdown and growth
     # p-values (both must hold); None for every other candidate.
     p_overlay: float | None = None
 
@@ -329,8 +364,8 @@ def assess(
 ) -> Assessment:
     """Compute every statistic the fate rule needs. No decision here."""
     policy = policy or FatePolicy()
-    v2 = policy.version == "paper-fate/2"
-    overlay = v2 and ev.overlay_comparator is not None
+    v2 = policy.version != "paper-fate/1"
+    overlay = policy.judges_overlays and ev.overlay_comparator is not None
     hard = []
     n = len(ev.dates)
     if n < policy.min_holdout_days:
@@ -475,7 +510,11 @@ def decide(
     policy: FatePolicy | None = None,
     now: str | None = None,
 ) -> FateRecommendation:
-    """Apply the fate rule to one assessment with family-adjusted p-values."""
+    """Apply the fate rule to one assessment with family-adjusted p-values.
+
+    Under ``paper-fate/3`` this is the fate before the fake-skill checks; put it
+    through ``papers.skill.apply_checks``.
+    """
     policy = policy or FatePolicy()
     if a.policy_version and a.policy_version != policy.version:
         raise ValueError(
@@ -544,7 +583,7 @@ def decide_family(
     """Holm-adjust each p-value family across the day's candidates, then decide.
 
     Families: standalone edge and incremental value (return candidates), and
-    under paper-fate/2 the overlay test (risk overlays only).
+    from paper-fate/2 on the overlay test (risk overlays only).
     """
     if not assessments:
         return []

@@ -5,9 +5,10 @@ can be run: the positions it held, the returns they earned, and the same flow
 run on the simplest input alone. ``SkillChecks`` is the answer every strategy
 verdict carries.
 
-The checks are REPORTED. ``SkillChecks.decides`` is always False: the pass
-rules do not read them. ``decision_if_checks_decided`` says what the verdict
-would have been if they did.
+``SkillChecks.decides`` says whether the pass rule in force read them. From
+``paper-fate/3`` and ``exploration/3`` on it does, and a check can stop an
+approval. Under earlier versions they were reported only, and
+``decision_if_checks_decided`` says what the verdict would have been.
 """
 
 from __future__ import annotations
@@ -102,7 +103,10 @@ class SkillPanel(BaseModel):
 
 
 class SkillPolicy(BaseModel):
-    """Settings of the checks. None of them touches a pass rule."""
+    """Settings of the checks. From ``paper-fate/3`` on they are pass-rule settings.
+
+    What a check that was not run does is ``FatePolicy.check_not_run``.
+    """
 
     model_config = _FROZEN
     version: Literal["skill-checks/1"] = "skill-checks/1"
@@ -159,9 +163,11 @@ class SkillChecks(BaseModel):
     n_days: int
     panel_sha256: str = ""
     policy: SkillPolicy
+    # When ``decides``, these are the decision reached and whether the checks
+    # took an approval away.
     decision_if_checks_decided: str
     would_change_decision: bool
-    decides: Literal[False] = False
+    decides: bool = False
 
     @property
     def failed(self) -> tuple[str, ...]:
