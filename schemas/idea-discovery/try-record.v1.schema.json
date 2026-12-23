@@ -1,0 +1,197 @@
+{
+  "$defs": {
+    "Recipe": {
+      "additionalProperties": false,
+      "description": "The strategy in fixed terms. The wording of a summary never enters here.",
+      "properties": {
+        "assets": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 13,
+          "minItems": 1,
+          "title": "Assets",
+          "type": "array"
+        },
+        "form": {
+          "enum": [
+            "long_short",
+            "long_only_timing",
+            "long_only_selection",
+            "sizing"
+          ],
+          "title": "Form",
+          "type": "string"
+        },
+        "holding_days": {
+          "maximum": 2520,
+          "minimum": 1,
+          "title": "Holding Days",
+          "type": "integer"
+        },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "instruments": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200,
+          "title": "Instruments",
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "title": "Params",
+          "type": "object"
+        },
+        "signal": {
+          "title": "Signal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "signal",
+        "inputs",
+        "assets",
+        "form",
+        "holding_days"
+      ],
+      "title": "Recipe",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/idea-discovery/1/try-record.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One version of a strategy whose returns somebody has seen.",
+  "properties": {
+    "candidate_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Candidate Id"
+    },
+    "direction": {
+      "enum": [
+        "older_research",
+        "forced_flows",
+        "positioning_macro",
+        "spare"
+      ],
+      "title": "Direction",
+      "type": "string"
+    },
+    "idea_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Idea Id"
+    },
+    "n_days": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "N Days"
+    },
+    "net_sharpe": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Net Sharpe"
+    },
+    "recipe": {
+      "$ref": "#/$defs/Recipe"
+    },
+    "result": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Result",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "rfa/idea-discovery/1",
+      "default": "rfa/idea-discovery/1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "seen_in": {
+      "enum": [
+        "pipeline_run",
+        "quick_look",
+        "ai_run"
+      ],
+      "title": "Seen In",
+      "type": "string"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    },
+    "tried_at": {
+      "title": "Tried At",
+      "type": "string"
+    },
+    "try_id": {
+      "title": "Try Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "try_id",
+    "tried_at",
+    "source_id",
+    "direction",
+    "recipe",
+    "seen_in"
+  ],
+  "title": "TryRecord",
+  "type": "object"
+}

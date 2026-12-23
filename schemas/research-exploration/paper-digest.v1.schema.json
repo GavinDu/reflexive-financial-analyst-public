@@ -220,7 +220,7 @@
     },
     "PaperRef": {
       "additionalProperties": false,
-      "description": "One specific version of one paper, as read.",
+      "description": "One specific version of one paper, or of another written source, as read.",
       "properties": {
         "content_sha256": {
           "title": "Content Sha256",
@@ -249,7 +249,17 @@
             "arxiv",
             "ssrn",
             "journal",
-            "other"
+            "other",
+            "working_paper",
+            "official_report",
+            "market_calendar",
+            "filing",
+            "dataset",
+            "practitioner",
+            "forum",
+            "product",
+            "own_archive",
+            "ai_proposal"
           ],
           "title": "Source",
           "type": "string"

@@ -40,6 +40,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.papers.intake",
         "reflexive.exploration.contracts",
         "reflexive.event_analogs.contracts",
+        "reflexive.ideas.contracts",
+        "reflexive.ideas.vocabulary",
     ),
     # Pure functions with no internal imports.
     "shared_tools": (
@@ -69,6 +71,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "sandbox_candidates": ("reflexive.research.sandbox_candidates",),
     "exploration": ("reflexive.exploration",),
     "event_analogs": ("reflexive.event_analogs",),
+    "ideas": ("reflexive.ideas",),
     "allocation": ("reflexive.research.allocator",),
     "registry": ("reflexive.research.registry",),
     "approval_gate": (
@@ -95,6 +98,7 @@ ALLOWED: dict[str, set[str] | None] = {
     "sandbox_candidates": set(),
     "exploration": {"exploration", "research_contracts", "paper_pipeline", "shared_tools"},
     "event_analogs": {"event_analogs", "research_contracts", "data_contracts", "shared_tools"},
+    "ideas": {"ideas", "research_contracts", "paper_pipeline", "shared_tools"},
     "allocation": {"allocation", "research_contracts", "shared_tools"},
     "registry": None,
     "approval_gate": None,
@@ -134,11 +138,13 @@ TRANSITIVE_FORBIDDEN: dict[str, set[str]] = {
                     "belief", "belief_game", "backtest", "paper_evaluators"},
     "event_analogs": {"data_adapters", "registry", "approval_gate", "allocation",
                       "exploration", "paper_pipeline", "paper_evaluators"},
-    "allocation": {"data_adapters", "registry", "approval_gate", "exploration",
+    "ideas": {"data_adapters", "registry", "approval_gate", "allocation", "exploration",
+              "event_analogs", "belief", "belief_game", "backtest", "paper_evaluators"},
+    "allocation": {"data_adapters", "registry", "approval_gate", "exploration", "ideas",
                    "event_analogs", "paper_pipeline", "paper_evaluators", "belief", "belief_game"},
     "research_contracts": {"data_adapters", "registry", "approval_gate", "exploration",
-                           "event_analogs", "paper_pipeline", "paper_evaluators", "belief", "belief_game",
-                           "backtest", "allocation"},
+                           "event_analogs", "ideas", "paper_pipeline", "paper_evaluators",
+                           "belief", "belief_game", "backtest", "allocation"},
 }
 
 # Who may import the approval gate at all (inbound rule).
@@ -211,7 +217,7 @@ def test_every_mapped_prefix_exists_or_is_reserved():
 
 def test_research_stack_files_are_all_mapped():
     for m in _modules():
-        if m.startswith(("reflexive.exploration", "reflexive.event_analogs",
+        if m.startswith(("reflexive.exploration", "reflexive.event_analogs", "reflexive.ideas",
                          "reflexive.research.papers")):
             assert group_of(m) is not None, m
 

@@ -1,0 +1,112 @@
+{
+  "$id": "rfa/idea-discovery/1/discovery-policy.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cost_bps": {
+      "default": 5.0,
+      "maximum": 500,
+      "minimum": 0,
+      "title": "Cost Bps",
+      "type": "number"
+    },
+    "default_volatility": {
+      "default": 0.1,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Default Volatility",
+      "type": "number"
+    },
+    "index_addition_years": {
+      "default": 10,
+      "minimum": 1,
+      "title": "Index Addition Years",
+      "type": "integer"
+    },
+    "keep_bank_product": {
+      "default": 0.25,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Keep Bank Product",
+      "type": "number"
+    },
+    "keep_published": {
+      "default": 0.5,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Keep Published",
+      "type": "number"
+    },
+    "limit_from": {
+      "default": "2026-12-23",
+      "title": "Limit From",
+      "type": "string"
+    },
+    "min_gain_to_cost": {
+      "default": 2.0,
+      "minimum": 1,
+      "title": "Min Gain To Cost",
+      "type": "number"
+    },
+    "min_pass_chance": {
+      "default": 0.05,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Min Pass Chance",
+      "type": "number"
+    },
+    "quarterly_limit": {
+      "default": 12,
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Quarterly Limit",
+      "type": "integer"
+    },
+    "same_returns_correlation": {
+      "default": 0.9,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Same Returns Correlation",
+      "type": "number"
+    },
+    "share_forced_flows": {
+      "default": 3,
+      "minimum": 0,
+      "title": "Share Forced Flows",
+      "type": "integer"
+    },
+    "share_older_research": {
+      "default": 5,
+      "minimum": 0,
+      "title": "Share Older Research",
+      "type": "integer"
+    },
+    "share_positioning_macro": {
+      "default": 3,
+      "minimum": 0,
+      "title": "Share Positioning Macro",
+      "type": "integer"
+    },
+    "share_spare": {
+      "default": 1,
+      "minimum": 0,
+      "title": "Share Spare",
+      "type": "integer"
+    },
+    "unsized_sharpe": {
+      "default": 0.2,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Unsized Sharpe",
+      "type": "number"
+    },
+    "version": {
+      "const": "idea-discovery/1",
+      "default": "idea-discovery/1",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "title": "DiscoveryPolicy",
+  "type": "object"
+}
