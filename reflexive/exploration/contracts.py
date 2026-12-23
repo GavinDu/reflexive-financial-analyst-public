@@ -93,8 +93,9 @@ def _check_id(value: str, name: str) -> None:
         raise ValueError(f"{name} must be a lower-case slug")
 
 
-def canonical_sha256(model: BaseModel) -> str:
-    raw = json.dumps(model.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+def canonical_sha256(model: BaseModel, *, drop: tuple[str, ...] = ()) -> str:
+    body = {k: v for k, v in model.model_dump(mode="json").items() if k not in drop}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -357,6 +358,11 @@ class StrategyReturns(BaseModel):
 
     ``gross`` is the return before trading costs, ``turnover`` the traded
     fraction of capital that day; net = gross - turnover * cost_bps / 1e4.
+
+    ``exposure`` is the net weight (longs minus shorts) that earned that day's
+    return. It is optional, but a candidate without it can't be credited with
+    an edge in one condition (``conditions``, exploration/2): holding more in
+    that condition would look the same.
     """
 
     model_config = _FROZEN
@@ -366,6 +372,7 @@ class StrategyReturns(BaseModel):
     dates: tuple[str, ...]
     gross: tuple[float, ...]
     turnover: tuple[float, ...]
+    exposure: tuple[float, ...] | None = None
     cost_bps: float = Field(ge=0, le=1000)
     evidence_kind: EvidenceKind = "synthetic"
     engine: str = Field(min_length=1, max_length=120)
@@ -379,6 +386,8 @@ class StrategyReturns(BaseModel):
         _check_id(self.strategy_id, "strategy_id")
         if not (len(self.dates) == len(self.gross) == len(self.turnover)):
             raise ValueError("returns must be aligned to dates")
+        if self.exposure is not None and len(self.exposure) != len(self.dates):
+            raise ValueError("exposure must be aligned to dates")
         _iso_dates(self.dates, "dates")
         if any(r < -1 for r in self.gross):
             raise ValueError("returns below -100% are not realizable")
@@ -405,7 +414,8 @@ class StrategyReturns(BaseModel):
         return g - t * self.cost_bps / 1e4
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when absent, so series from before this field hash as they did.
+        return canonical_sha256(self, drop=() if self.exposure is not None else ("exposure",))
 
 
 class ProductionStrategy(BaseModel):

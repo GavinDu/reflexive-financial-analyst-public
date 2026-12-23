@@ -147,10 +147,13 @@ def _conditions(dates=DATES, regime=REGIME):
 
 
 def _returns(sid, role, gross, *, dates=DATES, kind="post_publication_oos", spec=None,
-             turnover=0.1):
+             turnover=0.1, exposure=1.0):
+    if isinstance(exposure, float):
+        exposure = (exposure,) * len(dates)
     return StrategyReturns(
         strategy_id=sid, role=role, dates=dates, gross=tuple(float(x) for x in gross),
-        turnover=tuple([turnover] * len(dates)), cost_bps=1.0, evidence_kind=kind,
+        turnover=tuple([turnover] * len(dates)), cost_bps=1.0,
+        exposure=exposure if role == "candidate" else None, evidence_kind=kind,
         engine="test-engine", engine_config_sha256=H,
         spec_sha256=spec.sha256() if spec else "",
         data_panel_sha256=H if kind == "post_publication_oos" else "",
@@ -493,3 +496,110 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     bad = explore(overlay_comparators={spec.spec_id: other_cost}, **common)
     assert bad.verdicts[0].decision == "reject"
     assert "OVERLAY_COMPARATOR_MISMATCH" in bad.verdicts[0].reason_codes
+
+
+# -- exploration/2: exposure matched inside each condition bucket ------------------
+
+CALM = np.array([r == "calm" for r in REGIME])
+
+
+def _sized_book(calm=1.0, stress=0.5, seed=4):
+    """A basket held in two sizes: no timing inside a bucket, no selection, no cost."""
+    basket = np.random.default_rng(seed).normal(0.0, 0.004, N_DAYS)
+    basket += 0.0008 - basket.mean()  # the market pays the same in both states
+    held = np.where(CALM, calm, stress)
+    return held * basket, held.mean() * basket, tuple(float(x) for x in held)
+
+
+def _buckets(cand, base, exposure, version="exploration/2"):
+    spec, digest = _spec(), _digest()
+    _, _, p1, _ = _world()
+    report = explore(
+        asof=date(2026, 12, 19), specs=[spec], digests={digest.paper.key: digest},
+        paper_texts={digest.paper.key: PAPER_TEXT},
+        run_backtest=lambda s: _returns(s.spec_id, "candidate", cand, spec=s, turnover=0.0,
+                                        exposure=exposure),
+        baseline=_returns("b1", "baseline", base, turnover=0.0),
+        production=[_prod("prod-macro", p1)], conditions=[_conditions()],
+        policy=POLICY.model_copy(update={"version": version}), now=NOW,
+    )
+    v = report.verdicts[0]
+    return v, {b.value: b for b in v.conditions}
+
+
+def test_holding_more_in_calm_markets_is_not_an_edge_there():
+    cand, base, held = _sized_book()
+    old, was = _buckets(cand, base, held, "exploration/1")
+    assert was["calm"].status == "supports"
+    assert "CONDITIONAL_EDGE_ONLY" in old.reason_codes
+    new, now = _buckets(cand, base, held)
+    assert now["calm"].status == "neutral"
+    assert now["calm"].mean_exposure == pytest.approx(1.0)
+    assert now["calm"].baseline_scale == pytest.approx(1.0 / np.mean(held))
+    assert now["calm"].mean_excess_daily == pytest.approx(0.0, abs=1e-12)
+    assert "CONDITIONAL_EDGE_ONLY" not in new.reason_codes
+    assert new.policy_version == "exploration/2"
+    # The whole-window decision does not depend on the version.
+    assert new.unconditional["evidence_sha256"] == old.unconditional["evidence_sha256"]
+
+
+def test_a_real_edge_in_one_condition_still_counts_at_matched_exposure():
+    cand, base, held = _sized_book()
+    noise = np.random.default_rng(8).normal(0.0, 0.002, N_DAYS)
+    _, b = _buckets(cand + noise + np.where(CALM, 0.001, 0.0), base, held)
+    assert b["calm"].status == "supports" and b["stress"].status != "supports"
+
+
+def test_an_undeclared_exposure_is_unmatched_and_never_a_support():
+    cand, base, _ = _sized_book()
+    v, b = _buckets(cand, base, None)
+    assert b["calm"].status == "unmatched"
+    assert b["calm"].mean_exposure is None and b["calm"].baseline_scale is None
+    assert v.decision != "evolve_and_retest"
+    assert not any(c.basis == "tested" for c in v.preconditions)
+    assert any(c.values == ("calm",) and "could not be matched" in c.text for c in v.untested)
+
+
+def test_a_cash_baseline_only_matches_a_neutral_bucket():
+    cand, _, _ = _sized_book()
+    cash = np.zeros(N_DAYS)
+    # Neutral on average, but net long when markets are calm and rising.
+    tilted = tuple(np.where(CALM, 0.5, -0.5).tolist())
+    assert _buckets(cand, cash, tilted)[1]["calm"].status == "unmatched"
+    assert _buckets(cand, cash, (0.0,) * N_DAYS)[1]["calm"].status == "supports"
+
+
+def test_scaled_baseline_pays_its_cost_at_any_sign_of_exposure():
+    """Short in one bucket: the matched baseline is a short basket that still pays costs."""
+    from reflexive.exploration._align import align
+    from reflexive.exploration.conditions import analyse_conditions
+    held = np.where(CALM, 1.0, -0.5)
+    spec = _spec()
+    c = _returns(spec.spec_id, "candidate", [0.0] * N_DAYS, spec=spec, turnover=0.0,
+                 exposure=tuple(held.tolist()))
+    al = align(c, _returns("b1", "baseline", [0.001] * N_DAYS, turnover=1.0), [])
+    b = {x.value: x for x in analyse_conditions(al, [_conditions()], POLICY)}
+    for value, e in (("calm", 1.0), ("stress", -0.5)):
+        k = e / held.mean()
+        assert b[value].baseline_scale == pytest.approx(k)
+        assert b[value].mean_excess_daily == pytest.approx(-(k * 0.001 - abs(k) * 1e-4))
+
+
+def test_series_and_verdicts_from_before_the_exposure_field_keep_their_hash():
+    spec = _spec()
+    r = _returns(spec.spec_id, "candidate", [0.0] * 3, dates=DATES[:3], spec=spec, exposure=None)
+    body = r.model_dump(mode="json")
+    body.pop("exposure")
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    assert r.sha256() == hashlib.sha256(raw).hexdigest()
+    assert r.model_copy(update={"exposure": (1.0, 1.0, 1.0)}).sha256() != r.sha256()
+    with pytest.raises(ValueError, match="exposure must be aligned"):
+        _returns(spec.spec_id, "candidate", [0.0] * 3, dates=DATES[:3], spec=spec, exposure=(1.0,))
+
+    cand, base, _ = _sized_book()
+    v, _ = _buckets(cand, base, None, "exploration/1")
+    old = v.model_dump(mode="json")
+    for b in old["conditions"]:
+        assert b.pop("mean_exposure") is None and b.pop("baseline_scale") is None
+    raw = json.dumps(old, sort_keys=True, separators=(",", ":")).encode()
+    assert v.sha256() == hashlib.sha256(raw).hexdigest()
