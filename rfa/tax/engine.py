@@ -20,6 +20,11 @@ from typing import Any
 
 from .law import Law, bracket_tax, marginal_bracket_rate
 
+try:
+    import rfa_core_native as _native
+except ImportError:  # pragma: no cover
+    _native = None
+
 
 @dataclass(frozen=True)
 class TaxInputs:
@@ -113,6 +118,38 @@ def net_capital(
         "carry_lt_out": lt_loss - use_lt,
         "net_gain": net_st + x + y - deduction,
     }
+
+
+_NET_CAPITAL_KEYS = (
+    "ordinary_gain",
+    "gain_28",
+    "gain_pref",
+    "loss_deduction",
+    "carry_st_out",
+    "carry_lt_out",
+    "net_gain",
+)
+
+
+def net_capital_native(
+    st: float,
+    lt28: float,
+    ltg: float,
+    limit: float,
+    carry_st: float = 0.0,
+    carry_lt: float = 0.0,
+) -> dict[str, float]:
+    if _native is None:
+        return net_capital(st, lt28, ltg, limit, carry_st=carry_st, carry_lt=carry_lt)
+    vals = _native.net_capital(
+        float(st),
+        float(lt28),
+        float(ltg),
+        float(limit),
+        float(carry_st),
+        float(carry_lt),
+    )
+    return dict(zip(_NET_CAPITAL_KEYS, (float(v) for v in vals), strict=True))
 
 
 def qbi_deduction(

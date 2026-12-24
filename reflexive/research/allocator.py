@@ -31,6 +31,11 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 
+try:
+    import rfa_core_native as _native
+except ImportError:  # optional extension (crates/rfa-py)
+    _native = None
+
 
 def _strict_number(value: object, name: str) -> float:
     """Require a genuinely numeric, finite scalar; never bool/text coercion."""
@@ -122,7 +127,7 @@ def _strict_bool_mask(source: object, n: int) -> np.ndarray:
     return result
 
 
-def cvar_allocate(
+def _cvar_inputs(
     R,
     mu,
     w_prev,
@@ -134,10 +139,7 @@ def cvar_allocate(
     sell_cost=None,
     sell_allowed=None,
     w_min=None,
-):
-    """Solve the CVaR-budgeted allocation LP. Returns a dict with the
-    proposed weights, turnover, realized CVaR and net expected return,
-    or None if the LP is infeasible/fails."""
+) -> dict:
     # Sparse CVaR scenario blocks avoid allocating a dense S x S identity.
     # Bound actual source cells and session count before constructing LP rows.
     if type(R) in (list, tuple) and len(R) > 10000:
@@ -198,6 +200,37 @@ def cvar_allocate(
         if sell_allowed is None
         else _strict_bool_mask(sell_allowed, N)
     )
+    return {
+        "R": R,
+        "mu": mu,
+        "w_prev": w_prev,
+        "cost": cost,
+        "es_budget": es_budget,
+        "w_max": w_max,
+        "w_min": w_min,
+        "alpha": alpha,
+        "turnover_cap": turnover_cap,
+        "sell_cost": sell_cost,
+        "sell_allowed": sell_allowed,
+        "S": S,
+        "N": N,
+    }
+
+
+def _solve_cvar_lp_scipy(inp: dict):
+    R = inp["R"]
+    mu = inp["mu"]
+    w_prev = inp["w_prev"]
+    cost = inp["cost"]
+    es_budget = inp["es_budget"]
+    w_max = inp["w_max"]
+    w_min = inp["w_min"]
+    alpha = inp["alpha"]
+    turnover_cap = inp["turnover_cap"]
+    sell_cost = inp["sell_cost"]
+    sell_allowed = inp["sell_allowed"]
+    S = inp["S"]
+    N = inp["N"]
     # Sell variables make tax/cost charges conditional on reductions in weight.
     # Every pre-existing constraint row is explicitly zero-padded for them.
     nv = 3 * N + 1 + S
@@ -281,9 +314,25 @@ def cvar_allocate(
         bounds=bounds,
         method="highs",
     )
-    if not r.success or r.x is None or r.x.shape != (nv,) or not np.isfinite(r.x).all():
+    return r.x if r.success else None
+
+
+def _cvar_result(x, inp: dict) -> dict | None:
+    N = inp["N"]
+    S = inp["S"]
+    alpha = inp["alpha"]
+    w_prev = inp["w_prev"]
+    cost = inp["cost"]
+    sell_cost = inp["sell_cost"]
+    w_min = inp["w_min"]
+    w_max = inp["w_max"]
+    es_budget = inp["es_budget"]
+    turnover_cap = inp["turnover_cap"]
+    mu = inp["mu"]
+    nv = 3 * N + 1 + S
+    if x is None or x.shape != (nv,) or not np.isfinite(x).all():
         return None
-    w = r.x[:N]
+    w = x[:N]
     if (
         abs(math.fsum(w) - 1.0) > 1e-6
         or np.any(w < w_min - 1e-7)
@@ -291,12 +340,12 @@ def cvar_allocate(
     ):
         return None
     turnover = float(np.abs(w - w_prev).sum())
-    risk = float(r.x[2 * N] + r.x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S))
+    risk = float(x[2 * N] + x[2 * N + 1 : 2 * N + 1 + S].sum() / ((1 - alpha) * S))
     expected = float(mu @ w)
     trading = float(cost @ np.abs(w - w_prev))
-    tax = float(sell_cost @ r.x[2 * N + 1 + S :])
+    tax = float(sell_cost @ x[2 * N + 1 + S :])
     net = float(expected - trading - tax)
-    if not all(math.isfinite(x) for x in (turnover, risk, expected, trading, tax, net)):
+    if not all(math.isfinite(v) for v in (turnover, risk, expected, trading, tax, net)):
         return None
     if (
         risk > es_budget + 1e-6
@@ -314,3 +363,92 @@ def cvar_allocate(
         "tax_cost": tax,
         "net_exp_ret": net,
     }
+
+
+def cvar_allocate(
+    R,
+    mu,
+    w_prev,
+    cost,
+    es_budget,
+    w_max,
+    alpha=0.95,
+    turnover_cap=None,
+    sell_cost=None,
+    sell_allowed=None,
+    w_min=None,
+):
+    """Solve the CVaR-budgeted allocation LP. Returns a dict with the
+    proposed weights, turnover, realized CVaR and net expected return,
+    or None if the LP is infeasible/fails."""
+    inp = _cvar_inputs(
+        R,
+        mu,
+        w_prev,
+        cost,
+        es_budget,
+        w_max,
+        alpha=alpha,
+        turnover_cap=turnover_cap,
+        sell_cost=sell_cost,
+        sell_allowed=sell_allowed,
+        w_min=w_min,
+    )
+    return _cvar_result(_solve_cvar_lp_scipy(inp), inp)
+
+
+def cvar_allocate_native(
+    R,
+    mu,
+    w_prev,
+    cost,
+    es_budget,
+    w_max,
+    alpha=0.95,
+    turnover_cap=None,
+    sell_cost=None,
+    sell_allowed=None,
+    w_min=None,
+):
+    """Same as cvar_allocate, solved by the optional Rust core (microlp); falls back to SciPy/HiGHS."""
+    if _native is None:
+        return cvar_allocate(
+            R,
+            mu,
+            w_prev,
+            cost,
+            es_budget,
+            w_max,
+            alpha=alpha,
+            turnover_cap=turnover_cap,
+            sell_cost=sell_cost,
+            sell_allowed=sell_allowed,
+            w_min=w_min,
+        )
+    inp = _cvar_inputs(
+        R,
+        mu,
+        w_prev,
+        cost,
+        es_budget,
+        w_max,
+        alpha=alpha,
+        turnover_cap=turnover_cap,
+        sell_cost=sell_cost,
+        sell_allowed=sell_allowed,
+        w_min=w_min,
+    )
+    x = _native.cvar_lp(
+        np.ascontiguousarray(inp["R"], dtype=float),
+        inp["mu"],
+        inp["w_prev"],
+        inp["cost"],
+        inp["es_budget"],
+        inp["w_max"],
+        inp["w_min"],
+        inp["alpha"],
+        inp["turnover_cap"],
+        inp["sell_cost"],
+        [bool(v) for v in inp["sell_allowed"]],
+    )
+    return _cvar_result(None if x is None else np.asarray(x), inp)

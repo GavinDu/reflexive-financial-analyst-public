@@ -20,3 +20,6 @@ providers.local.json
 providers.local.yaml
 providers.local.yml
 /providers/
+
+# Rust build artifacts
+/crates/target/

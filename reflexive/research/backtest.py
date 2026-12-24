@@ -60,6 +60,19 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     marks the held portfolio first, then trades at this row's observed close.
     It never applies the new weight to the return already realized.
     """
+    r, rv, pv, flags, traded, cost_bps, borrow_bps, risk_free = _prepare_backtest(
+        asset_returns, positions, cost_bps, risk_free, rebalance_flags,
+        borrow_bps, rebalance_at)
+    interval_end = rebalance_at == "interval_end"
+    observed_weights, returns, turnovers, fees, values = _simulate_python(
+        rv, pv, flags, traded, cost_bps, borrow_bps, risk_free, interval_end)
+    return _assemble_backtest(
+        r, observed_weights, returns, turnovers, fees, values, risk_free,
+        rebalance_at)
+
+
+def _prepare_backtest(asset_returns, positions, cost_bps, risk_free,
+                      rebalance_flags, borrow_bps, rebalance_at):
     if rebalance_at not in ("interval_start", "interval_end"):
         raise ValueError("unknown rebalance execution clock")
     cost_bps = _strict_numeric_parameter(
@@ -111,19 +124,24 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     # across explicit+residual cash; reject a second return stream.
     if (~traded).any() and np.abs(rv[:, ~traded]).max() > 1e-12:
         raise ValueError("CASH price returns must be zero; set risk_free for cash yield")
-    holdings = np.zeros(len(r.columns), dtype=float)
+    return r, rv, pv, flags, traded, cost_bps, borrow_bps, risk_free
+
+
+def _simulate_python(rv, pv, flags, traded, cost_bps, borrow_bps, risk_free,
+                     interval_end):
+    holdings = np.zeros(pv.shape[1], dtype=float)
     cash = 1.0
     values, returns, turnovers, fees = [], [], [], []
     observed_weights = []
     daily_cash_yield = (1 + risk_free) ** (1 / 252) - 1
-    for t in range(len(r)):
+    for t in range(len(rv)):
         nav_before = float(cash + holdings.sum())
         if not np.isfinite(nav_before) or nav_before <= 0:
             raise ValueError("portfolio NAV exhausted before trade")
         turnover = 0.0
         fee = 0.0
 
-        if rebalance_at == "interval_start" and flags[t]:
+        if not interval_end and flags[t]:
             # Caller must prove the target was actionable before rv[t].
             desired = pv[t]
             preweights = holdings / nav_before
@@ -143,14 +161,14 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
         interest_base = max(0.0, min(cash + explicit_cash, nav_before - fee))
         borrow_fee = float(np.maximum(-holdings[traded], 0).sum()
                            * borrow_bps / (252 * 10000.0))
-        if rebalance_at == "interval_start" or t > 0:
+        if not interval_end or t > 0:
             cash += interest_base * daily_cash_yield - borrow_fee
         holdings *= (1 + rv[t])
         nav_after_market = float(cash + holdings.sum())
         if not np.isfinite(nav_after_market) or nav_after_market <= 0:
             raise ValueError("asset return or cash yield exhausts portfolio NAV")
 
-        if rebalance_at == "interval_end" and flags[t]:
+        if interval_end and flags[t]:
             # Execution occurs at the close *after* rv[t] was realized.
             # Its transaction fee belongs to this closing NAV, while the
             # new exposure first earns rv[t+1].
@@ -171,6 +189,12 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
         turnovers.append(turnover)
         fees.append(fee / nav_before)
         values.append(nav_end)
+    return observed_weights, returns, turnovers, fees, values
+
+
+def _assemble_backtest(r, observed_weights, returns, turnovers, fees, values,
+                       risk_free, rebalance_at):
+    daily_cash_yield = (1 + risk_free) ** (1 / 252) - 1
     ret_series = pd.Series(returns, index=r.index, name="strategy_net_return")
     equity_series = pd.Series(values, index=r.index, name="equity")
     turnover_series = pd.Series(turnovers, index=r.index, name="turnover")

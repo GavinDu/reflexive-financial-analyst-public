@@ -1,0 +1,365 @@
+//! PyO3 bindings for `rfa-core` value path.
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+type PyArrayPair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
+type PySimulateOutput<'py> = (
+    Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<f64>>,
+);
+
+fn err(e: rfa_core::CoreError) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+fn check_2d(
+    weights: &PyReadonlyArray2<f64>,
+    close: &PyReadonlyArray2<f64>,
+) -> PyResult<(usize, usize)> {
+    let w = weights.as_array().dim();
+    let c = close.as_array().dim();
+    if w != c {
+        return Err(PyValueError::new_err(
+            "weights and close must have the same shape",
+        ));
+    }
+    Ok(w)
+}
+
+fn check_1d(a: &PyReadonlyArray1<f64>, b: &PyReadonlyArray1<f64>, what: &str) -> PyResult<()> {
+    if a.len()? != b.len()? {
+        return Err(PyValueError::new_err(format!(
+            "{what} must have equal lengths"
+        )));
+    }
+    Ok(())
+}
+
+// Copy in logical (row-major for 2-D) order so non-contiguous views work.
+// `as_slice()` would reject non-contiguous arrays; `as_array()` iterates logically.
+fn to_vec_2d(a: &PyReadonlyArray2<f64>) -> Vec<f64> {
+    a.as_array().iter().copied().collect()
+}
+
+fn to_vec_1d(a: &PyReadonlyArray1<f64>) -> Vec<f64> {
+    a.as_array().iter().copied().collect()
+}
+
+#[pyfunction]
+fn portfolio_series<'py>(
+    py: Python<'py>,
+    weights: PyReadonlyArray2<f64>,
+    close: PyReadonlyArray2<f64>,
+) -> PyResult<PyArrayPair<'py>> {
+    let (rows, cols) = check_2d(&weights, &close)?;
+    let w = to_vec_2d(&weights);
+    let c = to_vec_2d(&close);
+    let (gross, turnover) = rfa_core::portfolio_series(&w, &c, rows, cols).map_err(err)?;
+    Ok((gross.into_pyarray(py), turnover.into_pyarray(py)))
+}
+
+#[pyfunction]
+fn net_returns<'py>(
+    py: Python<'py>,
+    gross: PyReadonlyArray1<f64>,
+    turnover: PyReadonlyArray1<f64>,
+    cost_bps: f64,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    check_1d(&gross, &turnover, "gross and turnover")?;
+    let g = to_vec_1d(&gross);
+    let t = to_vec_1d(&turnover);
+    Ok(rfa_core::net_returns(&g, &t, cost_bps)
+        .map_err(err)?
+        .into_pyarray(py))
+}
+
+#[pyfunction]
+fn value_path<'py>(
+    py: Python<'py>,
+    net: PyReadonlyArray1<f64>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let n = to_vec_1d(&net);
+    Ok(rfa_core::value_path(&n).into_pyarray(py))
+}
+
+#[pyfunction]
+fn reallocation_log(
+    value: PyReadonlyArray1<f64>,
+    turnover: PyReadonlyArray1<f64>,
+) -> PyResult<Vec<(usize, f64, f64)>> {
+    check_1d(&value, &turnover, "value and turnover")?;
+    let v = to_vec_1d(&value);
+    let t = to_vec_1d(&turnover);
+    rfa_core::reallocation_log(&v, &t).map_err(err)
+}
+
+#[pyfunction]
+fn max_drawdown(value: PyReadonlyArray1<f64>) -> PyResult<f64> {
+    let v = to_vec_1d(&value);
+    Ok(rfa_core::max_drawdown(&v))
+}
+
+#[pyfunction]
+fn next_status(status: &str, event: &str) -> PyResult<String> {
+    let current = rfa_core::Status::parse(status).map_err(err)?;
+    let next = rfa_core::next_status(current, event).map_err(err)?;
+    Ok(next.as_str().to_string())
+}
+
+#[pyfunction]
+fn bracket_tax(brackets: Vec<(f64, f64)>, income: f64) -> f64 {
+    rfa_core::bracket_tax(&brackets, income)
+}
+
+#[pyfunction]
+fn marginal_bracket_rate(brackets: Vec<(f64, f64)>, income: f64) -> PyResult<f64> {
+    rfa_core::marginal_bracket_rate(&brackets, income).map_err(err)
+}
+
+#[pyfunction]
+fn net_capital(
+    st: f64,
+    lt28: f64,
+    ltg: f64,
+    limit: f64,
+    carry_st: f64,
+    carry_lt: f64,
+) -> (f64, f64, f64, f64, f64, f64, f64) {
+    let r = rfa_core::net_capital(st, lt28, ltg, limit, carry_st, carry_lt);
+    (
+        r.ordinary_gain,
+        r.gain_28,
+        r.gain_pref,
+        r.loss_deduction,
+        r.carry_st_out,
+        r.carry_lt_out,
+        r.net_gain,
+    )
+}
+
+#[pyfunction]
+#[pyo3(signature = (prev, to))]
+fn axiom_transition_allowed(prev: Option<&str>, to: &str) -> bool {
+    rfa_core::axiom_transition_allowed(prev, to)
+}
+
+#[pyfunction]
+#[pyo3(signature = (prev, to))]
+fn axiom_is_promotion(prev: Option<&str>, to: &str) -> bool {
+    rfa_core::axiom_is_promotion(prev, to)
+}
+
+#[pyfunction]
+#[pyo3(signature = (generated_at, snapshot_ids, supersedes, windows, cutoff=None))]
+fn select_snapshots_asof(
+    generated_at: Vec<i64>,
+    snapshot_ids: Vec<String>,
+    supersedes: Vec<Vec<String>>,
+    windows: Vec<Option<(i64, i64)>>,
+    cutoff: Option<i64>,
+) -> PyResult<Vec<usize>> {
+    let n = generated_at.len();
+    if snapshot_ids.len() != n || supersedes.len() != n || windows.len() != n {
+        return Err(PyValueError::new_err(
+            "generated_at, snapshot_ids, supersedes, and windows must have the same length",
+        ));
+    }
+    let refs: Vec<rfa_core::SnapshotRef<'_>> = (0..n)
+        .map(|i| rfa_core::SnapshotRef {
+            generated_at: generated_at[i],
+            snapshot_id: snapshot_ids[i].as_str(),
+            supersedes: supersedes[i].as_slice(),
+            window: windows[i],
+        })
+        .collect();
+    Ok(rfa_core::select_snapshots_asof(&refs, cutoff))
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn simulate<'py>(
+    py: Python<'py>,
+    rv: PyReadonlyArray2<f64>,
+    pv: PyReadonlyArray2<f64>,
+    flags: PyReadonlyArray1<bool>,
+    traded: PyReadonlyArray1<bool>,
+    cost_bps: f64,
+    borrow_bps: f64,
+    risk_free: f64,
+    interval_end: bool,
+) -> PyResult<PySimulateOutput<'py>> {
+    let (n, m) = rv.as_array().dim();
+    if pv.as_array().dim() != (n, m) {
+        return Err(PyValueError::new_err("rv and pv must have the same shape"));
+    }
+    if flags.len()? != n {
+        return Err(PyValueError::new_err("flags must have n elements"));
+    }
+    if traded.len()? != m {
+        return Err(PyValueError::new_err("traded must have m elements"));
+    }
+
+    let mut rv_vec = Vec::with_capacity(n * m);
+    for row in rv.as_array().rows() {
+        rv_vec.extend(row.iter().copied());
+    }
+    let mut pv_vec = Vec::with_capacity(n * m);
+    for row in pv.as_array().rows() {
+        pv_vec.extend(row.iter().copied());
+    }
+    let flags_vec: Vec<bool> = flags.as_array().iter().copied().collect();
+    let traded_vec: Vec<bool> = traded.as_array().iter().copied().collect();
+
+    let output = rfa_core::simulate(
+        &rv_vec,
+        &pv_vec,
+        n,
+        m,
+        &flags_vec,
+        &traded_vec,
+        cost_bps,
+        borrow_bps,
+        risk_free,
+        interval_end,
+    )
+    .map_err(err)?;
+
+    let weights = numpy::ndarray::Array2::from_shape_vec((n, m), output.weights)
+        .expect("core returns exactly n * m weights")
+        .into_pyarray(py);
+    Ok((
+        weights,
+        output.returns.into_pyarray(py),
+        output.turnover.into_pyarray(py),
+        output.fees.into_pyarray(py),
+        output.equity.into_pyarray(py),
+    ))
+}
+
+#[pyfunction]
+fn block_bootstrap_means<'py>(
+    py: Python<'py>,
+    centred: PyReadonlyArray1<f64>,
+    starts: PyReadonlyArray2<i64>,
+    block: usize,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let (n_boot, nb) = starts.as_array().dim();
+    let starts_vec: Vec<usize> = starts
+        .as_array()
+        .iter()
+        .map(|&start| {
+            usize::try_from(start)
+                .map_err(|_| PyValueError::new_err("bootstrap starts must be non-negative"))
+        })
+        .collect::<PyResult<_>>()?;
+    let centred_vec = to_vec_1d(&centred);
+    Ok(
+        rfa_core::block_bootstrap_means(&centred_vec, &starts_vec, n_boot, nb, block)
+            .map_err(err)?
+            .into_pyarray(py),
+    )
+}
+
+#[pyfunction]
+fn paired_bootstrap_exceed(
+    a: PyReadonlyArray1<f64>,
+    b: PyReadonlyArray1<f64>,
+    starts: PyReadonlyArray2<i64>,
+    block: usize,
+    stat: &str,
+    margin_daily: f64,
+    tol: f64,
+) -> PyResult<usize> {
+    let stat = match stat {
+        "downside_gain" => rfa_core::PairedStat::DownsideGain,
+        "growth_gap" => rfa_core::PairedStat::GrowthGap(margin_daily),
+        _ => {
+            return Err(PyValueError::new_err(
+                "stat must be 'downside_gain' or 'growth_gap'",
+            ));
+        }
+    };
+    let (n_boot, nb) = starts.as_array().dim();
+    let starts_vec: Vec<usize> = starts
+        .as_array()
+        .iter()
+        .map(|&start| {
+            usize::try_from(start)
+                .map_err(|_| PyValueError::new_err("bootstrap starts must be non-negative"))
+        })
+        .collect::<PyResult<_>>()?;
+    let a_vec = to_vec_1d(&a);
+    let b_vec = to_vec_1d(&b);
+    rfa_core::paired_bootstrap_exceed(&a_vec, &b_vec, &starts_vec, n_boot, nb, block, stat, tol)
+        .map_err(err)
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (r, mu, w_prev, cost, es_budget, w_max, w_min, alpha, turnover_cap, sell_cost, sell_allowed))]
+fn cvar_lp<'py>(
+    py: Python<'py>,
+    r: PyReadonlyArray2<f64>,
+    mu: PyReadonlyArray1<f64>,
+    w_prev: PyReadonlyArray1<f64>,
+    cost: PyReadonlyArray1<f64>,
+    es_budget: f64,
+    w_max: PyReadonlyArray1<f64>,
+    w_min: PyReadonlyArray1<f64>,
+    alpha: f64,
+    turnover_cap: Option<f64>,
+    sell_cost: PyReadonlyArray1<f64>,
+    sell_allowed: Vec<bool>,
+) -> PyResult<Option<Bound<'py, PyArray1<f64>>>> {
+    let (s, n) = r.as_array().dim();
+    let r_vec = to_vec_2d(&r);
+    let mu_vec = to_vec_1d(&mu);
+    let w_prev_vec = to_vec_1d(&w_prev);
+    let cost_vec = to_vec_1d(&cost);
+    let w_max_vec = to_vec_1d(&w_max);
+    let w_min_vec = to_vec_1d(&w_min);
+    let sell_cost_vec = to_vec_1d(&sell_cost);
+    let inp = rfa_core::CvarInputs {
+        r: &r_vec,
+        s,
+        n,
+        mu: &mu_vec,
+        w_prev: &w_prev_vec,
+        cost: &cost_vec,
+        es_budget,
+        w_max: &w_max_vec,
+        w_min: &w_min_vec,
+        alpha,
+        turnover_cap,
+        sell_cost: &sell_cost_vec,
+        sell_allowed: &sell_allowed,
+    };
+    Ok(rfa_core::cvar_lp(&inp)
+        .map_err(err)?
+        .map(|x| x.into_pyarray(py)))
+}
+
+#[pymodule]
+fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(portfolio_series, m)?)?;
+    m.add_function(wrap_pyfunction!(net_returns, m)?)?;
+    m.add_function(wrap_pyfunction!(value_path, m)?)?;
+    m.add_function(wrap_pyfunction!(reallocation_log, m)?)?;
+    m.add_function(wrap_pyfunction!(max_drawdown, m)?)?;
+    m.add_function(wrap_pyfunction!(simulate, m)?)?;
+    m.add_function(wrap_pyfunction!(block_bootstrap_means, m)?)?;
+    m.add_function(wrap_pyfunction!(paired_bootstrap_exceed, m)?)?;
+    m.add_function(wrap_pyfunction!(cvar_lp, m)?)?;
+    m.add_function(wrap_pyfunction!(next_status, m)?)?;
+    m.add_function(wrap_pyfunction!(axiom_transition_allowed, m)?)?;
+    m.add_function(wrap_pyfunction!(axiom_is_promotion, m)?)?;
+    m.add_function(wrap_pyfunction!(select_snapshots_asof, m)?)?;
+    m.add_function(wrap_pyfunction!(bracket_tax, m)?)?;
+    m.add_function(wrap_pyfunction!(marginal_bracket_rate, m)?)?;
+    m.add_function(wrap_pyfunction!(net_capital, m)?)?;
+    Ok(())
+}
