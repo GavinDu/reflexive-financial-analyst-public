@@ -36,7 +36,10 @@ production book and no stand-in there is nothing to compare with, so from
 edge of its own is kept independent (docs/research/no-main-book.md).
 
 A pretrained model that a spec names (``StrategySpec.models``) must have been
-trained before the evidence starts; see ``research.model_training``.
+trained before the evidence starts; see ``research.model_training``. Returns can
+say who scored the news behind them (``StrategyReturns.news_scoring``); from
+``exploration/5`` on, news that a model scored after the fact gives
+``insufficient_evidence`` (docs/research/news-sources-and-scoring.md).
 
 Nothing here changes production. A ``candidate_for_approval`` verdict only
 means the spec may be registered and put to a person through
@@ -204,6 +207,7 @@ def _evidence(w: _Work, baseline: StrategyReturns,
         lineage_sha256=r.lineage_sha256,
         main_is_synthetic=any(p.synthetic for p in production),
         main_is_absent=mark_absent_book and not production,
+        news_scoring=r.news_scoring,
         overlay_comparator=(
             None if comparator is None else OverlayComparator(
                 name=comparator.strategy_id,
@@ -331,7 +335,7 @@ def explore(
             grade=w.returns.evidence_kind if w.returns else "synthetic",
             dates=al.dates if al else (), buckets=buckets, production=comps,
             policy=policy, decided_at=now, early_reasons=w.early, exposure=exposure,
-            stand_ins=w.stand_ins,
+            stand_ins=w.stand_ins, news_scoring=w.returns.news_scoring if al else None,
         )
         if al and policy.version != "exploration/1":
             v = with_skill_checks(v, run_skill_checks(

@@ -53,6 +53,8 @@ Data requirements name provider record kinds by string (the nine kinds in `data_
 
 A baseline or a production book you don't have can be filled in with `stand_ins`; a made-up book decides nothing: [stand-ins.md](stand-ins.md). Since `exploration/4` a book that is simply missing decides nothing either: [no-main-book.md](no-main-book.md).
 
+If your strategy reads news, pass `news_scoring` with its returns. Since `exploration/5` news that a model scored after the fact gives `insufficient_evidence`: [news-sources-and-scoring.md](news-sources-and-scoring.md).
+
 Your flow plugs in as one function:
 
 ```python

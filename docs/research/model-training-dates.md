@@ -30,7 +30,7 @@ Leaving `models` out means "not stated", and the verdict says so; `()` means non
 | 26 digests of the Dec 20 paper batch, and the news paper's digest | read by an LLM; which version was not written down | unknown |
 | 15 ideas of Dec 23 | all proposed by an LLM; version not written down | unknown |
 | 24 frozen hypotheses `pb-2027.1` | drafted by an LLM, reviewed by Gavin; all resolve in the future | does not matter for later outcomes |
-| Scores in the news archive | `NewsEvent` has no field for what scored a story | not stated |
+| Scores in the news archive | since 2026-12-24 each snapshot says what scored it: GPT for the `gpt` files (version not written down), word lists and article tone for the rest | unknown for the `gpt` files |
 | Stances and beliefs | fixed keyword and score rules, no model, but they read the news scores | not stated |
 
 So no cutoff can be filled in for past records. From now on, write the exact version down when the record is made.
@@ -38,4 +38,4 @@ So no cutoff can be filled in for past records. From now on, write the exact ver
 ## Open points
 
 - **The model that proposes an idea.** All 15 ideas came from an LLM that probably knows how they did. If its cutoff moved the clean date too, none of them would have clean history today. That would be a new rule, so it is only shown.
-- **News scores.** Naming the scorer per story needs a new field in the data contract, which providers would have to fill. Until then a strategy that reads scored news should name the scorer in its own `models`.
+- **News scores.** Solved on 2026-12-24 with `SnapshotManifest.scorer`: [news-sources-and-scoring.md](news-sources-and-scoring.md). A strategy that lets a model score the news itself still names it in its own `models`.

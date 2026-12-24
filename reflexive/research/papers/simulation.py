@@ -32,6 +32,11 @@ Point-in-time rules:
   the producer scored each story from its own text, without knowing what
   happened next; the world's provenance counts backfilled events and records
   the first live delivery, so evidence that leans on backfill is visible.
+  Where a model did the scoring that can't be assumed: such a story is marked
+  (``KnownNews.after_the_fact``), and with real prices the evidence says how many
+  there are. ``load_news_asof(..., leave_out_after_the_fact=True)`` drops them.
+- A story that several sources delivered counts once: the copy known on the
+  earliest day, and of that day's copies one that is not marked, if there is one.
 - An event is first usable at the close of the first session strictly after
   its knowledge date. Weights set at a close earn the next session's return.
 - Candidate weights are computed on the full panel and then recomputed on
@@ -66,8 +71,16 @@ import numpy as np
 import pandas as pd
 
 from data_loader.news import NewsEvent
-from data_loader.providers.contract import DataProvider, select_snapshots_asof
+from data_loader.providers.contract import (
+    SELECTION_RULE,
+    DataProvider,
+    SelectionRule,
+    select_snapshots_asof,
+)
+from data_loader.providers.schema import NewsScorer, ScoringMethod
+from data_loader.providers.stories import earlier_copies
 
+from ..model_training import NewsScoring
 from ..registry import Candidate
 from ..skill_contracts import SimplestInput, SkillPanel
 from ..stand_ins import baseline_exposure, equal_weight, synthetic_holdings
@@ -112,6 +125,9 @@ class KnownNews:
     event: NewsEvent
     snapshot_id: str = ""
     backfill: bool = False
+    scorer: NewsScorer | None = None  # None = nobody said
+    # A model scored it later than ``knowledge_time``.
+    after_the_fact: bool = False
 
     @property
     def score(self) -> float:
@@ -120,32 +136,61 @@ class KnownNews:
 
 
 def load_news_asof(
-    provider: DataProvider, dataset_id: str, asof: datetime
+    provider: DataProvider, dataset_id: str, asof: datetime, *,
+    leave_out_after_the_fact: bool = False, rule: SelectionRule = SELECTION_RULE,
 ) -> tuple[list[KnownNews], list[dict]]:
-    """Events a decision at ``asof`` could have used, with snapshot provenance."""
+    """Events a decision at ``asof`` could have used, with snapshot provenance.
+
+    ``snapshot-selection/1`` gives the news as it was read before 2026-12-24: one
+    source per window, and repeated stories counted each time.
+    """
     if asof.tzinfo is None:
         raise ValueError("asof must be timezone-aware")
     manifests = select_snapshots_asof(
-        provider.list_snapshots(dataset_id, until=asof), asof
+        provider.list_snapshots(dataset_id, until=asof), asof, rule=rule
     )
     out: list[KnownNews] = []
     prov: list[dict] = []
     for m in manifests:
         snap = provider.read_snapshot(dataset_id, m.snapshot_id)
-        prov.append({"snapshot_id": m.snapshot_id,
-                     "generated_at": m.generated_at.isoformat(),
-                     "content_sha256": m.content_sha256,
-                     "backfill": m.backfill})
+        entry = {"snapshot_id": m.snapshot_id,
+                 "generated_at": m.generated_at.isoformat(),
+                 "content_sha256": m.content_sha256,
+                 "backfill": m.backfill}
+        if m.producer is not None:
+            entry["producer"] = m.producer
+        if m.scorer is not None:
+            entry["scorer"] = m.scorer.model_dump(mode="json")
+        prov.append(entry)
         for ev in snap.records:
             if not isinstance(ev, NewsEvent):
                 continue
             # A backfill snapshot is a late collection of a past window: its
             # events count from publication, everything else from delivery.
             kt = ev.published_at if m.backfill else max(ev.published_at, m.generated_at)
-            if kt <= asof:
-                out.append(KnownNews(kt, ev, m.snapshot_id, m.backfill))
+            marked = m.scored_after_the_fact(published_at=ev.published_at, counts_from=kt)
+            if kt <= asof and not (marked and leave_out_after_the_fact):
+                out.append(KnownNews(kt, ev, m.snapshot_id, m.backfill, m.scorer, marked))
+    if rule != "snapshot-selection/1":
+        # First copy first. A day is what the signal can tell apart.
+        out.sort(key=lambda k: (k.knowledge_time.date(), k.after_the_fact,
+                                k.knowledge_time, k.event.dedup_key, k.snapshot_id))
+        copies = earlier_copies([k.event for k in out])
+        out = [k for k, copy_of in zip(out, copies, strict=True) if copy_of is None]
     out.sort(key=lambda k: (k.knowledge_time, k.event.dedup_key))
     return out, prov
+
+
+def news_scoring(news: Iterable[KnownNews], tickers: Collection[str]) -> NewsScoring:
+    """Who scored the stories that name one of ``tickers``: the ones a signal reads."""
+    named = [k for k in news if any(e in tickers for e in k.event.entities)]
+    return NewsScoring(
+        stories=len(named),
+        by_model=sum(1 for k in named
+                     if k.scorer is not None and k.scorer.method is ScoringMethod.MODEL),
+        after_the_fact=sum(1 for k in named if k.after_the_fact),
+        not_stated=sum(1 for k in named if k.scorer is None),
+    )
 
 
 def news_universe(news: Iterable[KnownNews], *, min_mentions: int = 2,
@@ -323,6 +368,8 @@ class SimulationWorld:
     # Per session in ``close``: is the news behind that close's weights fresh?
     # None means every session from ``coverage_start`` counts.
     news_fresh: tuple[bool, ...] | None = None
+    # Who scored the stories behind ``news``. None = not worked out.
+    news_scoring: NewsScoring | None = None
 
     def __post_init__(self):
         if self.news_fresh is not None and len(self.news_fresh) != len(self.close):
@@ -337,6 +384,8 @@ class SimulationWorld:
         }
         if self.news_fresh is not None:
             payload["news_fresh"] = "".join("1" if f else "0" for f in self.news_fresh)
+        if self.news_scoring is not None:
+            payload["news_scoring"] = self.news_scoring.model_dump(mode="json")
         body = json.dumps(payload, sort_keys=True, default=str)
         return hashlib.sha256(body.encode()).hexdigest()
 
@@ -413,7 +462,9 @@ def build_world(
     }
     return SimulationWorld(close=close, holdings=holdings, news=panel,
                            asof=asof, provenance=provenance, coverage_start=coverage,
-                           news_fresh=fresh)
+                           news_fresh=fresh,
+                           # A model can't have known a made-up price.
+                           news_scoring=news_scoring(news, tickers) if real else None)
 
 
 class LookAheadError(EvaluationRejected):
@@ -541,6 +592,8 @@ class SimulatedEvaluator:
             data_panel_sha256=self.world.sha256(),
             data_vintage_asof=self.world.asof.isoformat(),
             skill_panel=self._skill_panel(cand, full, hold),
+            news_scoring=(self.world.news_scoring
+                          if "news" in inspect.signature(fn).parameters else None),
         )
 
     def _skill_panel(self, cand: Candidate, weights: pd.DataFrame, hold) -> SkillPanel | None:

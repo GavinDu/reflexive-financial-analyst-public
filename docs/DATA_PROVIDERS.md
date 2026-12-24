@@ -50,6 +50,8 @@ Contract version `rfa/data-contract/1`.
 | `source_revision` | text, optional | e.g. the provider repo commit |
 | `supersedes` | list of snapshot ids | explicit replacement of earlier snapshots |
 | `source_status`, `limitations` | object, list | provider coverage notes, kept verbatim |
+| `producer` | text, optional | which of the provider's sources collected it; only the same source replaces its own snapshot of a window |
+| `scorer` | object, optional | what scored the news stories: `method` (`rule`, `model`, `person`), `name`, `version`, `training_cutoff` ([research/news-sources-and-scoring.md](research/news-sources-and-scoring.md)) |
 
 ### Records
 
@@ -102,9 +104,12 @@ capped at 5 percentage points after that, and always has
   `fetched_at` when the provider saw it, `generated_at` when the snapshot was
   sealed. A backtest may only use a record once `generated_at <= decision time`.
 * **Snapshots are immutable.** A correction is a new snapshot. Two snapshots
-  covering the same window resolve to the later one; `supersedes` makes any
+  of the same window from the same `producer` (or from none named) resolve to
+  the later one; different producers are both kept. `supersedes` makes any
   other replacement explicit. `select_snapshots_asof(manifests, asof)` applies
-  both rules and drops anything generated after `asof`.
+  these rules and drops anything generated after `asof`.
+* **A story counts once.** `earlier_copies(events)` finds the same story from
+  several sources; `sync-news` and `load_news_asof` use it.
 * **Revisions in the store.** When synced, each news event's
   `source_revision_id` is its snapshot id. `NewsDB` keeps every revision
   with its own ingestion time and skips byte-identical repeats.
@@ -291,6 +296,10 @@ python -m data_loader.providers sync-observations my-desk closes \
 * rejects a file whose `validated_event_count` disagrees with its events;
 * maps an optional boolean `metadata.backfill` to the manifest's `backfill`
   flag, for a late collection of a past window (see `NEWS_BACKFILL.md`);
+* maps `metadata.producer` and an optional `metadata.scorer` to the manifest;
+  where a file names no scorer, a list by producer fills it in;
+* uses the file name as the snapshot id, and adds the day (`<name>@YYYY-MM-DD`)
+  when the file is kept under another day than the one in its name;
 * validates every event against `NewsEvent` and drops producer-local `id`s;
 * sets `source_version` to the provider id and `source_revision_id` to the
   snapshot id, records the checkout commit on the manifest, and marks the

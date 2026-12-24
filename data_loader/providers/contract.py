@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from .schema import (
     DatasetDescriptor,
@@ -59,29 +59,52 @@ def descriptor_for(provider: DataProvider, dataset_id: str) -> DatasetDescriptor
     raise ProviderError(f"provider {provider.provider_id!r} has no dataset {dataset_id!r}")
 
 
+# snapshot-selection/2 (2026-12-24): a snapshot replaces an earlier one of the same
+# window only when the same source collected both. Under /1 any later snapshot of
+# the window did, so of three sources for one day only the last was kept.
+SelectionRule = Literal["snapshot-selection/1", "snapshot-selection/2"]
+SELECTION_RULE: SelectionRule = "snapshot-selection/2"
+
+
+def replaced_snapshots(
+    known: Iterable[SnapshotManifest], *, rule: SelectionRule = SELECTION_RULE
+) -> dict[str, str]:
+    """Snapshot id -> id of the later snapshot that replaces it. Give them oldest first."""
+    replaced: dict[str, str] = {}
+    latest: dict[tuple, SnapshotManifest] = {}
+    for manifest in known:
+        for old in manifest.supersedes:
+            replaced.setdefault(old, manifest.snapshot_id)
+        if manifest.window is not None:
+            producer = manifest.producer if rule == "snapshot-selection/2" else None
+            previous = latest.get((producer, manifest.window))
+            if previous is not None:
+                replaced.setdefault(previous.snapshot_id, manifest.snapshot_id)
+            latest[producer, manifest.window] = manifest
+    return replaced
+
+
 def select_snapshots_asof(
-    manifests: Iterable[SnapshotManifest], asof: datetime | str | None = None
+    manifests: Iterable[SnapshotManifest],
+    asof: datetime | str | None = None,
+    *,
+    rule: SelectionRule = SELECTION_RULE,
 ) -> list[SnapshotManifest]:
     """Snapshots a decision at ``asof`` could have used, oldest first.
 
     A snapshot generated after ``asof`` is excluded. Among the rest, a
     snapshot is dropped when a later one (still not after ``asof``) either
-    lists it in ``supersedes`` or re-collects exactly the same window --
-    the later one is the provider's reconciled view of that window.
+    lists it in ``supersedes`` or is the same ``producer`` collecting exactly
+    the same window again: the later one is that source's reconciled view.
+    Snapshots that name no producer count as one source. Another source's
+    snapshot of the window is kept; what the two repeat is a question of
+    stories, not of snapshots (see ``stories``).
     """
     cutoff = _aware_utc(asof, "asof") if asof is not None else None
     known = [m for m in manifests if cutoff is None or m.generated_at <= cutoff]
     known.sort(key=lambda m: (m.generated_at, m.snapshot_id))
-    superseded: set[str] = set()
-    latest_for_window: dict[tuple[datetime, datetime], SnapshotManifest] = {}
-    for manifest in known:
-        superseded.update(manifest.supersedes)
-        if manifest.window is not None:
-            previous = latest_for_window.get(manifest.window)
-            if previous is not None:
-                superseded.add(previous.snapshot_id)
-            latest_for_window[manifest.window] = manifest
-    return [m for m in known if m.snapshot_id not in superseded]
+    replaced = replaced_snapshots(known, rule=rule)
+    return [m for m in known if m.snapshot_id not in replaced]
 
 
 @dataclass

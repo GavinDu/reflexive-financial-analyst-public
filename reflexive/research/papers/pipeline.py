@@ -179,7 +179,9 @@ def run_daily(
             "n_days": len(ev.dates), "data_panel_sha256": ev.data_panel_sha256,
             "data_vintage_asof": ev.data_vintage_asof,
             "evidence_kind": ev.evidence_kind,
-            "lineage_sha256": ev.lineage_sha256}})
+            "lineage_sha256": ev.lineage_sha256},
+            **({"news_scoring": ev.news_scoring.model_dump(mode="json")}
+               if ev.news_scoring is not None else {})})
         sr = (a.metrics.get("deflated_sharpe") or {}).get("sharpe")
         registry.append_trial_event({"event": "evaluated", "candidate_id": cand.id,
                                      "engine": "paper-evidence", "sharpe": sr,

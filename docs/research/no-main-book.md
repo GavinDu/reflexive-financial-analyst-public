@@ -1,6 +1,6 @@
 # A backtest with no main book (2026-12-23)
 
-With no main book there is nothing to be a copy of. Since `paper-fate/4` and `exploration/4` (the defaults) a missing main book decides nothing: a strategy with an edge of its own is `keep_independent`.
+With no main book there is nothing to be a copy of. Since `paper-fate/4` and `exploration/4` a missing main book decides nothing: a strategy with an edge of its own is `keep_independent`.
 
 ## What went wrong
 

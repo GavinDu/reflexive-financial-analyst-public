@@ -46,7 +46,7 @@ from typing import Any
 from data_loader.receipts import receipt_sha256
 from data_loader.vintages import VintageStore, VintageValue
 
-from .contract import DataProvider, ProviderError, descriptor_for
+from .contract import DataProvider, ProviderError, descriptor_for, replaced_snapshots
 from .schema import (
     DatasetDescriptor,
     RecordKind,
@@ -235,21 +235,6 @@ def _read(
     return snapshot
 
 
-def _superseded_by(known: list[SnapshotManifest]) -> dict[str, str]:
-    """Map snapshot id -> id of the later snapshot that replaces it (as select_snapshots_asof)."""
-    replaced: dict[str, str] = {}
-    latest_for_window: dict[tuple[datetime, datetime], SnapshotManifest] = {}
-    for manifest in known:
-        for old in manifest.supersedes:
-            replaced.setdefault(old, manifest.snapshot_id)
-        if manifest.window is not None:
-            previous = latest_for_window.get(manifest.window)
-            if previous is not None:
-                replaced.setdefault(previous.snapshot_id, manifest.snapshot_id)
-            latest_for_window[manifest.window] = manifest
-    return replaced
-
-
 def _check_no_retraction(old: Snapshot, new: Snapshot) -> None:
     missing = {_key(r) for r in old.records} - {_key(r) for r in new.records}
     if missing:
@@ -343,7 +328,7 @@ def sync_observations_to_store(
         (_aware_utc(r["generated_at"], "generated_at") for r in prior.values()),
         default=None,
     )
-    replaced = _superseded_by(listed)
+    replaced = replaced_snapshots(listed)
     current = _aware_utc(clock_now(), "now")
     for manifest in listed:
         sid = manifest.snapshot_id
@@ -436,7 +421,7 @@ def build_observation_replay_store(
             (m for m in listed if m.generated_at <= cutoff),
             key=lambda m: (m.generated_at, m.snapshot_id),
         )
-        replaced = _superseded_by(known)
+        replaced = replaced_snapshots(known)
         read: dict[str, Snapshot] = {}
         for manifest in known:
             snapshot = _read(provider, dataset_id, manifest)

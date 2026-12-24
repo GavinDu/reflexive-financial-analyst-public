@@ -1,8 +1,48 @@
 {
   "$defs": {
+    "NewsScoring": {
+      "additionalProperties": false,
+      "description": "Who scored the news stories behind a return series, and when.",
+      "properties": {
+        "after_the_fact": {
+          "minimum": 0,
+          "title": "After The Fact",
+          "type": "integer"
+        },
+        "by_model": {
+          "minimum": 0,
+          "title": "By Model",
+          "type": "integer"
+        },
+        "not_stated": {
+          "minimum": 0,
+          "title": "Not Stated",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "rfa/news-scoring/1",
+          "default": "rfa/news-scoring/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "stories": {
+          "minimum": 0,
+          "title": "Stories",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stories",
+        "by_model",
+        "after_the_fact",
+        "not_stated"
+      ],
+      "title": "NewsScoring",
+      "type": "object"
+    },
     "StrategyReturns": {
       "additionalProperties": false,
-      "description": "Daily output of the backtest flow for one strategy.\n\n``gross`` is the return before trading costs, ``turnover`` the traded\nfraction of capital that day; net = gross - turnover * cost_bps / 1e4.\n\n``exposure`` is the net weight (longs minus shorts) that earned that day's\nreturn. It is optional, but a candidate without it can't be credited with\nan edge in one condition (``conditions``, exploration/2): holding more in\nthat condition would look the same.",
+      "description": "Daily output of the backtest flow for one strategy.\n\n``gross`` is the return before trading costs, ``turnover`` the traded\nfraction of capital that day; net = gross - turnover * cost_bps / 1e4.\n\n``exposure`` is the net weight (longs minus shorts) that earned that day's\nreturn. It is optional, but a candidate without it can't be credited with\nan edge in one condition (``conditions``, exploration/2): holding more in\nthat condition would look the same.\n\n``news_scoring`` says who scored the news behind the signal. Give it for a\nstrategy that reads news (``papers.simulation.news_scoring`` counts it).",
       "properties": {
         "cost_bps": {
           "maximum": 1000,
@@ -68,6 +108,17 @@
           "default": "",
           "title": "Lineage Sha256",
           "type": "string"
+        },
+        "news_scoring": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewsScoring"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "role": {
           "enum": [

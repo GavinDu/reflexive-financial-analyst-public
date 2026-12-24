@@ -36,7 +36,7 @@ ExplorationPolicy(fate=FatePolicy(check_not_run="allowed"))            # a missi
 ExplorationPolicy(version="exploration/2")                             # the rule before, with paper-fate/2
 ```
 
-`exploration/3` goes only with `paper-fate/3`, `exploration/4` (now the default, [no-main-book.md](no-main-book.md)) with `paper-fate/4`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
+`exploration/3` goes only with `paper-fate/3`, `exploration/4` ([no-main-book.md](no-main-book.md)) with `paper-fate/4`, `exploration/5` (now the default, [news-sources-and-scoring.md](news-sources-and-scoring.md)) with `paper-fate/5`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
 
 ## What your backtest flow adds
 

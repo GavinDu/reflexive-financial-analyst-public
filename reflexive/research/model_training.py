@@ -25,6 +25,13 @@ What the model was used for decides whether the rule bites:
   output is a text that people can check, and the test is run by code. Its
   cutoff is shown beside the verdict but moves nothing.
 
+``NewsScoring`` is the same question for scored news, asked of each story instead
+of the whole period: was it scored by a model after the moment it counts from?
+The data contract says who scored a snapshot (``SnapshotManifest.scorer``), and
+the evaluator that places the news counts the stories. From ``paper-fate/5`` on
+one such story behind a signal means the evidence can't be judged
+(docs/research/news-sources-and-scoring.md).
+
 Shapes and rules only; no data, no model is ever called here.
 """
 
@@ -196,11 +203,33 @@ def model_exposure(
                          models=tuple(models or ()), readers_that_may_know=know, text=text)
 
 
+class NewsScoring(BaseModel):
+    """Who scored the news stories behind a return series, and when."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+    schema_version: Literal["rfa/news-scoring/1"] = "rfa/news-scoring/1"
+    stories: int = Field(ge=0)  # that reach the signal, each counted once
+    by_model: int = Field(ge=0)
+    # Scored by a model later than the moment the story counts from, so the model
+    # may have known what the price did next.
+    after_the_fact: int = Field(ge=0)
+    not_stated: int = Field(ge=0)  # nobody said what scored them
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.after_the_fact > self.by_model:
+            raise ValueError("a story scored after the fact was scored by a model")
+        if self.by_model + self.not_stated > self.stories:
+            raise ValueError("more stories scored than there are")
+        return self
+
+
 __all__ = [
     "IN_THE_EVIDENCE",
     "NEVER",
     "ModelExposure",
     "ModelUse",
+    "NewsScoring",
     "PretrainedModel",
     "model_exposure",
     "models_clean_from",

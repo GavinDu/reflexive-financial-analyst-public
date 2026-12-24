@@ -37,7 +37,10 @@ From `reflexive/research/papers/simulation.py`:
 Backfilled news is only as good as its scoring. Score each story
 (`sentiment`, `severity`, `reliability`, `event_type`, `entities`) from the
 story's own text, without knowing what the market did afterwards. Hindsight in
-those fields makes a backtest look better than the idea is.
+those fields makes a backtest look better than the idea is. A model can't
+promise that, so a backfilled story that a model scored is marked and a verdict
+on real prices can't rest on it
+([research/news-sources-and-scoring.md](research/news-sources-and-scoring.md)).
 
 ## Dates
 
@@ -80,7 +83,8 @@ against `NewsEvent` in `data_loader/news.py`.
 ### File
 
 - Path: `data/YYYY/MM/DD/<name>_YYYYMMDDHHMMSS.json`. The file name without
-  `.json` is the snapshot id. Put a backfill file under the day it covers.
+  `.json` is the snapshot id, with `@YYYY-MM-DD` added when the folder's day is
+  not the one in the name. Put a backfill file under the day it covers.
 - Published files are immutable. A correction is a new file.
 - Body: `{"metadata": {...}, "events": [...]}`.
 
@@ -93,6 +97,8 @@ against `NewsEvent` in `data_loader/news.py`.
 | `status` | `complete`/`final` → complete; `partial`/`partial_not_final` → partial; a file with no events is empty |
 | `validated_event_count` | optional; if present it must equal the number of events |
 | `backfill` | optional JSON boolean, default `false`; `true` for a late collection of a past window |
+| `producer` | optional text: which source collected the file. A later file of the same producer and window replaces the earlier one; another producer's is kept beside it |
+| `scorer` | optional: what scored the stories, for example `{"method": "model", "name": "...", "version": "...", "training_cutoff": "2026-05-31"}`. `method` is `rule`, `model` or `person` |
 | `source_status`, `limitations` | optional notes (object, list of strings) |
 
 Other keys are ignored.
