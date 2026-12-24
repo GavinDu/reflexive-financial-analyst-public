@@ -495,7 +495,7 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
     report = explore(overlay_comparators={spec.spec_id: comp}, **common)
     v = report.verdicts[0]
-    assert v.unconditional["policy_version"] == "paper-fate/4"
+    assert v.unconditional["policy_version"] == "paper-fate/5"
     assert v.skill_checks.no_change.status == "not_applicable"
     assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
     assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)
@@ -603,7 +603,7 @@ def test_series_and_verdicts_from_before_the_exposure_field_keep_their_hash():
     spec = _spec()
     r = _returns(spec.spec_id, "candidate", [0.0] * 3, dates=DATES[:3], spec=spec, exposure=None)
     body = r.model_dump(mode="json")
-    body.pop("exposure")
+    body.pop("exposure"), body.pop("news_scoring")
     raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     assert r.sha256() == hashlib.sha256(raw).hexdigest()
     assert r.model_copy(update={"exposure": (1.0, 1.0, 1.0)}).sha256() != r.sha256()

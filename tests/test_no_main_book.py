@@ -29,7 +29,7 @@ BEFORE = ExplorationPolicy(version="exploration/3", n_boot=499,
 CASH = em._returns("b1", "baseline", np.zeros(N), turnover=0.0)
 
 
-def _rec(ev, version="paper-fate/4"):
+def _rec(ev, version="paper-fate/5"):
     policy = FatePolicy(version=version, n_boot=499)
     a = assess(ev, n_trials=1, trial_sharpe_variance=1 / N, policy=policy)
     return decide_family([a], policy=policy, now=em.NOW)[0]
@@ -54,7 +54,7 @@ def test_how_deep_a_strategy_once_fell_does_not_make_it_a_copy(size):
     assert v.reason_codes == ("STANDALONE_EDGE", "NO_MAIN_BOOK")
     assert v.unconditional["fate"] == "keep_independent" and v.unconditional["main_is_absent"]
     assert "no main book" in v.headline and v.stand_ins == () and v.production == ()
-    assert v.policy_version == "exploration/4"
+    assert v.policy_version == "exploration/5"
     # A made-up book in its place gives the same answer.
     filled = _alone(w, r, stand_ins=ON)
     assert (filled.decision, filled.unconditional["fate"]) == (v.decision, "keep_independent")
@@ -88,7 +88,7 @@ def test_a_book_that_was_supplied_is_judged_as_before():
     for name, (ev, codes) in cases.items():
         old, new = _rec(ev, "paper-fate/3"), _rec(ev)
         assert new.reason_codes == codes, name
-        assert old.model_copy(update={"policy_version": "paper-fate/4"}) == new
+        assert old.model_copy(update={"policy_version": "paper-fate/5"}) == new
     w, r = _world()
     was, v = (_run(w, r, stand_ins=None, policy=p, **_supplied(w)).verdicts[0]
               for p in (BEFORE, POLICY))
@@ -144,14 +144,16 @@ def test_the_new_version_still_needs_the_checks():
 
 
 def test_a_version_of_the_run_goes_with_its_fate_rule():
-    assert ExplorationPolicy().version == "exploration/4"
-    assert ExplorationPolicy().fate.version == "paper-fate/4"
+    assert ExplorationPolicy().version == "exploration/5"
+    assert ExplorationPolicy().fate.version == "paper-fate/5"
+    assert ExplorationPolicy(version="exploration/4").fate == FatePolicy(version="paper-fate/4")
     three = ExplorationPolicy(version="exploration/3")
     assert three.fate == FatePolicy(version="paper-fate/3")
     # The dump as main wrote it before paper-fate/4 existed; run digests hash it.
     assert json.dumps(three.model_dump(mode="json"), sort_keys=True) == THREE
     for run, fate in (("exploration/3", "paper-fate/4"), ("exploration/4", "paper-fate/3"),
-                      ("exploration/2", "paper-fate/4")):
+                      ("exploration/2", "paper-fate/4"), ("exploration/4", "paper-fate/5"),
+                      ("exploration/5", "paper-fate/4")):
         with pytest.raises(ValueError, match="does not go with"):
             ExplorationPolicy(version=run, fate=FatePolicy(version=fate))
 

@@ -16,6 +16,8 @@ Decision, in order:
                                                      -> ``insufficient_evidence``
    (the error can go either way, so it neither passes nor fails; a spec that
    states no model is judged as before, and its verdict says so)
+   From ``exploration/5`` on also news behind the signal that a model scored
+   after the moment it counts from
 3. Not enough holdout days                           -> ``insufficient_evidence``
 4. The paper's own effect does not replicate         -> ``reject``
 5. Fate INTEGRATE or KEEP_INDEPENDENT                -> ``candidate_for_approval``
@@ -70,7 +72,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
-from ..research.model_training import ModelExposure
+from ..research.model_training import ModelExposure, NewsScoring
 from ..research.papers.fates import Fate, FateRecommendation
 from ..research.papers.skill import reasons_after_checks
 from ..research.skill_contracts import SkillChecks
@@ -141,6 +143,8 @@ class ExplorationVerdict(BaseModel):
     model_exposure: ModelExposure | None = None
     # Inputs that were filled in because nobody supplied them.
     stand_ins: tuple[StandIn, ...] = ()
+    # Who scored the news behind the signal, when the returns say so.
+    news_scoring: NewsScoring | None = None
     live_effect: Literal[False] = False
     broker_execution_allowed: Literal[False] = False
     research_visibility_only: Literal[True] = Field(default=True)
@@ -150,6 +154,8 @@ class ExplorationVerdict(BaseModel):
         out = handler(self)
         if not self.stand_ins:  # dumps, and hashes, as it did before this field
             out.pop("stand_ins", None)
+        if self.news_scoring is None:
+            out.pop("news_scoring", None)
         return out
 
     def sha256(self) -> str:
@@ -219,6 +225,8 @@ def _decide(
     if unclean or "MODEL_CUTOFF_UNKNOWN" in reasons:
         return "insufficient_evidence", list(dict.fromkeys(
             [unclean or "MODEL_CUTOFF_UNKNOWN", *reasons]))
+    if "NEWS_SCORED_AFTER_THE_FACT" in reasons:  # the fate rule read it (paper-fate/5)
+        return "insufficient_evidence", reasons
     if grade == "synthetic":
         return "insufficient_evidence", ["SYNTHETIC_EVIDENCE", *reasons]
     if "INSUFFICIENT_HOLDOUT" in reasons:
@@ -279,6 +287,7 @@ def build_verdict(
     early_reasons: Sequence[str] = (),
     exposure: ModelExposure | None = None,
     stand_ins: tuple[StandIn, ...] = (),
+    news_scoring: NewsScoring | None = None,
 ) -> ExplorationVerdict:
     decision, reasons = _decide(fate, grade, buckets, production, early_reasons, exposure)
     if policy.version == "exploration/1" and exposure is not None and not exposure.reason_code:
@@ -415,4 +424,5 @@ def build_verdict(
         requires_human_approval=decision == "candidate_for_approval",
         model_exposure=exposure,
         stand_ins=stand_ins,
+        news_scoring=news_scoring,
     )

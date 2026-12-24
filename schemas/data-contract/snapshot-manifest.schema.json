@@ -1,5 +1,56 @@
 {
   "$defs": {
+    "NewsScorer": {
+      "additionalProperties": false,
+      "description": "What scored the stories of one snapshot (sentiment, severity, ...).\n\nA model that scores an old story may already know what the market did after\nit. ``training_cutoff`` is the last day of anything the scorer could have\nlearned from. Leave it out when it is not known, and also when the model\ncould read later pages while it scored.",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/ScoringMethod"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "training_cutoff": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Training Cutoff"
+        },
+        "version": {
+          "default": "unknown",
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "name"
+      ],
+      "title": "NewsScorer",
+      "type": "object"
+    },
+    "ScoringMethod": {
+      "description": "Who or what gave a snapshot's news stories their scores.",
+      "enum": [
+        "rule",
+        "model",
+        "person"
+      ],
+      "title": "ScoringMethod",
+      "type": "string"
+    },
     "SnapshotStatus": {
       "description": "Provider-neutral completeness of one snapshot.",
       "enum": [
@@ -47,6 +98,20 @@
       "title": "Native Status",
       "type": "string"
     },
+    "producer": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Producer"
+    },
     "provider_id": {
       "title": "Provider Id",
       "type": "string"
@@ -55,6 +120,17 @@
       "minimum": 0,
       "title": "Record Count",
       "type": "integer"
+    },
+    "scorer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NewsScorer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "snapshot_id": {
       "maxLength": 256,

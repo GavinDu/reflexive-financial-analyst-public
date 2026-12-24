@@ -73,8 +73,8 @@ def _crash_world(seed, crash_mu=-0.004):
 
 # -- versions and contracts ----------------------------------------------------
 
-def test_default_is_v4_and_the_earlier_rules_stay_available():
-    assert FatePolicy().version == "paper-fate/4"
+def test_default_is_v5_and_the_earlier_rules_stay_available():
+    assert FatePolicy().version == "paper-fate/5"
     assert V1.version == "paper-fate/1" and V2.version == "paper-fate/2"
     with pytest.raises(ValueError):
         FatePolicy(version="paper-fate/9")
@@ -108,6 +108,7 @@ def test_bundle_hash_is_unchanged_when_no_overlay_comparator():
     d.pop("skill_panel")
     d.pop("main_is_synthetic")
     d.pop("main_is_absent")
+    d.pop("news_scoring")
     old = hashlib.sha256(
         json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert ev.sha256() == old

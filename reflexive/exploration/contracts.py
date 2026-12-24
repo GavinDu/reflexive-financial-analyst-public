@@ -44,7 +44,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..research.model_training import PretrainedModel
+from ..research.model_training import NewsScoring, PretrainedModel
 from ..research.papers.intake import IdeaSpec, PaperRef
 from ..research.papers.sandbox import SANDBOX_PACKAGE
 
@@ -377,6 +377,9 @@ class StrategyReturns(BaseModel):
     return. It is optional, but a candidate without it can't be credited with
     an edge in one condition (``conditions``, exploration/2): holding more in
     that condition would look the same.
+
+    ``news_scoring`` says who scored the news behind the signal. Give it for a
+    strategy that reads news (``papers.simulation.news_scoring`` counts it).
     """
 
     model_config = _FROZEN
@@ -394,6 +397,7 @@ class StrategyReturns(BaseModel):
     spec_sha256: str = ""
     data_panel_sha256: str = ""
     lineage_sha256: str = ""
+    news_scoring: NewsScoring | None = None
 
     @model_validator(mode="after")
     def _check(self):
@@ -428,8 +432,9 @@ class StrategyReturns(BaseModel):
         return g - t * self.cost_bps / 1e4
 
     def sha256(self) -> str:
-        # Left out when absent, so series from before this field hash as they did.
-        return canonical_sha256(self, drop=() if self.exposure is not None else ("exposure",))
+        # Left out when absent, so series from before a field hash as they did.
+        return canonical_sha256(self, drop=tuple(
+            f for f in ("exposure", "news_scoring") if getattr(self, f) is None))
 
 
 class ProductionStrategy(BaseModel):

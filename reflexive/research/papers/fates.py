@@ -74,6 +74,15 @@ which was then called REDUNDANT_WITH_MAIN. Now a standalone edge is
 KEEP_INDEPENDENT with NO_MAIN_BOOK among its reasons. A book that was supplied is
 judged as before, also one that happens to be flat.
 
+``paper-fate/5`` (docs/research/news-sources-and-scoring.md, 2026-12-24) is
+``paper-fate/4`` with one more reason why evidence can't be judged. A model that
+scored a story after the moment the story counts from may have known what the
+price did next. When the evidence says that its signal read such stories
+(``news_scoring.after_the_fact``) the answer is DISCARD with
+NEWS_SCORED_AFTER_THE_FACT first, whatever the numbers are. Like
+INSUFFICIENT_HOLDOUT it says "not tested", not "does not work". Evidence without
+the statement is judged as before.
+
 Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
@@ -94,6 +103,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from ..model_training import NewsScoring
 from ..selection_bias import (
     block_bootstrap_pvalue,
     cost_stress,
@@ -113,15 +123,17 @@ class Fate(StrEnum):
     DISCARD = "discard"
 
 
-FATE_VERSIONS = ("paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4")
+FATE_VERSIONS = (
+    "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4", "paper-fate/5")
 # Versions under which an approval must have been through the fake-skill checks.
-CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4")
+CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4", "paper-fate/5")
 
 
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     version: Literal[
-        "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4"] = "paper-fate/4"
+        "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4",
+        "paper-fate/5"] = "paper-fate/5"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -151,7 +163,11 @@ class FatePolicy(BaseModel):
 
     @property
     def absent_book_decides_nothing(self) -> bool:
-        return self.version == "paper-fate/4"
+        return self.version in ("paper-fate/4", "paper-fate/5")
+
+    @property
+    def reads_news_scoring(self) -> bool:
+        return self.version == "paper-fate/5"
 
     @model_validator(mode="after")
     def _setting_has_a_reader(self):
@@ -227,6 +243,9 @@ class EvidenceBundle(BaseModel):
     # from paper-fate/4 on; left out of the digest when false. A book that was
     # supplied and earned nothing is not absent.
     main_is_absent: bool = False
+    # Who scored the news behind the signal. None = it reads none, or nobody said.
+    # Read from paper-fate/5 on; left out of the digest when None.
+    news_scoring: NewsScoring | None = None
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -271,6 +290,8 @@ class EvidenceBundle(BaseModel):
             del d["main_is_synthetic"]
         if not self.main_is_absent:
             del d["main_is_absent"]
+        if self.news_scoring is None:
+            del d["news_scoring"]
         raw = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -405,6 +426,8 @@ def assess(
     v2 = policy.version != "paper-fate/1"
     overlay = policy.judges_overlays and ev.overlay_comparator is not None
     hard = []
+    if policy.reads_news_scoring and ev.news_scoring and ev.news_scoring.after_the_fact:
+        hard.append("NEWS_SCORED_AFTER_THE_FACT")
     n = len(ev.dates)
     if n < policy.min_holdout_days:
         hard.append("INSUFFICIENT_HOLDOUT")

@@ -228,6 +228,46 @@
       "title": "ModelExposure",
       "type": "object"
     },
+    "NewsScoring": {
+      "additionalProperties": false,
+      "description": "Who scored the news stories behind a return series, and when.",
+      "properties": {
+        "after_the_fact": {
+          "minimum": 0,
+          "title": "After The Fact",
+          "type": "integer"
+        },
+        "by_model": {
+          "minimum": 0,
+          "title": "By Model",
+          "type": "integer"
+        },
+        "not_stated": {
+          "minimum": 0,
+          "title": "Not Stated",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "rfa/news-scoring/1",
+          "default": "rfa/news-scoring/1",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "stories": {
+          "minimum": 0,
+          "title": "Stories",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stories",
+        "by_model",
+        "after_the_fact",
+        "not_stated"
+      ],
+      "title": "NewsScoring",
+      "type": "object"
+    },
     "PretrainedModel": {
       "additionalProperties": false,
       "description": "One pretrained model or LLM, at one exact version, and when it was trained.",
@@ -899,6 +939,17 @@
       },
       "title": "Never Use",
       "type": "array"
+    },
+    "news_scoring": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NewsScoring"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "paper_keys": {
       "items": {

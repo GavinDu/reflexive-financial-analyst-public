@@ -34,7 +34,7 @@ Why the tests stay: one final compounded number from about a year of sessions ca
 - `paper-fate/1` recommendations keep their version and stay valid; nothing is re-decided retroactively.
 - `exploration` reuses the fate rule, so it picks up `paper-fate/2` without its own change.
 
-**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `FatePolicy(version="paper-fate/1")` still gives the old rule. Since `paper-fate/3` (2026-12-23) the fake-skill checks can stop an approval after the same numbers ([research/skill-checks.md](research/skill-checks.md)). The default is now `paper-fate/4` (2026-12-23), where a main book that nobody supplied decides nothing in steps 5 to 7 ([research/no-main-book.md](research/no-main-book.md)). `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
+**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `FatePolicy(version="paper-fate/1")` still gives the old rule. Since `paper-fate/3` (2026-12-23) the fake-skill checks can stop an approval after the same numbers ([research/skill-checks.md](research/skill-checks.md)). Since `paper-fate/4` (2026-12-23) a main book that nobody supplied decides nothing in steps 5 to 7 ([research/no-main-book.md](research/no-main-book.md)). The default is now `paper-fate/5` (2026-12-24), where news that a model scored after the fact can't be judged on ([research/news-sources-and-scoring.md](research/news-sources-and-scoring.md)). `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
 
 ### Risk overlays (added 2026-12-21, part of `paper-fate/2`)
 
