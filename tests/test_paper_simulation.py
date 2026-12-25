@@ -383,8 +383,10 @@ def test_baseline_matches_net_exposure():
 
 
 def test_world_sha256_is_computed_once_and_unchanged(monkeypatch):
-    import pandas as pd
     from datetime import date
+
+    import pandas as pd
+
     import reflexive.research.papers.simulation as sim_mod
 
     idx = pd.bdate_range("2026-01-05", periods=3)
@@ -429,7 +431,8 @@ def test_world_sha256_is_computed_once_and_unchanged(monkeypatch):
 
 
 def test_evaluator_reuses_holdings_series_with_identical_bundles(provider, tmp_path):
-    from datetime import datetime, UTC
+    from datetime import UTC, datetime
+
     from reflexive.research.papers.simulation import SimulatedEvaluator, build_world
 
     news, _ = load_news_asof(provider, "market-news-daily",

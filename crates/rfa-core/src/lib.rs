@@ -653,8 +653,8 @@ pub fn cvar_lp(inp: &CvarInputs<'_>) -> Result<Option<Vec<f64>>, CoreError> {
         w.push(v);
         vars.push(v);
     }
-    for i in 0..n {
-        let v = problem.add_var(inp.cost[i], (0.0, f64::INFINITY));
+    for &cost in inp.cost.iter().take(n) {
+        let v = problem.add_var(cost, (0.0, f64::INFINITY));
         t.push(v);
         vars.push(v);
     }
