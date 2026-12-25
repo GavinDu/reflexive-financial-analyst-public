@@ -21,6 +21,7 @@ REQUIRED_QUALIFICATION_JOBS = (
     "Cross-engine comparison on identical synthetic inputs",
     "Quant accounting and reconciliation",
     "Dependency security audit",
+    "Lean proofs and Python parity",
     "Package build and clean installation",
 )
 OPTIONAL_QUALIFICATION_JOBS = (
@@ -70,6 +71,12 @@ REQUIRED_QUALIFICATION_STEPS = {
     "Dependency security audit": (
         "Verify exact CPython interpreter",
         "Audit resolved installed dependencies",
+    ),
+    "Lean proofs and Python parity": (
+        "Verify exact CPython interpreter",
+        "Download Lean and check its hash",
+        "Prove the hypothesis rules",
+        "Compare the proved rules with the Python code",
     ),
     "Package build and clean installation": (
         "Verify exact CPython interpreter",

@@ -90,6 +90,8 @@ The workflow runs independent diagnostic jobs for:
 
 The final qualification job checks the checkout SHA against the tested event SHA, captures workflow/run identity and job/step receipts, reruns the offline E2E, and uploads diagnostics and qualification artifacts. The evidence collector must preserve pagination metadata; a receipt that cannot prove complete job enumeration is not a qualification. Independent diagnostics are not chained behind lint.
 
+One more independent job, "Lean proofs and Python parity", proves the hypothesis rules and compares them with the Python code; see [lean/README.md](../lean/README.md).
+
 ## Evidence and retries
 
 The E2E runner writes structured stage results, canonical fixture and output files, stdout/stderr, execution identity, and the verified archive under the selected output directory. In GitHub Actions, workflow metadata includes repository, branch, tested checkout SHA, workflow identity, run ID, attempt, event, jobs, and steps.

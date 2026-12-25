@@ -1,0 +1,63 @@
+{
+ "cohort": {
+  "protocol_version": "made-up-1",
+  "hypotheses": [
+   {
+    "schema_version": "rfa/public-belief-hypothesis/2",
+    "hypothesis_id": "made-up-rate-march",
+    "version": 1,
+    "statement": "MADE UP ROW: the made-up rate is at or above 4.55% on 31 March 2027.",
+    "resolution": {
+     "source_id": "made-up-bank",
+     "observable": "made_up_rate_pct",
+     "kind": "threshold",
+     "comparator": ">=",
+     "threshold": 4.55,
+     "window_end": "2027-03-31T18:00:00Z",
+     "resolve_by": "2027-04-14T00:00:00Z",
+     "for_period": "2027-03-31"
+    },
+    "factors": [
+     {
+      "factor": "policy_rate",
+      "direction": 1,
+      "mapping_version": "1",
+      "instrument": null
+     }
+    ],
+    "owner": "made-up",
+    "created_at": "2026-12-25T12:00:00Z",
+    "protocol_version": "made-up-1"
+   },
+   {
+    "schema_version": "rfa/public-belief-hypothesis/2",
+    "hypothesis_id": "made-up-rate-june",
+    "version": 1,
+    "statement": "MADE UP ROW: the made-up rate is below 4.3% on 30 June 2027.",
+    "resolution": {
+     "source_id": "made-up-bank",
+     "observable": "made_up_rate_pct",
+     "kind": "threshold",
+     "comparator": "<",
+     "threshold": 4.3,
+     "window_end": "2027-06-30T18:00:00Z",
+     "resolve_by": "2027-07-14T00:00:00Z",
+     "for_period": "2027-06-30"
+    },
+    "factors": [
+     {
+      "factor": "policy_rate",
+      "direction": 1,
+      "mapping_version": "1",
+      "instrument": null
+     }
+    ],
+    "owner": "made-up",
+    "created_at": "2026-12-25T12:00:00Z",
+    "protocol_version": "made-up-1"
+   }
+  ]
+ },
+ "reviewer": "made-up-reviewer",
+ "frozen_at": "2026-12-25T13:00:00Z"
+}
