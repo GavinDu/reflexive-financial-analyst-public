@@ -360,12 +360,15 @@ class SimulationWorld:
     # Per session in ``close``: is the news behind that close's weights fresh?
     # None means every session from ``coverage_start`` counts.
     news_fresh: tuple[bool, ...] | None = None
+    _sha256_cache: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self):
         if self.news_fresh is not None and len(self.news_fresh) != len(self.close):
             raise ValueError("news_fresh must have one flag per session")
 
     def sha256(self) -> str:
+        if self._sha256_cache is not None:
+            return self._sha256_cache
         payload = {
             "close": _frame_sha(self.close), "holdings": _frame_sha(self.holdings),
             "news": _frame_sha(self.news), "asof": self.asof.isoformat(),
@@ -375,7 +378,9 @@ class SimulationWorld:
         if self.news_fresh is not None:
             payload["news_fresh"] = "".join("1" if f else "0" for f in self.news_fresh)
         body = json.dumps(payload, sort_keys=True, default=str)
-        return hashlib.sha256(body.encode()).hexdigest()
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        object.__setattr__(self, "_sha256_cache", digest)
+        return digest
 
 
 def build_world(
@@ -482,6 +487,7 @@ class SimulatedEvaluator:
     lookahead_checkpoints: int = 4
     tolerance: float = 1e-9
     resolver: Callable[[str], Callable] = field(default=None)  # type: ignore[assignment]
+    _holdings_series: tuple[pd.Series, pd.Series] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         if self.resolver is None:
@@ -527,7 +533,9 @@ class SimulatedEvaluator:
         # not judged against the market's own drift and noise.
         exposure = baseline_exposure(full.loc[full.index >= hs])
         base_g, base_t = portfolio_series(equal_weight(close, exposure), close)
-        main_g, main_t = portfolio_series(self.world.holdings, close)
+        if self._holdings_series is None:
+            self._holdings_series = portfolio_series(self.world.holdings, close)
+        main_g, main_t = self._holdings_series
         c = self.cost_bps / 1e4
         baseline = base_g - c * base_t
         main = main_g - c * main_t

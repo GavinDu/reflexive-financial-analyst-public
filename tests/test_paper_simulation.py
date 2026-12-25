@@ -33,7 +33,7 @@ from reflexive.research.papers.simulation import (
     simulate_daily,
     synthetic_holdings,
 )
-from reflexive.research.registry import Registry
+from reflexive.research.registry import Candidate, Registry
 from reflexive.research.sandbox_candidates.news_sentiment import weights as news_weights
 
 NEWS_TARGET = "reflexive.research.sandbox_candidates.news_sentiment.weights"
@@ -373,3 +373,81 @@ def test_baseline_matches_net_exposure():
     assert baseline_exposure(long_only) == pytest.approx(0.8)
     assert baseline_exposure(net_short) == pytest.approx(-0.3)
     assert baseline_exposure(neutral.iloc[:0]) == 0.0
+
+
+def test_world_sha256_is_computed_once_and_unchanged(monkeypatch):
+    import pandas as pd
+    from datetime import date
+    import reflexive.research.papers.simulation as sim_mod
+
+    idx = pd.bdate_range("2026-01-05", periods=3)
+    close = pd.DataFrame({"AAA": [100.0, 101.0, 102.0]}, index=idx)
+    holdings = pd.DataFrame({"AAA": [0.5, 0.5, 0.5]}, index=idx)
+    news = pd.DataFrame({"score": [0.1, 0.2, 0.3]}, index=idx)
+    world = sim_mod.SimulationWorld(
+        close=close, holdings=holdings, news=news, asof=date(2026, 1, 7),
+    )
+
+    expected = sim_mod.json.dumps(
+        {
+            "close": sim_mod._frame_sha(close),
+            "holdings": sim_mod._frame_sha(holdings),
+            "news": sim_mod._frame_sha(news),
+            "asof": date(2026, 1, 7).isoformat(),
+            "coverage_start": "None",
+            "provenance": {},
+        },
+        sort_keys=True,
+        default=str,
+    )
+    import hashlib
+    expected_digest = hashlib.sha256(expected.encode()).hexdigest()
+
+    calls = 0
+    orig = sim_mod._frame_sha
+
+    def counted(df):
+        nonlocal calls
+        calls += 1
+        return orig(df)
+
+    monkeypatch.setattr(sim_mod, "_frame_sha", counted)
+    digest1 = world.sha256()
+    assert digest1 == expected_digest
+    assert calls == 3
+
+    digest2 = world.sha256()
+    assert digest2 == digest1
+    assert calls == 3
+
+
+def test_evaluator_reuses_holdings_series_with_identical_bundles(provider, tmp_path):
+    from datetime import datetime, UTC
+    from reflexive.research.papers.simulation import SimulatedEvaluator, build_world
+
+    news, _ = load_news_asof(provider, "market-news-daily",
+                             datetime(2026, 12, 11, tzinfo=UTC))
+    world = build_world(news, asof=ASOF, tickers=TICKERS, mode="replay", seed=1)
+
+    def fn_a(holdings, threshold=0.0):
+        return holdings * 0.5
+
+    def fn_b(holdings, threshold=0.0):
+        return holdings * 0.0
+
+    resolvers = {"a": fn_a, "b": fn_b}
+    idea = _idea("p-cache")
+    cand_a = Candidate(id="cand-a", name="a", kind="weights", target="a", params={"threshold": 0.02})
+    cand_b = Candidate(id="cand-b", name="b", kind="weights", target="b", params={"threshold": 0.02})
+
+    ev1 = SimulatedEvaluator(world, resolver=lambda t: resolvers[t])
+    bundle_a_cached = ev1(cand_a, idea)
+    bundle_b_cached = ev1(cand_b, idea)
+
+    ev2 = SimulatedEvaluator(world, resolver=lambda t: resolvers[t])
+    bundle_a_fresh = ev2(cand_a, idea)
+    bundle_b_fresh = ev2(cand_b, idea)
+
+    assert bundle_a_cached == bundle_a_fresh
+    assert bundle_b_cached == bundle_b_fresh
+
