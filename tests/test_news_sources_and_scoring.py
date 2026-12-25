@@ -303,7 +303,7 @@ def test_without_the_mark_the_new_version_answers_as_the_one_before():
         ev = _bundle(rng.normal(rng.choice([0.0, 0.0008, 0.002]), 0.008, N),
                      main=rng.normal(0.0003, 0.008, N))
         old, new = _rec(ev, "paper-fate/4"), _rec(ev)
-        assert old.model_copy(update={"policy_version": "paper-fate/5"}) == new, i
+        assert old.model_copy(update={"policy_version": "paper-fate/6"}) == new, i
 
 
 def test_an_exploration_says_the_evidence_is_not_enough():

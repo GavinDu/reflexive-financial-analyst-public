@@ -19,6 +19,10 @@ Under earlier versions they are reported, and ``decision_if_checks_decided``
 shows what they would have done. The checks can only take an approval away, never
 give one. ``smallest_effect`` never stops anything: it measures the test.
 
+From ``paper-fate/6`` on the reported trading must also be enough for the positions
+(``skill_checks.least_trading``). If it isn't, cost is missing from the return, so the
+first three are "not run", as for positions that don't add up to the return.
+
 Used by the exploration verdict and by the daily paper run, so both paths give
 the same answer on the same evidence.
 """
@@ -34,6 +38,7 @@ from ..selection_bias import block_bootstrap_pvalue
 from ..skill_checks import (
     beyond,
     held_still,
+    least_trading,
     never_moves,
     signal_part,
     slide_pvalue,
@@ -51,6 +56,9 @@ from ..skill_contracts import (
 from .fates import Fate, FatePolicy, FateRecommendation
 
 _YEAR = 252
+# Reported trading may fall this far short of the least the positions need: a flow
+# that counts drift after cost lands a little lower.
+_TRADING_SLACK = 0.01
 _OVERLAY = "a risk overlay claims lower risk, not a better return"
 
 
@@ -80,6 +88,18 @@ def _panel_problem(panel: SkillPanel | None, rows, w, r, gross, tolerance) -> st
     if np.abs((w * r).sum(axis=1) - gross).max() > tolerance:
         return "the positions do not add up to the strategy's returns"
     return ""
+
+
+def _trading_problem(panel: SkillPanel, rows, w, r, turnover) -> str:
+    """Totals are compared, not days: a flow may book a trade on the day it is made or
+    on the day it first earns."""
+    dates = [panel.dates[i] for i in rows]
+    need = float(least_trading(w, r, dates=dates, instruments=panel.instruments).sum())
+    told = float(np.sum(turnover))
+    if told >= need * (1 - _TRADING_SLACK) - 1e-6:
+        return ""
+    return (f"the reported trading ({told:.2f} times capital) is less than the positions "
+            f"need (at least {need:.2f}), so trading cost is missing")
 
 
 def run_skill_checks(
@@ -125,6 +145,8 @@ def run_skill_checks(
             x, block=policy.block_days, n_boot=policy.n_boot, seed=policy.seed + seed)["p_value"])
 
     problem = _panel_problem(panel, rows, w, r, g, policy.tolerance)
+    if not problem and fate_policy.checks_reported_trading:
+        problem = _trading_problem(panel, rows, w, r, t)
     if overlay:
         still = shuffled = simplest = _off("not_applicable", _OVERLAY)
     elif problem:

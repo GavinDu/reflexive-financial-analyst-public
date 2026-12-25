@@ -68,7 +68,8 @@ def _evaluator(seed_base: int = 0, evidence_kind: str = "post_publication_oos", 
             candidate_id=cand.id, paper_key=idea.paper.key,
             holdout_start=idea.paper.holdout_start().isoformat(),
             dates=tuple(dates), gross=tuple(map(float, gross)),
-            turnover=tuple([0.02] * n), baseline=tuple(map(float, base)),
+            turnover=tuple(map(float, np.abs(np.diff(_side(n), prepend=0.0)))),
+            cost_bps=0.0, baseline=tuple(map(float, base)),
             main=tuple(map(float, main)), replication=(0.001, 0.002, 0.0),
             data_panel_sha256="0" * 64, data_vintage_asof="2026-12-12",
             evidence_kind=evidence_kind, lineage_sha256="1" * 64,
@@ -77,9 +78,13 @@ def _evaluator(seed_base: int = 0, evidence_kind: str = "post_publication_oos", 
     return evaluate
 
 
+def _side(n):
+    return np.random.default_rng(77).choice([-1.0, 1.0], n)
+
+
 def _panel(sid, dates, gross):
     """Positions that earn ``gross`` by being on the right side of a coin flip each day."""
-    side = np.random.default_rng(77).choice([-1.0, 1.0], len(gross))
+    side = _side(len(gross))
     return SkillPanel(
         strategy_id=sid, dates=dates, instruments=("SPY",),
         positions=tuple((float(s),) for s in side),

@@ -35,7 +35,7 @@ A story is marked **scored after the fact** when a model scored it later than th
 
 ## What the pass rules do
 
-Since `paper-fate/5` and `exploration/5` (the defaults), one marked story behind the signal means the evidence can't be judged:
+Since `paper-fate/5` and `exploration/5`, one marked story behind the signal means the evidence can't be judged:
 
 - the daily paper run says `discard` with `NEWS_SCORED_AFTER_THE_FACT`, as it does for too few days;
 - an exploration says `insufficient_evidence` with the same reason.
