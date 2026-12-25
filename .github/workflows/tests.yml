@@ -516,6 +516,7 @@ jobs:
       - native-nautilus
       - cross-engine
       - quant-accounting
+      - rust-core
       - dependency-audit
       - package-build
     runs-on: ubuntu-24.04

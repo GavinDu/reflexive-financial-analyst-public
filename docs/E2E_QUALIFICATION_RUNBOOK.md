@@ -84,9 +84,10 @@ The workflow runs independent diagnostic jobs for:
 7. Native NautilusTrader.
 8. Cross-engine comparison.
 9. Quant accounting and reconciliation.
-10. Dependency audit.
-11. Package build and clean installation.
-12. Exact-HEAD qualification and evidence archive.
+10. Rust core and Python parity.
+11. Dependency audit.
+12. Package build and clean installation.
+13. Exact-HEAD qualification and evidence archive.
 
 The final qualification job checks the checkout SHA against the tested event SHA, captures workflow/run identity and job/step receipts, reruns the offline E2E, and uploads diagnostics and qualification artifacts. The evidence collector must preserve pagination metadata; a receipt that cannot prove complete job enumeration is not a qualification. Independent diagnostics are not chained behind lint.
 

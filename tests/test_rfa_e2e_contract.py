@@ -766,3 +766,38 @@ def test_streaming_subprocess_tees_and_preserves_partial_output_on_timeout(
     captured = capsys.readouterr()
     assert "profile-stdout" in captured.out
     assert "profile-stderr" in captured.err
+
+
+def test_qualification_contract_lists_every_workflow_job() -> None:
+    import yaml
+
+    from rfa.e2e.qualification import (
+        EXPECTED_WORKFLOW_PATH,
+        OPTIONAL_QUALIFICATION_JOBS,
+        REQUIRED_QUALIFICATION_JOBS,
+        REQUIRED_QUALIFICATION_STEPS,
+    )
+
+    repo_root = Path(__file__).resolve().parents[1]
+    workflow_path = repo_root / EXPECTED_WORKFLOW_PATH
+    workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+
+    workflow_job_names = {job["name"] for job in jobs.values()}
+    contract_job_names = set(REQUIRED_QUALIFICATION_JOBS) | set(OPTIONAL_QUALIFICATION_JOBS)
+
+    assert workflow_job_names == contract_job_names
+
+    evidence_needs = set(jobs["qualification-evidence"]["needs"])
+    expected_needs = set(jobs.keys()) - {"qualification-evidence"}
+    assert evidence_needs == expected_needs
+
+    for job_key, job in jobs.items():
+        job_name = job["name"]
+        if job_name in REQUIRED_QUALIFICATION_STEPS:
+            step_names = [step["name"] for step in job.get("steps", []) if "name" in step]
+            for required_step in REQUIRED_QUALIFICATION_STEPS[job_name]:
+                assert required_step in step_names, (
+                    f"Missing step {required_step!r} in job {job_key!r} ({job_name})"
+                )
+
