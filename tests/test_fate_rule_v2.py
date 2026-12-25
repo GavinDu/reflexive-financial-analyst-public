@@ -32,7 +32,7 @@ N = 1260
 D0 = date(2027, 1, 1)
 DATES = tuple((D0 + timedelta(days=i)).isoformat() for i in range(N))
 V1 = FatePolicy(version="paper-fate/1", n_boot=499)
-V2 = FatePolicy(n_boot=499)
+V2 = FatePolicy(version="paper-fate/2", n_boot=499)
 
 
 def _bundle(gross, *, main=None, baseline=None, turnover=0.0, comparator=None,
@@ -73,11 +73,31 @@ def _crash_world(seed, crash_mu=-0.004):
 
 # -- versions and contracts ----------------------------------------------------
 
-def test_default_is_v2_and_v1_stays_available():
-    assert FatePolicy().version == "paper-fate/2"
-    assert V1.version == "paper-fate/1"
+def test_default_is_v5_and_the_earlier_rules_stay_available():
+    assert FatePolicy().version == "paper-fate/5"
+    assert V1.version == "paper-fate/1" and V2.version == "paper-fate/2"
     with pytest.raises(ValueError):
-        FatePolicy(version="paper-fate/3")
+        FatePolicy(version="paper-fate/9")
+    # The setting is read from paper-fate/3 on: earlier policies dump as they always did.
+    assert FatePolicy().model_dump()["check_not_run"] == "blocks"
+    assert "check_not_run" not in V1.model_dump() and "check_not_run" not in V2.model_dump()
+    with pytest.raises(ValueError, match="does not read check_not_run"):
+        FatePolicy(version="paper-fate/2", check_not_run="allowed")
+
+
+def test_v3_numbers_are_v2_numbers():
+    """The checks come after: every statistic and the fate before them are unchanged."""
+    rng = np.random.default_rng(4)
+    book, known = _crash_world(0, crash_mu=-0.006)
+    bundles = [_bundle(rng.normal(m, 0.008, N), cid=str(m)) for m in (0.0, 0.0008, 0.003)]
+    bundles.append(_bundle(np.where(known == 1, 0.2, 1.0) * book, main=book, comparator=book,
+                           turnover=0.0, cid="overlay"))
+    v3 = FatePolicy(n_boot=499)
+    two, three = (decide_family([_assess(b, policy=p) for b in bundles], policy=p, now="t")
+                  for p in (V2, v3))
+    assert {r.fate for r in two} >= {Fate.INTEGRATE, Fate.DISCARD}
+    assert [r.model_copy(update={"policy_version": ""}) for r in two] \
+        == [r.model_copy(update={"policy_version": ""}) for r in three]
 
 
 def test_bundle_hash_is_unchanged_when_no_overlay_comparator():
@@ -85,6 +105,10 @@ def test_bundle_hash_is_unchanged_when_no_overlay_comparator():
     ev = _bundle(rng.normal(0, 0.01, 300))
     d = ev.model_dump(mode="json")
     d.pop("overlay_comparator")
+    d.pop("skill_panel")
+    d.pop("main_is_synthetic")
+    d.pop("main_is_absent")
+    d.pop("news_scoring")
     old = hashlib.sha256(
         json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     assert ev.sha256() == old

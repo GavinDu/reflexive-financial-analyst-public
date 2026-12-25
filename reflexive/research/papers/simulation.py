@@ -32,6 +32,11 @@ Point-in-time rules:
   the producer scored each story from its own text, without knowing what
   happened next; the world's provenance counts backfilled events and records
   the first live delivery, so evidence that leans on backfill is visible.
+  Where a model did the scoring that can't be assumed: such a story is marked
+  (``KnownNews.after_the_fact``), and with real prices the evidence says how many
+  there are. ``load_news_asof(..., leave_out_after_the_fact=True)`` drops them.
+- A story that several sources delivered counts once: the copy known on the
+  earliest day, and of that day's copies one that is not marked, if there is one.
 - An event is first usable at the close of the first session strictly after
   its knowledge date. Weights set at a close earn the next session's return.
 - Candidate weights are computed on the full panel and then recomputed on
@@ -66,11 +71,21 @@ import numpy as np
 import pandas as pd
 
 from data_loader.news import NewsEvent
-from data_loader.providers.contract import DataProvider, select_snapshots_asof
+from data_loader.providers.contract import (
+    SELECTION_RULE,
+    DataProvider,
+    SelectionRule,
+    select_snapshots_asof,
+)
+from data_loader.providers.schema import NewsScorer, ScoringMethod
+from data_loader.providers.stories import earlier_copies
 
+from ..model_training import NewsScoring
 from ..registry import Candidate
+from ..skill_contracts import SimplestInput, SkillPanel
+from ..stand_ins import baseline_exposure, equal_weight, synthetic_holdings
 from .errors import EvaluationRejected
-from .fates import EvidenceBundle
+from .fates import EvidenceBundle, FatePolicy
 from .intake import IdeaSpec
 from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
@@ -110,6 +125,9 @@ class KnownNews:
     event: NewsEvent
     snapshot_id: str = ""
     backfill: bool = False
+    scorer: NewsScorer | None = None  # None = nobody said
+    # A model scored it later than ``knowledge_time``.
+    after_the_fact: bool = False
 
     @property
     def score(self) -> float:
@@ -118,32 +136,61 @@ class KnownNews:
 
 
 def load_news_asof(
-    provider: DataProvider, dataset_id: str, asof: datetime
+    provider: DataProvider, dataset_id: str, asof: datetime, *,
+    leave_out_after_the_fact: bool = False, rule: SelectionRule = SELECTION_RULE,
 ) -> tuple[list[KnownNews], list[dict]]:
-    """Events a decision at ``asof`` could have used, with snapshot provenance."""
+    """Events a decision at ``asof`` could have used, with snapshot provenance.
+
+    ``snapshot-selection/1`` gives the news as it was read before 2026-12-24: one
+    source per window, and repeated stories counted each time.
+    """
     if asof.tzinfo is None:
         raise ValueError("asof must be timezone-aware")
     manifests = select_snapshots_asof(
-        provider.list_snapshots(dataset_id, until=asof), asof
+        provider.list_snapshots(dataset_id, until=asof), asof, rule=rule
     )
     out: list[KnownNews] = []
     prov: list[dict] = []
     for m in manifests:
         snap = provider.read_snapshot(dataset_id, m.snapshot_id)
-        prov.append({"snapshot_id": m.snapshot_id,
-                     "generated_at": m.generated_at.isoformat(),
-                     "content_sha256": m.content_sha256,
-                     "backfill": m.backfill})
+        entry = {"snapshot_id": m.snapshot_id,
+                 "generated_at": m.generated_at.isoformat(),
+                 "content_sha256": m.content_sha256,
+                 "backfill": m.backfill}
+        if m.producer is not None:
+            entry["producer"] = m.producer
+        if m.scorer is not None:
+            entry["scorer"] = m.scorer.model_dump(mode="json")
+        prov.append(entry)
         for ev in snap.records:
             if not isinstance(ev, NewsEvent):
                 continue
             # A backfill snapshot is a late collection of a past window: its
             # events count from publication, everything else from delivery.
             kt = ev.published_at if m.backfill else max(ev.published_at, m.generated_at)
-            if kt <= asof:
-                out.append(KnownNews(kt, ev, m.snapshot_id, m.backfill))
+            marked = m.scored_after_the_fact(published_at=ev.published_at, counts_from=kt)
+            if kt <= asof and not (marked and leave_out_after_the_fact):
+                out.append(KnownNews(kt, ev, m.snapshot_id, m.backfill, m.scorer, marked))
+    if rule != "snapshot-selection/1":
+        # First copy first. A day is what the signal can tell apart.
+        out.sort(key=lambda k: (k.knowledge_time.date(), k.after_the_fact,
+                                k.knowledge_time, k.event.dedup_key, k.snapshot_id))
+        copies = earlier_copies([k.event for k in out])
+        out = [k for k, copy_of in zip(out, copies, strict=True) if copy_of is None]
     out.sort(key=lambda k: (k.knowledge_time, k.event.dedup_key))
     return out, prov
+
+
+def news_scoring(news: Iterable[KnownNews], tickers: Collection[str]) -> NewsScoring:
+    """Who scored the stories that name one of ``tickers``: the ones a signal reads."""
+    named = [k for k in news if any(e in tickers for e in k.event.entities)]
+    return NewsScoring(
+        stories=len(named),
+        by_model=sum(1 for k in named
+                     if k.scorer is not None and k.scorer.method is ScoringMethod.MODEL),
+        after_the_fact=sum(1 for k in named if k.after_the_fact),
+        not_stated=sum(1 for k in named if k.scorer is None),
+    )
 
 
 def news_universe(news: Iterable[KnownNews], *, min_mentions: int = 2,
@@ -233,16 +280,22 @@ def news_signal_panel(
 
     An event counts from the first session strictly after its knowledge date.
     """
-    raw = pd.DataFrame(0.0, index=dates, columns=list(tickers))
-    idx = dates.normalize()
+    column = {t: j for j, t in enumerate(tickers)}
+    days: list[date] = []
+    cols: list[int] = []
+    scores: list[float] = []
     for k in news:
-        day = pd.Timestamp(k.knowledge_time.astimezone(UTC).date())
-        pos = int(idx.searchsorted(day, side="right"))
-        if pos >= len(dates):
-            continue
-        for ent in set(k.event.entities):
-            if ent in raw.columns:
-                raw.iat[pos, raw.columns.get_loc(ent)] += k.score
+        named = [column[e] for e in set(k.event.entities) if e in column]
+        if named:
+            days += [k.knowledge_time.astimezone(UTC).date()] * len(named)
+            cols += named
+            scores += [k.score] * len(named)
+    values = np.zeros((len(dates), len(tickers)))
+    if days:
+        rows = dates.normalize().searchsorted(pd.DatetimeIndex(days), side="right")
+        known = rows < len(dates)
+        np.add.at(values, (rows[known], np.array(cols)[known]), np.array(scores)[known])
+    raw = pd.DataFrame(values, index=dates, columns=list(tickers))
     alpha = 1.0 - 0.5 ** (1.0 / half_life_days)
     return raw.ewm(alpha=alpha, adjust=False).mean()
 
@@ -264,29 +317,6 @@ def synthetic_prices(
     rets = np.clip(rets, -0.5, 0.5)
     close = 100.0 * np.cumprod(1.0 + rets, axis=0)
     return pd.DataFrame(close, index=dates, columns=list(tickers))
-
-
-def synthetic_holdings(
-    dates: pd.DatetimeIndex, tickers: Sequence[str], *, seed: int = 0,
-    n_names: int | None = None, rebalance_days: int = 21, cash: float = 0.05,
-) -> pd.DataFrame:
-    """Long-only main-flow position weights, re-drawn every ``rebalance_days``.
-
-    Each rebalance holds ``n_names`` tickers with Dirichlet weights summing to
-    ``1 - cash``; weights stay fixed between rebalances.
-    """
-    rng = np.random.default_rng(seed)
-    m = len(tickers)
-    k = max(1, min(n_names or max(m // 2, 1), m))
-    w = np.zeros((len(dates), m))
-    current = np.zeros(m)
-    for i in range(len(dates)):
-        if i % max(rebalance_days, 1) == 0:
-            current = np.zeros(m)
-            pick = rng.choice(m, size=k, replace=False)
-            current[pick] = rng.dirichlet(np.ones(k)) * (1.0 - cash)
-        w[i] = current
-    return pd.DataFrame(w, index=dates, columns=list(tickers))
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
@@ -317,28 +347,6 @@ def reallocation_log(value: pd.Series, turnover: pd.Series) -> pd.DataFrame:
     return pd.DataFrame({"value": value[mask], "turnover": turnover[mask]})
 
 
-def equal_weight(close: pd.DataFrame, gross_exposure: float = 1.0,
-                 rebalance_days: int = 21) -> pd.DataFrame:
-    w = pd.DataFrame(np.nan, index=close.index, columns=close.columns)
-    w.iloc[::max(rebalance_days, 1)] = gross_exposure / max(close.shape[1], 1)
-    return w.ffill().fillna(0.0)
-
-
-def baseline_exposure(weights: pd.DataFrame, *, tolerance: float = 0.05) -> float:
-    """Net exposure for the B1 baseline: the candidate's mean net weight.
-
-    A mean net weight within ``tolerance`` of zero counts as market neutral
-    and gets a cash baseline (0.0). Choice recorded 2026-12-19: match the
-    exposure, so market-neutral strategies are compared with cash.
-    """
-    if weights.empty:
-        return 0.0
-    net = float(weights.sum(axis=1).mean())
-    if not np.isfinite(net) or abs(net) <= tolerance:
-        return 0.0
-    return net
-
-
 def _frame_sha(df: pd.DataFrame) -> str:
     h = hashlib.sha256()
     h.update(json.dumps([str(c) for c in df.columns]).encode())
@@ -360,6 +368,8 @@ class SimulationWorld:
     # Per session in ``close``: is the news behind that close's weights fresh?
     # None means every session from ``coverage_start`` counts.
     news_fresh: tuple[bool, ...] | None = None
+    # Who scored the stories behind ``news``. None = not worked out.
+    news_scoring: NewsScoring | None = None
     _sha256_cache: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self):
@@ -377,6 +387,8 @@ class SimulationWorld:
         }
         if self.news_fresh is not None:
             payload["news_fresh"] = "".join("1" if f else "0" for f in self.news_fresh)
+        if self.news_scoring is not None:
+            payload["news_scoring"] = self.news_scoring.model_dump(mode="json")
         body = json.dumps(payload, sort_keys=True, default=str)
         digest = hashlib.sha256(body.encode()).hexdigest()
         object.__setattr__(self, "_sha256_cache", digest)
@@ -455,7 +467,9 @@ def build_world(
     }
     return SimulationWorld(close=close, holdings=holdings, news=panel,
                            asof=asof, provenance=provenance, coverage_start=coverage,
-                           news_fresh=fresh)
+                           news_fresh=fresh,
+                           # A model can't have known a made-up price.
+                           news_scoring=news_scoring(news, tickers) if real else None)
 
 
 class LookAheadError(EvaluationRejected):
@@ -473,6 +487,18 @@ def _resolve(target: str):
     return getattr(importlib.import_module(module), attr)
 
 
+@dataclass(frozen=True)
+class SimplestRule:
+    """The sandbox rule that uses the candidate's simplest input alone.
+
+    Leave ``target`` empty when the candidate already is one plain input.
+    """
+
+    description: str
+    target: str = ""
+    params: dict = field(default_factory=dict)
+
+
 @dataclass
 class SimulatedEvaluator:
     """Builds an EvidenceBundle for a candidate from a SimulationWorld.
@@ -487,6 +513,8 @@ class SimulatedEvaluator:
     lookahead_checkpoints: int = 4
     tolerance: float = 1e-9
     resolver: Callable[[str], Callable] = field(default=None)  # type: ignore[assignment]
+    # The simplest input for each candidate, chosen before any result is seen.
+    simplest: Callable[[Candidate], SimplestRule | None] | None = None
     _holdings_series: tuple[pd.Series, pd.Series] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
@@ -522,7 +550,9 @@ class SimulatedEvaluator:
         params = dict(cand.params or {})
         close = self.world.close
         full = self._weights(fn, params)
-        hs = pd.Timestamp(idea.paper.holdout_start())
+        if idea.model_cutoff_unknown():
+            raise EvaluationRejected(("MODEL_CUTOFF_UNKNOWN",), idea.paper.key)
+        hs = pd.Timestamp(idea.holdout_start())
         start = int(close.index.searchsorted(hs, side="left"))
         self._check_causal(fn, params, full, max(start - 1, 0))
 
@@ -569,6 +599,37 @@ class SimulatedEvaluator:
             cost_bps=self.cost_bps,
             data_panel_sha256=self.world.sha256(),
             data_vintage_asof=self.world.asof.isoformat(),
+            skill_panel=self._skill_panel(cand, full, hold),
+            news_scoring=(self.world.news_scoring
+                          if "news" in inspect.signature(fn).parameters else None),
+        )
+
+    def _skill_panel(self, cand: Candidate, weights: pd.DataFrame, hold) -> SkillPanel | None:
+        """Positions and returns of the evidence days, and the simplest input's series."""
+        close = self.world.close
+        days = close.index[hold]
+        if not len(days):
+            return None
+        held = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
+        held = held.shift(1).fillna(0.0)
+        rets = close.pct_change(fill_method=None).fillna(0.0)
+        rule = self.simplest(cand) if self.simplest else None
+        plain = None
+        if rule is not None and not rule.target:
+            plain = SimplestInput(description=rule.description, is_whole_signal=True)
+        elif rule is not None:
+            g, t = portfolio_series(
+                self._weights(self.resolver(rule.target), dict(rule.params)), close)
+            plain = SimplestInput(description=rule.description,
+                                  gross=tuple(map(float, g[hold])),
+                                  turnover=tuple(map(float, t[hold])))
+
+        def table(frame: pd.DataFrame) -> tuple[tuple[float, ...], ...]:
+            return tuple(map(tuple, frame[hold].to_numpy(dtype=float).tolist()))
+        return SkillPanel(
+            strategy_id=cand.id, dates=tuple(days.strftime("%Y-%m-%d")),
+            instruments=tuple(map(str, close.columns)),
+            positions=table(held), asset_returns=table(rets), simplest=plain,
         )
 
 
@@ -579,9 +640,14 @@ def simulate_daily(
     tickers: Sequence[str] | None = None, cost_bps: float = 5.0,
     available_datasets: Sequence[str] = ("prices", "news", "holdings"),
     now: str | None = None, max_staleness_days: int = 3,
+    simplest: Callable[[Candidate], SimplestRule | None] | None = None,
+    fate_policy: FatePolicy | None = None,
 ) -> tuple[DailyRunResult, SimulationWorld]:
     """One simulated pipeline day: provider news as of ``asof``, synthetic
-    prices and holdings, then the ordinary daily run. Research only."""
+    prices and holdings, then the ordinary daily run. Research only.
+
+    ``simplest`` names each candidate's simplest input (see ``SimplestRule``);
+    without it that check is not run, which stops an approval by default."""
     cutoff = datetime.combine(asof, time(23, 59, 59), tzinfo=UTC)
     news, prov = load_news_asof(provider, dataset_id, cutoff)
     world = build_world(news, asof=asof, tickers=tickers, mode=mode,
@@ -590,6 +656,7 @@ def simulate_daily(
     result = run_daily(
         asof=asof, ideas=ideas, available_datasets=available_datasets,
         registry=registry, build_candidate=build_candidate,
-        evaluate=SimulatedEvaluator(world, cost_bps=cost_bps), now=now,
+        evaluate=SimulatedEvaluator(world, cost_bps=cost_bps, simplest=simplest),
+        fate_policy=fate_policy, now=now,
     )
     return result, world

@@ -726,6 +726,40 @@ class DatasetDescriptor(BaseModel):
         return RECORD_MODELS[self.record_kind]
 
 
+class ScoringMethod(str, Enum):
+    """Who or what gave a snapshot's news stories their scores."""
+
+    RULE = "rule"  # a fixed formula or word list; it can't know what happened next
+    MODEL = "model"  # an LLM or another pretrained model
+    PERSON = "person"
+
+
+class NewsScorer(BaseModel):
+    """What scored the stories of one snapshot (sentiment, severity, ...).
+
+    A model that scores an old story may already know what the market did after
+    it. ``training_cutoff`` is the last day of anything the scorer could have
+    learned from. Leave it out when it is not known, and also when the model
+    could read later pages while it scored.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    method: ScoringMethod
+    name: str = Field(min_length=1, max_length=120)
+    version: str = Field(default="unknown", min_length=1, max_length=120)
+    training_cutoff: date | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.training_cutoff is not None:
+            if self.method is not ScoringMethod.MODEL:
+                raise ValueError("only a model has a training cutoff")
+            if self.version.strip().lower() in {"unknown", "latest"}:
+                raise ValueError("a training cutoff belongs to one exact version; name it")
+        return self
+
+
 class SnapshotManifest(BaseModel):
     """Identity, knowledge time and provenance of one immutable snapshot."""
 
@@ -749,6 +783,11 @@ class SnapshotManifest(BaseModel):
     # Its generated_at stays the real collection time; consumers decide what
     # knowledge time to give its records and must label what they derive.
     backfill: StrictBool = False
+    # Which of the provider's sources collected this. Two snapshots of one
+    # window replace each other only when it is the same (or neither says).
+    producer: str | None = Field(default=None, min_length=1, max_length=128)
+    # What scored the stories, for news. None = nobody said.
+    scorer: NewsScorer | None = None
 
     @field_validator("provider_id", "dataset_id")
     @classmethod
@@ -789,6 +828,18 @@ class SnapshotManifest(BaseModel):
         if self.window_start is None:
             return None
         return (self.window_start, self.window_end)
+
+    def scored_after_the_fact(self, *, published_at: datetime, counts_from: datetime) -> bool:
+        """A model scored the story later than the moment it is made to count from.
+
+        A story used only from its delivery on is fine whoever scored it: the
+        scorer can't have known what came after. A rule or a person is not
+        marked, and neither is a model trained before the story came out.
+        """
+        s = self.scorer
+        if s is None or s.method is not ScoringMethod.MODEL or self.generated_at <= counts_from:
+            return False
+        return s.training_cutoff is None or published_at.date() <= s.training_cutoff
 
 
 class Snapshot(BaseModel):

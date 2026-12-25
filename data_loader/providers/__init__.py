@@ -25,9 +25,11 @@ from .schema import (
     ImpliedMapping,
     ImpliedMethod,
     ImpliedProbability,
+    NewsScorer,
     PriceAdjustment,
     PriceBar,
     RecordKind,
+    ScoringMethod,
     Snapshot,
     SnapshotManifest,
     SnapshotStatus,
@@ -40,6 +42,7 @@ from .schema import (
     select_content_asof,
     validate_research_graph,
 )
+from .stories import earlier_copies
 from .sync import NewsSyncReport, sync_news_to_db
 
 __all__ = [
@@ -57,6 +60,7 @@ __all__ = [
     "ImpliedMapping",
     "ImpliedMethod",
     "ImpliedProbability",
+    "NewsScorer",
     "NewsSnapshotDirectoryProvider",
     "NewsSyncReport",
     "PriceAdjustment",
@@ -64,6 +68,7 @@ __all__ = [
     "ProviderError",
     "ProviderRegistry",
     "RecordKind",
+    "ScoringMethod",
     "Snapshot",
     "SnapshotManifest",
     "SnapshotStatus",
@@ -74,6 +79,7 @@ __all__ = [
     "Visibility",
     "check_provider_conformance",
     "descriptor_for",
+    "earlier_copies",
     "export_json_schemas",
     "select_content_asof",
     "select_snapshots_asof",

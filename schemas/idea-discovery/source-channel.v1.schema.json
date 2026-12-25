@@ -1,0 +1,52 @@
+{
+  "$id": "rfa/idea-discovery/1/source-channel.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One place that ideas come from (``sources.SOURCES``).",
+  "properties": {
+    "call": {
+      "enum": [
+        "start",
+        "next",
+        "later",
+        "skip"
+      ],
+      "title": "Call",
+      "type": "string"
+    },
+    "claim_class": {
+      "enum": [
+        "published",
+        "bank_product",
+        "crowd",
+        "index_addition",
+        "unsized"
+      ],
+      "title": "Claim Class",
+      "type": "string"
+    },
+    "group": {
+      "title": "Group",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "source_id": {
+      "title": "Source Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_id",
+    "group",
+    "name",
+    "call",
+    "claim_class"
+  ],
+  "title": "SourceChannel",
+  "type": "object"
+}

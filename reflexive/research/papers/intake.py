@@ -14,6 +14,9 @@ Design choices (see docs/research/paper-pipeline-review-2026-12-13.md):
   end and its publication date. Everything before that boundary is in the
   authors' sample and can only be a replication check, not out-of-sample
   evidence.
+* A pretrained model behind the signal moves that boundary to the day after
+  its training cutoff. With an unknown cutoff no day is out of sample, and
+  the idea is not selected (``model_training``).
 * A daily cap bounds how many trials the loop adds per day, which bounds
   the multiple-testing budget.
 """
@@ -29,7 +32,18 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..model_training import NEVER, PretrainedModel, models_clean_from
+
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+
+# Where an idea can come from. The first four are the original paper sources;
+# the rest let an idea that no paper describes enter the same pipeline with the
+# same dates and the same hash of the text that was read (``reflexive.ideas``).
+SourceKind = Literal[
+    "arxiv", "ssrn", "journal", "other",
+    "working_paper", "official_report", "market_calendar", "filing", "dataset",
+    "practitioner", "forum", "product", "own_archive", "ai_proposal",
+]
 METHOD_WEIGHTS = {"rule": 1.0, "statistical_model": 0.8, "ml_model": 0.5, "llm": 0.3}
 
 
@@ -44,10 +58,10 @@ def _aware(value: str, name: str) -> datetime:
 
 
 class PaperRef(BaseModel):
-    """One specific version of one paper, as read."""
+    """One specific version of one paper, or of another written source, as read."""
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    source: Literal["arxiv", "ssrn", "journal", "other"]
+    source: SourceKind
     paper_id: str = Field(min_length=1, max_length=120)
     version: str = Field(min_length=1, max_length=20)
     title: str = Field(min_length=1, max_length=400)
@@ -90,6 +104,20 @@ class IdeaSpec(BaseModel):
     free_parameters: int = Field(ge=0, le=100)
     claimed_sharpe: float | None = None
     claimed_annual_turnover: float | None = Field(default=None, ge=0)
+    # Pretrained models or LLMs behind the signal. None = not stated, () = none.
+    models: tuple[PretrainedModel, ...] | None = Field(default=None, max_length=10)
+
+    def model_cutoff_unknown(self) -> bool:
+        """A model is behind the signal and nobody knows when it stopped learning."""
+        start = models_clean_from(self.models)
+        return start == NEVER or (self.method_kind == "llm" and start is None)
+
+    def holdout_start(self) -> date:
+        """First out-of-sample date: after the paper AND every model's training cutoff."""
+        if self.model_cutoff_unknown():
+            return NEVER
+        paper = self.paper.holdout_start()
+        return max(paper, models_clean_from(self.models) or paper)
 
     def fingerprint(self) -> str:
         """Same economic idea from a different paper or version -> same hash."""
@@ -161,7 +189,9 @@ def screen_ideas(
         pub = _aware(idea.paper.published_at, "published_at").date()
         if pub > asof:
             reasons.append("FUTURE_DATED")
-        holdout_days = (asof - idea.paper.holdout_start()).days
+        holdout_days = (asof - idea.holdout_start()).days
+        if idea.model_cutoff_unknown():
+            reasons.append("MODEL_CUTOFF_UNKNOWN")
         if holdout_days < policy.min_holdout_calendar_days:
             reasons.append("INSUFFICIENT_POST_PUBLICATION_HISTORY")
         missing = sorted({d.strip().lower() for d in idea.required_datasets} - available)

@@ -44,6 +44,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..research.model_training import NewsScoring, PretrainedModel
 from ..research.papers.intake import IdeaSpec, PaperRef
 from ..research.papers.sandbox import SANDBOX_PACKAGE
 
@@ -93,8 +94,9 @@ def _check_id(value: str, name: str) -> None:
         raise ValueError(f"{name} must be a lower-case slug")
 
 
-def canonical_sha256(model: BaseModel) -> str:
-    raw = json.dumps(model.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+def canonical_sha256(model: BaseModel, *, drop: tuple[str, ...] = ()) -> str:
+    body = {k: v for k, v in model.model_dump(mode="json").items() if k not in drop}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -183,12 +185,19 @@ class PaperDigest(BaseModel):
     extractor_id: str = Field(min_length=1, max_length=120)
     extracted_at: str
     reviewed_by: str | None = Field(default=None, max_length=120)
+    # The LLM that read the paper, at its exact version. None = not recorded.
+    extractor_model: PretrainedModel | None = None
 
     @model_validator(mode="after")
     def _check(self):
         ids = [c.concept_id for c in self.concepts]
         if len(ids) != len(set(ids)):
             raise ValueError("concept ids must be unique within a digest")
+        if self.extractor_model is not None:
+            if self.extracted_by == "human":
+                raise ValueError("a digest written by a person has no extractor model")
+            if self.extractor_model.used_for != "source_digest":
+                raise ValueError("an extractor model is used for 'source_digest'")
         if _aware(self.extracted_at, "extracted_at") < _aware(
             self.paper.retrieved_at, "paper.retrieved_at"
         ):
@@ -202,7 +211,8 @@ class PaperDigest(BaseModel):
         raise KeyError(concept_id)
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when absent, so digests from before this field hash as they did.
+        return canonical_sha256(self, drop=() if self.extractor_model else ("extractor_model",))
 
 
 # -- strategy spec ---------------------------------------------------------
@@ -289,6 +299,9 @@ class StrategySpec(BaseModel):
     overlay_with: str | None = None
     overlay_weight: float | None = Field(default=None, gt=0, le=1)
     lineage: Lineage
+    # Every pretrained model or LLM whose output feeds the signal, also one that
+    # scored the news or the beliefs it reads. None = not stated, () = none.
+    models: tuple[PretrainedModel, ...] | None = Field(default=None, max_length=10)
 
     @model_validator(mode="after")
     def _check(self):
@@ -323,7 +336,8 @@ class StrategySpec(BaseModel):
         )
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when not stated, so specs from before this field hash as they did.
+        return canonical_sha256(self, drop=() if self.models is not None else ("models",))
 
     def to_idea_spec(self, digest: PaperDigest) -> IdeaSpec:
         """The daily paper run's view of this spec, for its screen and trial ledger."""
@@ -346,6 +360,7 @@ class StrategySpec(BaseModel):
             asset_universe=self.universe,
             rebalance_days=self.rebalance_days,
             free_parameters=self.free_parameters,
+            models=self.models,
         )
 
 
@@ -357,6 +372,14 @@ class StrategyReturns(BaseModel):
 
     ``gross`` is the return before trading costs, ``turnover`` the traded
     fraction of capital that day; net = gross - turnover * cost_bps / 1e4.
+
+    ``exposure`` is the net weight (longs minus shorts) that earned that day's
+    return. It is optional, but a candidate without it can't be credited with
+    an edge in one condition (``conditions``, exploration/2): holding more in
+    that condition would look the same.
+
+    ``news_scoring`` says who scored the news behind the signal. Give it for a
+    strategy that reads news (``papers.simulation.news_scoring`` counts it).
     """
 
     model_config = _FROZEN
@@ -366,6 +389,7 @@ class StrategyReturns(BaseModel):
     dates: tuple[str, ...]
     gross: tuple[float, ...]
     turnover: tuple[float, ...]
+    exposure: tuple[float, ...] | None = None
     cost_bps: float = Field(ge=0, le=1000)
     evidence_kind: EvidenceKind = "synthetic"
     engine: str = Field(min_length=1, max_length=120)
@@ -373,12 +397,15 @@ class StrategyReturns(BaseModel):
     spec_sha256: str = ""
     data_panel_sha256: str = ""
     lineage_sha256: str = ""
+    news_scoring: NewsScoring | None = None
 
     @model_validator(mode="after")
     def _check(self):
         _check_id(self.strategy_id, "strategy_id")
         if not (len(self.dates) == len(self.gross) == len(self.turnover)):
             raise ValueError("returns must be aligned to dates")
+        if self.exposure is not None and len(self.exposure) != len(self.dates):
+            raise ValueError("exposure must be aligned to dates")
         _iso_dates(self.dates, "dates")
         if any(r < -1 for r in self.gross):
             raise ValueError("returns below -100% are not realizable")
@@ -405,7 +432,9 @@ class StrategyReturns(BaseModel):
         return g - t * self.cost_bps / 1e4
 
     def sha256(self) -> str:
-        return canonical_sha256(self)
+        # Left out when absent, so series from before a field hash as they did.
+        return canonical_sha256(self, drop=tuple(
+            f for f in ("exposure", "news_scoring") if getattr(self, f) is None))
 
 
 class ProductionStrategy(BaseModel):
@@ -421,6 +450,8 @@ class ProductionStrategy(BaseModel):
     book_weight: float = Field(ge=0, le=1)
     approved_at: str
     returns: StrategyReturns
+    # A made-up book. It is reported and decides nothing (docs/research/stand-ins.md).
+    synthetic: bool = False
 
     @model_validator(mode="after")
     def _check(self):

@@ -49,7 +49,41 @@ Policy versions. ``paper-fate/1`` is the rule above. ``paper-fate/2``
   Step 3 for an overlay: the growth shortfall must stay inside the margin
   at the stressed cost, or it is COST_FRAGILE.
 
-``paper-fate/1`` recommendations keep their version; nothing is re-decided.
+``paper-fate/3`` (docs/research/skill-checks.md, decided 2026-12-23) keeps every
+number of ``paper-fate/2`` and adds one step after it: the fake-skill checks
+(``papers.skill``) can stop an approval. INTEGRATE or KEEP_INDEPENDENT becomes
+DISCARD when ``no_change``, ``shuffled`` or ``simplest`` failed, and, with
+``check_not_run="blocks"``, also when one of them was not run. A check that does
+not apply stops nothing, so risk overlays are judged as in ``paper-fate/2``. The
+checks need the positions behind the returns, so they run after ``decide``:
+``papers.skill.apply_checks`` is the step, and ``papers.approval`` refuses a
+``paper-fate/3`` approval that did not go through it.
+
+A made-up main book (``EvidenceBundle.main_is_synthetic``, docs/research/stand-ins.md)
+decides nothing. Steps 5 to 7 ask how the candidate fits the main book, and a
+made-up one can't say, so a standalone edge is KEEP_INDEPENDENT with
+SYNTHETIC_MAIN_BOOK among its reasons: never INTEGRATE, never
+REDUNDANT_WITH_MAIN. The numbers against that book are still reported.
+
+``paper-fate/4`` (docs/research/no-main-book.md, 2026-12-23) is ``paper-fate/3``
+with one change: a main book that nobody supplied (``main_is_absent``) decides
+nothing either. Before, its place was taken by zeros. Against zeros steps 5 to 7
+only measure the candidate itself: it "improves" them whenever it makes money, and
+"deepens their drawdown" past the limit when its own drawdown is past about 20%,
+which was then called REDUNDANT_WITH_MAIN. Now a standalone edge is
+KEEP_INDEPENDENT with NO_MAIN_BOOK among its reasons. A book that was supplied is
+judged as before, also one that happens to be flat.
+
+``paper-fate/5`` (docs/research/news-sources-and-scoring.md, 2026-12-24) is
+``paper-fate/4`` with one more reason why evidence can't be judged. A model that
+scored a story after the moment the story counts from may have known what the
+price did next. When the evidence says that its signal read such stories
+(``news_scoring.after_the_fact``) the answer is DISCARD with
+NEWS_SCORED_AFTER_THE_FACT first, whatever the numbers are. Like
+INSUFFICIENT_HOLDOUT it says "not tested", not "does not work". Evidence without
+the statement is judged as before.
+
+Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
 always False). INTEGRATE and KEEP_INDEPENDENT need a human approval
@@ -67,8 +101,9 @@ from enum import StrEnum
 from typing import Literal
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from ..model_training import NewsScoring
 from ..selection_bias import (
     block_bootstrap_pvalue,
     cost_stress,
@@ -78,6 +113,7 @@ from ..selection_bias import (
     paired_block_bootstrap_pvalue,
     sharpe_moments,
 )
+from ..skill_contracts import SkillPanel
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
@@ -87,12 +123,17 @@ class Fate(StrEnum):
     DISCARD = "discard"
 
 
-FATE_VERSIONS = ("paper-fate/1", "paper-fate/2")
+FATE_VERSIONS = (
+    "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4", "paper-fate/5")
+# Versions under which an approval must have been through the fake-skill checks.
+CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4", "paper-fate/5")
 
 
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    version: Literal["paper-fate/1", "paper-fate/2"] = "paper-fate/2"
+    version: Literal[
+        "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4",
+        "paper-fate/5"] = "paper-fate/5"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -103,10 +144,43 @@ class FatePolicy(BaseModel):
     block_days: int = Field(default=21, ge=1)
     n_boot: int = Field(default=2000, ge=199, le=20_000)
     seed: int = Field(default=0, ge=0)
-    # paper-fate/2 risk overlays: annual log growth an overlay may give up
+    # Risk overlays (from paper-fate/2): annual log growth an overlay may give up
     # against its volatility-matched comparator and still count as "same
     # return".
     overlay_growth_margin: float = Field(default=0.005, ge=0, le=0.05)
+    # From paper-fate/3 on: what a fake-skill check that was NOT RUN does to an approval.
+    # "blocks" stops it, as a failed check does; "allowed" lets it through with
+    # SKILL_CHECK_NOT_RUN among its reasons. A failed check stops it either way.
+    check_not_run: Literal["blocks", "allowed"] = "blocks"
+
+    @property
+    def judges_overlays(self) -> bool:
+        return self.version != "paper-fate/1"
+
+    @property
+    def checks_decide(self) -> bool:
+        return self.version in CHECKED_VERSIONS
+
+    @property
+    def absent_book_decides_nothing(self) -> bool:
+        return self.version in ("paper-fate/4", "paper-fate/5")
+
+    @property
+    def reads_news_scoring(self) -> bool:
+        return self.version == "paper-fate/5"
+
+    @model_validator(mode="after")
+    def _setting_has_a_reader(self):
+        if self.check_not_run != "blocks" and not self.checks_decide:
+            raise ValueError(f"{self.version} does not read check_not_run")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.checks_decide:  # earlier policies dump, and hash, as they did
+            out.pop("check_not_run", None)
+        return out
 
 
 class OverlayComparator(BaseModel):
@@ -154,9 +228,24 @@ class EvidenceBundle(BaseModel):
     # lineage may say post_publication_oos.
     evidence_kind: Literal["synthetic", "replication", "post_publication_oos"] = "synthetic"
     lineage_sha256: str = ""
-    # Present only for a risk overlay (paper-fate/2). Left out of the digest
+    # Present only for a risk overlay (from paper-fate/2). Left out of the digest
     # when absent, so bundles from before this field hash as they did.
     overlay_comparator: OverlayComparator | None = None
+    # Positions behind the series, for the fake-skill checks (``papers.skill``).
+    # Not part of the evidence digest: the checks record its own digest, and a
+    # checked recommendation carries that digest with their answers.
+    skill_panel: SkillPanel | None = None
+    # ``main`` is a stand-in for a book nobody supplied (``research.stand_ins``).
+    # Left out of the digest when false, so bundles from before hash as they did.
+    # The simulation bench does not set it: all of its evidence is synthetic.
+    main_is_synthetic: bool = False
+    # Nobody supplied a main book: ``main`` is zeros that stand for nothing. Read
+    # from paper-fate/4 on; left out of the digest when false. A book that was
+    # supplied and earned nothing is not absent.
+    main_is_absent: bool = False
+    # Who scored the news behind the signal. None = it reads none, or nobody said.
+    # Read from paper-fate/5 on; left out of the digest when None.
+    news_scoring: NewsScoring | None = None
 
     @model_validator(mode="after")
     def _aligned(self):
@@ -174,6 +263,8 @@ class EvidenceBundle(BaseModel):
             raise ValueError("turnover must be non-negative")
         if any(r < -1 for r in (*self.gross, *self.baseline, *self.main)):
             raise ValueError("returns below -100% are not realizable")
+        if self.main_is_absent and (self.main_is_synthetic or any(self.main)):
+            raise ValueError("an absent main book is neither made up nor has returns")
         if self.evidence_kind == "post_publication_oos" and not (
             _SHA256.fullmatch(self.lineage_sha256)
             and _SHA256.fullmatch(self.data_panel_sha256)
@@ -192,9 +283,15 @@ class EvidenceBundle(BaseModel):
         return self
 
     def sha256(self) -> str:
-        d = self.model_dump(mode="json")
+        d = self.model_dump(mode="json", exclude={"skill_panel"})
         if d.get("overlay_comparator") is None:
             d.pop("overlay_comparator", None)
+        if not self.main_is_synthetic:
+            del d["main_is_synthetic"]
+        if not self.main_is_absent:
+            del d["main_is_absent"]
+        if self.news_scoring is None:
+            del d["news_scoring"]
         raw = json.dumps(d, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -212,9 +309,11 @@ class Assessment(BaseModel):
     corr_with_main: float | None
     drawdown_worsening: float | None
     policy_version: str = ""
-    # Risk overlays only (paper-fate/2): max of the drawdown and growth
+    # Risk overlays only (from paper-fate/2): max of the drawdown and growth
     # p-values (both must hold); None for every other candidate.
     p_overlay: float | None = None
+    main_is_synthetic: bool = False
+    main_is_absent: bool = False
 
 
 class FateRecommendation(BaseModel):
@@ -324,9 +423,11 @@ def assess(
 ) -> Assessment:
     """Compute every statistic the fate rule needs. No decision here."""
     policy = policy or FatePolicy()
-    v2 = policy.version == "paper-fate/2"
-    overlay = v2 and ev.overlay_comparator is not None
+    v2 = policy.version != "paper-fate/1"
+    overlay = policy.judges_overlays and ev.overlay_comparator is not None
     hard = []
+    if policy.reads_news_scoring and ev.news_scoring and ev.news_scoring.after_the_fact:
+        hard.append("NEWS_SCORED_AFTER_THE_FACT")
     n = len(ev.dates)
     if n < policy.min_holdout_days:
         hard.append("INSUFFICIENT_HOLDOUT")
@@ -434,6 +535,8 @@ def assess(
         drawdown_worsening=dd_worse,
         policy_version=policy.version,
         p_overlay=p_overlay,
+        main_is_synthetic=ev.main_is_synthetic,
+        main_is_absent=ev.main_is_absent,
     )
 
 
@@ -470,13 +573,18 @@ def decide(
     policy: FatePolicy | None = None,
     now: str | None = None,
 ) -> FateRecommendation:
-    """Apply the fate rule to one assessment with family-adjusted p-values."""
+    """Apply the fate rule to one assessment with family-adjusted p-values.
+
+    From ``paper-fate/3`` on this is the fate before the fake-skill checks; put it
+    through ``papers.skill.apply_checks``.
+    """
     policy = policy or FatePolicy()
     if a.policy_version and a.policy_version != policy.version:
         raise ValueError(
             f"assessment made under {a.policy_version}, decided under {policy.version}")
     reasons: list[str] = list(a.hard_fail)
     dsr = (a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0
+    no_book = a.main_is_absent and policy.absent_book_decides_nothing
     standalone = (
         not reasons and dsr >= policy.dsr_min and p_standalone_adj < policy.alpha
     )
@@ -494,6 +602,9 @@ def decide(
             reasons.append("DEFLATED_SHARPE_BELOW_BAR")
         if p_standalone_adj >= policy.alpha:
             reasons.append("NOT_BETTER_THAN_B1_BASELINE")
+    elif a.main_is_synthetic or no_book:  # nothing to compare it with
+        fate = Fate.KEEP_INDEPENDENT
+        reasons.append("STANDALONE_EDGE")
     elif (
         p_incremental_adj < policy.alpha
         and a.drawdown_worsening is not None
@@ -517,6 +628,14 @@ def decide(
     if a.p_overlay is not None:
         metrics["p_overlay_raw"] = a.p_overlay
         metrics["p_overlay_holm"] = p_overlay_adj
+    if a.main_is_synthetic:
+        metrics["main_is_synthetic"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("SYNTHETIC_MAIN_BOOK")
+    if no_book:
+        metrics["main_is_absent"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("NO_MAIN_BOOK")
     return FateRecommendation(
         candidate_id=a.candidate_id,
         paper_key=a.paper_key,
@@ -539,7 +658,7 @@ def decide_family(
     """Holm-adjust each p-value family across the day's candidates, then decide.
 
     Families: standalone edge and incremental value (return candidates), and
-    under paper-fate/2 the overlay test (risk overlays only).
+    from paper-fate/2 on the overlay test (risk overlays only).
     """
     if not assessments:
         return []

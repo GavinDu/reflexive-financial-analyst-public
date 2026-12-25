@@ -239,8 +239,28 @@ class Registry:
         """
         return [c for c in self.list(status="promoted") if not live_binding_problems(c, store)]
 
+    def record_try(self, record: dict) -> None:
+        """Log a version whose returns were seen outside a registered run.
+
+        Quick looks, runs by an AI and tests made before this ledger existed all
+        spend the multiple-testing budget. ``record`` is a
+        ``reflexive.ideas.contracts.TryRecord`` as JSON. A try that a registered
+        candidate already covers names it in ``candidate_id`` and is not counted
+        twice. The same ``try_id`` cannot be logged twice.
+        """
+        try_id = record.get("try_id")
+        if not try_id:
+            raise ValueError("a try needs a try_id")
+        if any(e.get("event") == "try" and e.get("try_id") == try_id
+               for e in self.trial_events()):
+            raise ValueError(f"try {try_id!r} is already in the ledger")
+        self.append_trial_event({**record, "event": "try"})
+
     def trial_count(self) -> int:
-        """Total candidates EVER registered (the multiple-testing budget).
+        """Total strategies EVER tried (the multiple-testing budget).
+
+        Every registered candidate, plus every logged try that no registered
+        candidate covers.
 
         With k trials at a 5% gate, ~k/20 false promotions are expected;
         promotion reports must cite this count so a lucky 1-in-20
@@ -248,8 +268,16 @@ class Registry:
         append-only ledger; registries from before the ledger fall back to
         counting candidate files.
         """
-        registered = sum(1 for e in self.trial_events() if e.get("event") == "registered")
-        return max(registered, len(self.list()))
+        events = self.trial_events()
+        ids = {e.get("candidate_id") for e in events if e.get("event") == "registered"}
+        files = {c.id for c in self.list()}
+        extra = {
+            e["try_id"]
+            for e in events
+            if e.get("event") == "try" and e.get("candidate_id") not in (ids | files)
+        }
+        registered = sum(1 for e in events if e.get("event") == "registered")
+        return max(registered, len(files)) + len(extra)
 
     def trial_sharpes(self) -> list[float]:
         """Per-period OOS Sharpe of every recorded evaluation."""

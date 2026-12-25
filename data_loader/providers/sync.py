@@ -16,6 +16,7 @@ from data_loader.news import NewsDB, NewsEvent
 
 from .contract import DataProvider, ProviderError, descriptor_for, select_snapshots_asof
 from .schema import RecordKind
+from .stories import earlier_copies
 
 
 @dataclass
@@ -27,6 +28,8 @@ class NewsSyncReport:
     snapshots_superseded: list[str] = field(default_factory=list)
     partial_snapshots: list[str] = field(default_factory=list)
     events_read: int = 0
+    # Stories another source had already delivered; not stored a second time.
+    events_repeated: int = 0
     events_submitted: int = 0
 
     def as_dict(self) -> dict[str, Any]:
@@ -51,6 +54,10 @@ def sync_news_to_db(
     an event becomes the latest revision. NewsDB stamps each revision with
     its own ingestion clock and skips byte-identical repeats, so re-running a
     sync is idempotent.
+
+    A story that a second source delivers under another ``dedup_key`` is left
+    out (``stories.earlier_copies``); under the same key it is a revision. With
+    ``since``, only the snapshots read are compared, not the store.
     """
     descriptor = descriptor_for(provider, dataset_id)
     if descriptor.record_kind is not RecordKind.NEWS_EVENT:
@@ -76,6 +83,11 @@ def sync_news_to_db(
         events = [r for r in snapshot.records if isinstance(r, NewsEvent)]
         report.events_read += len(events)
         batch.extend(events)
+    copies = earlier_copies(batch)
+    kept = [e for e, i in zip(batch, copies, strict=True)
+            if i is None or batch[i].dedup_key == e.dedup_key]
+    report.events_repeated = len(batch) - len(kept)
+    batch = kept
     if batch:
         db.upsert_many(batch)
         report.events_submitted = len(batch)

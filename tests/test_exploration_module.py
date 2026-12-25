@@ -35,6 +35,7 @@ from reflexive.exploration.policy import EvolutionPolicy, ExplorationPolicy
 from reflexive.exploration.schemas import export_json_schemas
 from reflexive.research.papers.fates import FatePolicy
 from reflexive.research.papers.intake import PaperRef, screen_ideas
+from reflexive.research.skill_contracts import SimplestInput, SkillPanel
 
 REPO = Path(__file__).resolve().parents[1]
 H = "a" * 64
@@ -147,10 +148,13 @@ def _conditions(dates=DATES, regime=REGIME):
 
 
 def _returns(sid, role, gross, *, dates=DATES, kind="post_publication_oos", spec=None,
-             turnover=0.1):
+             turnover=0.1, exposure=1.0):
+    if isinstance(exposure, float):
+        exposure = (exposure,) * len(dates)
     return StrategyReturns(
         strategy_id=sid, role=role, dates=dates, gross=tuple(float(x) for x in gross),
-        turnover=tuple([turnover] * len(dates)), cost_bps=1.0, evidence_kind=kind,
+        turnover=tuple([turnover] * len(dates)), cost_bps=1.0,
+        exposure=exposure if role == "candidate" else None, evidence_kind=kind,
         engine="test-engine", engine_config_sha256=H,
         spec_sha256=spec.sha256() if spec else "",
         data_panel_sha256=H if kind == "post_publication_oos" else "",
@@ -184,7 +188,7 @@ def _world(seed=0, calm=0.0, stress=0.0, edge=0.0, n=N_DAYS):
 
 
 def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DATES,
-         texts=None, digests=None, runner=None, conditions=None, library=()):
+         texts=None, digests=None, runner=None, conditions=None, library=(), panels=False):
     spec = spec or _spec()
     digest = _digest()
     digests = digests if digests is not None else {digest.paper.key: digest}
@@ -202,8 +206,19 @@ def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DA
         production=[_prod("prod-macro", p1, dates=dates), _prod("prod-news", p2, dates=dates)],
         conditions=conditions if conditions is not None else [_conditions(dates)],
         library=library, policy=POLICY, now=NOW,
+        skill_panels={spec.spec_id: _switching(spec, cand, dates)} if panels else None,
     )
     return report, calls
+
+
+def _switching(spec, gross, dates=DATES):
+    """Positions that earn ``gross`` by being on the right side of a coin flip each day."""
+    side = np.random.default_rng(77).choice([-1.0, 1.0], len(gross))
+    return SkillPanel(
+        strategy_id=spec.spec_id, spec_sha256=spec.sha256(), dates=dates, instruments=("X",),
+        positions=tuple((float(s),) for s in side),
+        asset_returns=tuple((float(x),) for x in np.asarray(gross) * side),
+        simplest=SimplestInput(description="itself", is_whole_signal=True))
 
 
 # -- grounding -------------------------------------------------------------------
@@ -283,7 +298,7 @@ def test_strong_independent_edge_is_a_candidate_for_approval():
     cand, base, p1, _ = _world(edge=0.0015)
     rng = np.random.default_rng(9)
     p2 = rng.normal(0.0002, 0.006, len(cand))
-    report, _ = _run(cand, base, p1, p2)
+    report, _ = _run(cand, base, p1, p2, panels=True)
     v = report.verdicts[0]
     assert v.decision == "candidate_for_approval", v.reason_codes
     assert v.requires_human_approval
@@ -462,7 +477,7 @@ def test_baseline_can_be_given_per_spec():
 
 
 def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
-    """paper-fate/2: a spec with a comparator is judged as an overlay against it."""
+    """From paper-fate/2 on, a spec with a comparator is judged as an overlay against it."""
     rng = np.random.default_rng(11)
     book = rng.normal(0.0004, 0.01, N_DAYS)
     _, _, p1, _ = _world()
@@ -480,7 +495,8 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
     report = explore(overlay_comparators={spec.spec_id: comp}, **common)
     v = report.verdicts[0]
-    assert v.unconditional["policy_version"] == "paper-fate/2"
+    assert v.unconditional["policy_version"] == "paper-fate/5"
+    assert v.skill_checks.no_change.status == "not_applicable"
     assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
     assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)
     assert "OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL" in v.reason_codes
@@ -493,3 +509,112 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     bad = explore(overlay_comparators={spec.spec_id: other_cost}, **common)
     assert bad.verdicts[0].decision == "reject"
     assert "OVERLAY_COMPARATOR_MISMATCH" in bad.verdicts[0].reason_codes
+
+
+# -- exploration/2: exposure matched inside each condition bucket ------------------
+
+CALM = np.array([r == "calm" for r in REGIME])
+
+
+def _sized_book(calm=1.0, stress=0.5, seed=4):
+    """A basket held in two sizes: no timing inside a bucket, no selection, no cost."""
+    basket = np.random.default_rng(seed).normal(0.0, 0.004, N_DAYS)
+    basket += 0.0008 - basket.mean()  # the market pays the same in both states
+    held = np.where(CALM, calm, stress)
+    return held * basket, held.mean() * basket, tuple(float(x) for x in held)
+
+
+def _buckets(cand, base, exposure, version="exploration/2"):
+    spec, digest = _spec(), _digest()
+    _, _, p1, _ = _world()
+    report = explore(
+        asof=date(2026, 12, 19), specs=[spec], digests={digest.paper.key: digest},
+        paper_texts={digest.paper.key: PAPER_TEXT},
+        run_backtest=lambda s: _returns(s.spec_id, "candidate", cand, spec=s, turnover=0.0,
+                                        exposure=exposure),
+        baseline=_returns("b1", "baseline", base, turnover=0.0),
+        production=[_prod("prod-macro", p1)], conditions=[_conditions()],
+        policy=ExplorationPolicy(version=version, n_boot=499, fate=FatePolicy(
+            version="paper-fate/2", n_boot=499)), now=NOW,
+    )
+    v = report.verdicts[0]
+    return v, {b.value: b for b in v.conditions}
+
+
+def test_holding_more_in_calm_markets_is_not_an_edge_there():
+    cand, base, held = _sized_book()
+    old, was = _buckets(cand, base, held, "exploration/1")
+    assert was["calm"].status == "supports"
+    assert "CONDITIONAL_EDGE_ONLY" in old.reason_codes
+    new, now = _buckets(cand, base, held)
+    assert now["calm"].status == "neutral"
+    assert now["calm"].mean_exposure == pytest.approx(1.0)
+    assert now["calm"].baseline_scale == pytest.approx(1.0 / np.mean(held))
+    assert now["calm"].mean_excess_daily == pytest.approx(0.0, abs=1e-12)
+    assert "CONDITIONAL_EDGE_ONLY" not in new.reason_codes
+    assert new.policy_version == "exploration/2"
+    # The whole-window decision does not depend on the version.
+    assert new.unconditional["evidence_sha256"] == old.unconditional["evidence_sha256"]
+
+
+def test_a_real_edge_in_one_condition_still_counts_at_matched_exposure():
+    cand, base, held = _sized_book()
+    noise = np.random.default_rng(8).normal(0.0, 0.002, N_DAYS)
+    _, b = _buckets(cand + noise + np.where(CALM, 0.001, 0.0), base, held)
+    assert b["calm"].status == "supports" and b["stress"].status != "supports"
+
+
+def test_an_undeclared_exposure_is_unmatched_and_never_a_support():
+    cand, base, _ = _sized_book()
+    v, b = _buckets(cand, base, None)
+    assert b["calm"].status == "unmatched"
+    assert b["calm"].mean_exposure is None and b["calm"].baseline_scale is None
+    assert v.decision != "evolve_and_retest"
+    assert not any(c.basis == "tested" for c in v.preconditions)
+    assert any(c.values == ("calm",) and "could not be matched" in c.text for c in v.untested)
+
+
+def test_a_cash_baseline_only_matches_a_neutral_bucket():
+    cand, _, _ = _sized_book()
+    cash = np.zeros(N_DAYS)
+    # Neutral on average, but net long when markets are calm and rising.
+    tilted = tuple(np.where(CALM, 0.5, -0.5).tolist())
+    assert _buckets(cand, cash, tilted)[1]["calm"].status == "unmatched"
+    assert _buckets(cand, cash, (0.0,) * N_DAYS)[1]["calm"].status == "supports"
+
+
+def test_scaled_baseline_pays_its_cost_at_any_sign_of_exposure():
+    """Short in one bucket: the matched baseline is a short basket that still pays costs."""
+    from reflexive.exploration._align import align
+    from reflexive.exploration.conditions import analyse_conditions
+    held = np.where(CALM, 1.0, -0.5)
+    spec = _spec()
+    c = _returns(spec.spec_id, "candidate", [0.0] * N_DAYS, spec=spec, turnover=0.0,
+                 exposure=tuple(held.tolist()))
+    al = align(c, _returns("b1", "baseline", [0.001] * N_DAYS, turnover=1.0), [])
+    b = {x.value: x for x in analyse_conditions(al, [_conditions()], POLICY)}
+    for value, e in (("calm", 1.0), ("stress", -0.5)):
+        k = e / held.mean()
+        assert b[value].baseline_scale == pytest.approx(k)
+        assert b[value].mean_excess_daily == pytest.approx(-(k * 0.001 - abs(k) * 1e-4))
+
+
+def test_series_and_verdicts_from_before_the_exposure_field_keep_their_hash():
+    spec = _spec()
+    r = _returns(spec.spec_id, "candidate", [0.0] * 3, dates=DATES[:3], spec=spec, exposure=None)
+    body = r.model_dump(mode="json")
+    body.pop("exposure"), body.pop("news_scoring")
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    assert r.sha256() == hashlib.sha256(raw).hexdigest()
+    assert r.model_copy(update={"exposure": (1.0, 1.0, 1.0)}).sha256() != r.sha256()
+    with pytest.raises(ValueError, match="exposure must be aligned"):
+        _returns(spec.spec_id, "candidate", [0.0] * 3, dates=DATES[:3], spec=spec, exposure=(1.0,))
+
+    cand, base, _ = _sized_book()
+    v, _ = _buckets(cand, base, None, "exploration/1")
+    old = v.model_dump(mode="json")
+    for b in old["conditions"]:
+        assert b.pop("mean_exposure") is None and b.pop("baseline_scale") is None
+    assert old.pop("skill_checks") is None and old.pop("model_exposure") is None
+    raw = json.dumps(old, sort_keys=True, separators=(",", ":")).encode()
+    assert v.sha256() == hashlib.sha256(raw).hexdigest()

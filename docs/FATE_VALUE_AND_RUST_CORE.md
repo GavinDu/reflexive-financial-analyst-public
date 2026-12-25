@@ -34,7 +34,7 @@ Why the tests stay: one final compounded number from about a year of sessions ca
 - `paper-fate/1` recommendations keep their version and stay valid; nothing is re-decided retroactively.
 - `exploration` reuses the fate rule, so it picks up `paper-fate/2` without its own change.
 
-**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `paper-fate/2` is the default `FatePolicy`, and `FatePolicy(version="paper-fate/1")` still gives the old rule. `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
+**Status (2026-12-21).** Implemented in `reflexive/research/papers/fates.py`; `FatePolicy(version="paper-fate/1")` still gives the old rule. Since `paper-fate/3` (2026-12-23) the fake-skill checks can stop an approval after the same numbers ([research/skill-checks.md](research/skill-checks.md)). Since `paper-fate/4` (2026-12-23) a main book that nobody supplied decides nothing in steps 5 to 7 ([research/no-main-book.md](research/no-main-book.md)). The default is now `paper-fate/5` (2026-12-24), where news that a model scored after the fact can't be judged on ([research/news-sources-and-scoring.md](research/news-sources-and-scoring.md)). `tests/test_fate_rule_v2.py` checks that the value metrics equal the product of `1 + r` and agree with `simulation.holding_value` (PR 128).
 
 ### Risk overlays (added 2026-12-21, part of `paper-fate/2`)
 
@@ -82,9 +82,13 @@ crates/
 
 **What changes in the build and CI.** The Python package keeps its current build. `crates/rfa-py` is built with maturin as its own wheel. CI gains a job that installs a Rust toolchain, builds the extension and runs the parity tests.
 
+**Status (2026-12-23): step 1 is done, and the port waits.** One 12-seed sweep (the 15 Dec news simulation: 2 worlds x 12 seeds x 3 ideas, one process) took 31 seconds. About 70% of that was two Python loops, `selection_bias.block_bootstrap_pvalue` and `skill_checks.slide_pvalue`, not the backtest or the value path, which were about 4%. The causal check took about 0.01 seconds per idea; only `regime_gate`, which fits its market states day by day, was slow (16 seconds). The slow loops are now rewritten in Python, and `tests/test_faster_loops.py` keeps the old ones as the reference. The sweep now takes about 8 seconds, and a Rust trial of the same two loops took about the same. Look at the port again if a run that is repeated often still takes over 10 minutes and most of that is number loops, or if intraday data comes in.
+
+**Status (2026-12-25): the core library is ported for coherence, not only speed.** The owner decided that the port does not wait on timings: its purpose is one coherent core library, implemented once in Rust (`crates/rfa-core`) and used through the PyO3 extension (`rfa_core_native`) and the batch CLI, so the core rules live in one place. The Python implementations stay the reference, pinned by parity tests, and the default when the extension is not built. Speed is a side result: computing the evaluator's world hash and holdings series once per world took the 500x20 sweep from 10.7 s to 7.6 s.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.
 2. Port the backtest and the compounded value path, with parity tests.
-3. Port the fate rule only after `paper-fate/2` has landed in Python, so the port has one reference.
+3. Port the fate rule only after `paper-fate/2` has landed in Python, so the port has one reference. The checks of `paper-fate/3` are a separate step after it (`papers.skill.apply_checks`).
 4. Ledgers, the snapshot reader and as-of selection, the allocator and tax follow if the timings justify them.

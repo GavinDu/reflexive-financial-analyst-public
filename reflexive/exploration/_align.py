@@ -20,6 +20,9 @@ class Aligned:
     production: dict[str, np.ndarray]
     book: np.ndarray
     dropped_candidate_days: int
+    baseline_gross: np.ndarray
+    # The candidate's net weight per day, when its flow declares it.
+    exposure: np.ndarray | None = None
     # Risk overlays only: the book under the sizing the overlay replaces.
     comparator_gross: np.ndarray | None = None
     comparator_turnover: np.ndarray | None = None
@@ -58,7 +61,11 @@ def align(
         common &= set(comparator.dates)
     dates = tuple(d for d in candidate.dates if d in common)
     g, t, net = _pick(candidate, common)
-    base = _pick(baseline, common)[2]
+    bg, _, base = _pick(baseline, common)
+    exposure = None
+    if candidate.exposure is not None:
+        exposure = np.array([e for d, e in zip(candidate.dates, candidate.exposure, strict=True)
+                             if d in common], dtype=float)
     prod = {p.strategy_id: _pick(p.returns, common)[2] for p in production}
     weights = book_weights(production)
     book = (
@@ -72,5 +79,6 @@ def align(
         dates=dates, gross=g, turnover=t, net=net, baseline=base,
         production=prod, book=np.asarray(book, dtype=float),
         dropped_candidate_days=len(candidate.dates) - len(dates),
+        baseline_gross=bg, exposure=exposure,
         comparator_gross=cg, comparator_turnover=ct,
     )

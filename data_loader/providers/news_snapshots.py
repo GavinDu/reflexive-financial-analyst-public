@@ -9,13 +9,20 @@ The data stays wherever the provider's checkout lives; this module only reads
 it, so the public repository never vendors any news. Point it at a local
 clone with ``root=...`` (or via a provider config entry, see
 :mod:`data_loader.providers.registry`).
+
+Snapshot ids. The id is the file name without ``.json``. A file kept under
+another day than the one in its name (a late collection of that day) gets the
+day added, ``<name>@YYYY-MM-DD``, because one late run writes the same name
+under many days. The id depends on the file's own path only, so it does not
+change when other files arrive.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -28,7 +35,9 @@ from .contract import ProviderError
 from .schema import (
     RECORD_SCHEMA_VERSIONS,
     DatasetDescriptor,
+    NewsScorer,
     RecordKind,
+    ScoringMethod,
     Snapshot,
     SnapshotManifest,
     SnapshotStatus,
@@ -48,6 +57,34 @@ _STATUS_MAP = {
     "partial": SnapshotStatus.PARTIAL,
     "partial_not_final": SnapshotStatus.PARTIAL,
 }
+
+# What scored the stories of each producer in the ``daily-news-data-1`` archive.
+# Its files don't say, so it is written down here; a file that does say (metadata
+# ``scorer``) wins. Checked on 2026-12-24: the archive's own scripts score the
+# four below "gpt" from word lists and article tone (tools/backfill_*.py), and
+# the "gpt" files have no script: GPT read, summed up and scored each story.
+_RULE = ScoringMethod.RULE
+PRODUCER_SCORERS: dict[str, NewsScorer] = {
+    "gpt": NewsScorer(method=ScoringMethod.MODEL, name="gpt"),
+    "google-news-rss": NewsScorer(method=_RULE, name="headline word list"),
+    "gdelt-doc-api": NewsScorer(method=_RULE, name="headline word list"),
+    "gdelt-gkg-backfill": NewsScorer(method=_RULE, name="article tone and word list"),
+    "gdelt-gkg-backfill-general": NewsScorer(
+        method=_RULE, name="article tone and word list"),
+}
+
+_STAMP = re.compile(r"_(\d{8})\d{6}[A-Z]?$")
+
+
+def _snapshot_id(path: Path) -> str:
+    """The file name, plus the folder's day when the name was stamped on another."""
+    day = "-".join(path.parts[-4:-1])
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        return path.stem
+    stamp = _STAMP.search(path.stem)
+    if stamp and stamp.group(1) == day.replace("-", ""):
+        return path.stem
+    return f"{path.stem}@{day}"
 
 
 def _git_head(root: Path) -> str | None:
@@ -86,7 +123,9 @@ class NewsSnapshotDirectoryProvider:
         visibility: Visibility | str = Visibility.PRIVATE,
         license_id: str = "unknown",
         source_revision: str | None = None,
+        producer_scorers: Mapping[str, NewsScorer | dict[str, Any]] | None = None,
     ):
+        """``producer_scorers`` adds to, or corrects, ``PRODUCER_SCORERS``."""
         self.root = Path(root).expanduser()
         if not self.root.is_dir():
             raise ProviderError(f"news snapshot root {self.root} is not a directory")
@@ -94,6 +133,9 @@ class NewsSnapshotDirectoryProvider:
         self.pattern = pattern
         self.license_id = license_id
         self.source_revision = source_revision or _git_head(self.root)
+        self._scorers = PRODUCER_SCORERS | {
+            k: NewsScorer.model_validate(v) for k, v in (producer_scorers or {}).items()
+        }
         self._descriptor = DatasetDescriptor(
             provider_id=provider_id,
             dataset_id=dataset_id,
@@ -107,6 +149,7 @@ class NewsSnapshotDirectoryProvider:
             cadence="daily",
         )
         self._cache: dict[str, tuple[SnapshotManifest, tuple[NewsEvent, ...]]] = {}
+        self._path_of: dict[str, Path] = {}  # from the last look at the tree
 
     # -- DataProvider -----------------------------------------------------
 
@@ -134,13 +177,14 @@ class NewsSnapshotDirectoryProvider:
 
     def read_snapshot(self, dataset_id: str, snapshot_id: str) -> Snapshot:
         self._require_dataset(dataset_id)
-        for path in self._paths():
-            if path.stem == snapshot_id:
-                manifest, events = self._load(path)
-                return Snapshot(
-                    descriptor=self._descriptor, manifest=manifest, records=events
-                )
-        raise ProviderError(f"no snapshot {snapshot_id!r} in {dataset_id!r}")
+        path = self._path_of.get(snapshot_id)
+        if path is None or not path.is_file():
+            self._paths()
+            path = self._path_of.get(snapshot_id)
+        if path is None:
+            raise ProviderError(f"no snapshot {snapshot_id!r} in {dataset_id!r}")
+        manifest, events = self._load(path)
+        return Snapshot(descriptor=self._descriptor, manifest=manifest, records=events)
 
     # -- internals --------------------------------------------------------
 
@@ -152,15 +196,18 @@ class NewsSnapshotDirectoryProvider:
 
     def _paths(self) -> list[Path]:
         paths = sorted(p for p in self.root.glob(self.pattern) if p.is_file())
-        stems = [p.stem for p in paths]
-        if len(stems) != len(set(stems)):
-            raise ProviderError("snapshot file names must be unique across the tree")
+        ids = [_snapshot_id(p) for p in paths]
+        if len(ids) != len(set(ids)):
+            twice = next(i for i in ids if ids.count(i) > 1)
+            raise ProviderError(f"two files have the snapshot id {twice!r}")
+        self._path_of = dict(zip(ids, paths, strict=True))
         return paths
 
     def _load(self, path: Path) -> tuple[SnapshotManifest, tuple[NewsEvent, ...]]:
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
-        cached = self._cache.get(path.stem)
+        snapshot_id = _snapshot_id(path)
+        cached = self._cache.get(snapshot_id)
         if cached is not None and cached[0].content_sha256 == digest:
             return cached
         where = path.relative_to(self.root).as_posix()
@@ -174,7 +221,6 @@ class NewsSnapshotDirectoryProvider:
         if not isinstance(events_raw, list):
             raise ProviderError(f"{where}: 'events' must be a list")
         meta: dict[str, Any] = document["metadata"]
-        snapshot_id = path.stem
         events = tuple(
             self._event(item, i, snapshot_id, where) for i, item in enumerate(events_raw)
         )
@@ -186,6 +232,10 @@ class NewsSnapshotDirectoryProvider:
         backfill = meta.get("backfill", False)
         if not isinstance(backfill, bool):
             raise ProviderError(f"{where}: metadata 'backfill' must be true or false")
+        producer = meta.get("producer")
+        scorer = meta.get("scorer")
+        if scorer is None and isinstance(producer, str):
+            scorer = self._scorers.get(producer)
         native = str(meta.get("status", ""))
         status = (
             SnapshotStatus.EMPTY
@@ -208,6 +258,8 @@ class NewsSnapshotDirectoryProvider:
                 source_status=dict(meta.get("source_status") or {}),
                 limitations=tuple(str(x) for x in meta.get("limitations") or ()),
                 backfill=backfill,
+                producer=producer,
+                scorer=scorer,
             )
             # Validate the window/knowledge-time invariants once, here.
             Snapshot(descriptor=self._descriptor, manifest=manifest, records=events)

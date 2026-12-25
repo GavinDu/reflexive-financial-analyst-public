@@ -12,6 +12,9 @@ One run:
    Data access lives in the evaluator, so this module has no data-layer
    dependency.
 4. Assess every candidate, Holm-adjust across the day's family, decide fates.
+   Then run the four fake-skill checks (``skill``) on each fate. They are
+   written into the candidate's report. From ``paper-fate/3`` on they can turn an
+   approval into DISCARD; under earlier versions they change no fate.
 5. Write each candidate's frozen report (with the recommendation and its
    hash) and an append-only run manifest.
 
@@ -26,11 +29,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
+from ..model_training import model_exposure
 from ..registry import Candidate, Registry, module_source_sha256
 from ..selection_bias import trial_sharpe_variance
+from ..skill_contracts import SkillChecks
 from .errors import EvaluationRejected
 from .fates import (
     Assessment,
@@ -43,6 +48,7 @@ from .fates import (
 )
 from .intake import IdeaSpec, ScreenPolicy, screen_ideas
 from .sandbox import check_target
+from .skill import apply_checks, run_skill_checks
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,9 @@ class DailyRunResult:
     recommendations: list[FateRecommendation]
     manifest_sha256: str
     live_effect: bool = False
+    # Behind each evaluated candidate's fate, by candidate id; ``decides`` says
+    # whether the fate policy read them.
+    skill_checks: dict[str, SkillChecks] = field(default_factory=dict)
 
 
 def _sandbox_discard(cid: str, paper_key: str, problems: list[str], now: str,
@@ -104,7 +113,7 @@ def run_daily(
     )
     selected = [i for i, r in zip(ideas, screened, strict=True) if r.selected]
 
-    pending: list[tuple[Candidate, EvidenceBundle]] = []
+    pending: list[tuple[Candidate, EvidenceBundle, IdeaSpec]] = []
     early: list[tuple[Candidate, FateRecommendation]] = []
     for idea in selected:
         build = build_candidate(idea)
@@ -131,25 +140,48 @@ def run_daily(
             raise ValueError("evaluator returned evidence for a different candidate")
         if ev.holdout_start < idea.paper.holdout_start().isoformat():
             raise ValueError("evaluator used data from inside the paper's own sample")
-        pending.append((cand, ev))
+        if ev.holdout_start < idea.holdout_start().isoformat():
+            raise ValueError("evaluator used data that a model behind the signal "
+                             "may have been trained on")
+        pending.append((cand, ev, idea))
 
     n_trials = max(registry.trial_count(), 1)
     prior = registry.trial_sharpes()
     assessed: list[tuple[Candidate, Assessment, EvidenceBundle]] = []
-    for cand, ev in pending:
+    variances: list[float] = []
+    for cand, ev, _ in pending:
         var = trial_sharpe_variance(prior, max(len(ev.dates), 2))
+        variances.append(var)
         assessed.append((cand, assess(ev, n_trials=n_trials,
                                       trial_sharpe_variance=var, policy=fate_policy), ev))
     recs = decide_family([a for _, a, _ in assessed], policy=fate_policy, now=now)
+    family = sum(1 for _, a, _ in assessed if a.p_overlay is None)
 
     out: list[FateRecommendation] = []
-    for (cand, a, ev), rec in zip(assessed, recs, strict=True):
-        _write(registry, cand, rec, extra={"evidence": {
+    skill: dict[str, SkillChecks] = {}
+    for (cand, a, ev), (_, _, idea), rec, var in zip(
+            assessed, pending, recs, variances, strict=True):
+        skill[cand.id] = run_skill_checks(
+            decision=rec.fate.value, approving=rec.fate != Fate.DISCARD,
+            otherwise=Fate.DISCARD.value, dates=ev.dates, gross=ev.gross,
+            turnover=ev.turnover, baseline=ev.baseline, cost_bps=ev.cost_bps,
+            n_trials=n_trials, trial_sharpe_variance=var, family_size=family,
+            fate_policy=fate_policy, panel=ev.skill_panel, overlay=a.p_overlay is not None,
+        )
+        rec = apply_checks(rec, skill[cand.id])
+        _write(registry, cand, rec, extra={
+            "skill_checks": skill[cand.id].model_dump(mode="json"),
+            "model_exposure": model_exposure(
+                idea.models, ev.dates, needs_model=idea.method_kind == "llm",
+            ).model_dump(mode="json"),
+            "evidence": {
             "sha256": ev.sha256(), "holdout_start": ev.holdout_start,
             "n_days": len(ev.dates), "data_panel_sha256": ev.data_panel_sha256,
             "data_vintage_asof": ev.data_vintage_asof,
             "evidence_kind": ev.evidence_kind,
-            "lineage_sha256": ev.lineage_sha256}})
+            "lineage_sha256": ev.lineage_sha256},
+            **({"news_scoring": ev.news_scoring.model_dump(mode="json")}
+               if ev.news_scoring is not None else {})})
         sr = (a.metrics.get("deflated_sharpe") or {}).get("sharpe")
         registry.append_trial_event({"event": "evaluated", "candidate_id": cand.id,
                                      "engine": "paper-evidence", "sharpe": sr,
@@ -182,7 +214,7 @@ def run_daily(
         fh.write(json.dumps({"run_id": run_id, "sha256": digest, **manifest},
                             sort_keys=True, default=str) + "\n")
     return DailyRunResult(run_id=run_id, asof=asof.isoformat(), screened=screened,
-                          recommendations=out, manifest_sha256=digest)
+                          recommendations=out, manifest_sha256=digest, skill_checks=skill)
 
 
 def _write(registry: Registry, cand: Candidate, rec: FateRecommendation, extra: dict):

@@ -220,7 +220,7 @@
     },
     "PaperRef": {
       "additionalProperties": false,
-      "description": "One specific version of one paper, as read.",
+      "description": "One specific version of one paper, or of another written source, as read.",
       "properties": {
         "content_sha256": {
           "title": "Content Sha256",
@@ -249,7 +249,17 @@
             "arxiv",
             "ssrn",
             "journal",
-            "other"
+            "other",
+            "working_paper",
+            "official_report",
+            "market_calendar",
+            "filing",
+            "dataset",
+            "practitioner",
+            "forum",
+            "product",
+            "own_archive",
+            "ai_proposal"
           ],
           "title": "Source",
           "type": "string"
@@ -278,6 +288,72 @@
         "content_sha256"
       ],
       "title": "PaperRef",
+      "type": "object"
+    },
+    "PretrainedModel": {
+      "additionalProperties": false,
+      "description": "One pretrained model or LLM, at one exact version, and when it was trained.",
+      "properties": {
+        "dates_from": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Dates From",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "release_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Release Date"
+        },
+        "training_cutoff": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Training Cutoff"
+        },
+        "used_for": {
+          "enum": [
+            "signal",
+            "news_digest",
+            "belief",
+            "source_digest",
+            "idea"
+          ],
+          "title": "Used For",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "used_for"
+      ],
+      "title": "PretrainedModel",
       "type": "object"
     },
     "SourceSpan": {
@@ -337,6 +413,17 @@
       "minLength": 1,
       "title": "Extractor Id",
       "type": "string"
+    },
+    "extractor_model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PretrainedModel"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "paper": {
       "$ref": "#/$defs/PaperRef"

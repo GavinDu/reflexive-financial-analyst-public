@@ -11,11 +11,22 @@ Decision, in order:
    the window an evolved spec was discovered on      -> ``reject``
 2. Evidence grade ``synthetic``                      -> ``insufficient_evidence``
    (the run checks mechanics only; nothing about the market follows)
+   A pretrained model behind the signal that may have been trained on any of
+   the evidence days, or whose training cutoff is unknown
+                                                     -> ``insufficient_evidence``
+   (the error can go either way, so it neither passes nor fails; a spec that
+   states no model is judged as before, and its verdict says so)
+   From ``exploration/5`` on also news behind the signal that a model scored
+   after the moment it counts from
 3. Not enough holdout days                           -> ``insufficient_evidence``
 4. The paper's own effect does not replicate         -> ``reject``
 5. Fate INTEGRATE or KEEP_INDEPENDENT                -> ``candidate_for_approval``
    (only with ``post_publication_oos`` evidence; ``replication`` evidence
-   caps this at ``keep_watching``)
+   caps this at ``keep_watching``). From ``exploration/3`` on a fake-skill check
+   that failed, or was not run, turns it into ``keep_watching``
+   (``with_skill_checks``). A made-up main book decides nothing here or in
+   step 6: see ``stand_ins`` and docs/research/stand-ins.md. From
+   ``exploration/4`` on a missing one doesn't either
 6. No unconditional edge, but a tested bucket supports it, or it complements
    a production strategy                             -> ``evolve_and_retest``
    (an edge that only lives in some conditions usually looks cost-fragile
@@ -38,7 +49,13 @@ Never-use cases (any one is enough to switch it off):
   instruments outside the spec's universe, and running it alongside a
   production strategy it is redundant with (``structural`` / ``tested``).
 
-Untested buckets are listed separately: the default for them is off.
+Untested buckets are listed separately: the default for them is off. So are
+buckets that look good but whose exposure could not be matched.
+
+Every verdict on evidence carries the four fake-skill checks (``papers.skill``)
+and how much of the evidence is clean of model training
+(``research.model_training``). ``skill_checks.decides`` says whether the checks
+could stop an approval; ``unconditional`` always holds the fate before them.
 
 A verdict is analysis. ``live_effect`` and ``broker_execution_allowed`` are
 always False, and ``candidate_for_approval`` only means it may be put to a
@@ -53,9 +70,13 @@ import math
 from collections.abc import Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
+from ..research.model_training import ModelExposure, NewsScoring
 from ..research.papers.fates import Fate, FateRecommendation
+from ..research.papers.skill import reasons_after_checks
+from ..research.skill_contracts import SkillChecks
+from ..research.stand_in_contracts import StandIn
 from .compare import ProductionComparison
 from .conditions import ConditionBucket
 from .contracts import EvidenceKind, PaperDigest, StrategySpec
@@ -116,12 +137,36 @@ class ExplorationVerdict(BaseModel):
     policy_version: str
     decided_at: str
     requires_human_approval: bool
+    # None on verdicts from before 2026-12-23, under exploration/1 and where no
+    # evidence was judged.
+    skill_checks: SkillChecks | None = None
+    model_exposure: ModelExposure | None = None
+    # Inputs that were filled in because nobody supplied them.
+    stand_ins: tuple[StandIn, ...] = ()
+    # Who scored the news behind the signal, when the returns say so.
+    news_scoring: NewsScoring | None = None
     live_effect: Literal[False] = False
     broker_execution_allowed: Literal[False] = False
     research_visibility_only: Literal[True] = Field(default=True)
 
+    @model_serializer(mode="wrap")
+    def _dump(self, handler):
+        out = handler(self)
+        if not self.stand_ins:  # dumps, and hashes, as it did before this field
+            out.pop("stand_ins", None)
+        if self.news_scoring is None:
+            out.pop("news_scoring", None)
+        return out
+
     def sha256(self) -> str:
-        raw = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        body = self.model_dump(mode="json")
+        if self.policy_version == "exploration/1":  # hashes as it did before these fields
+            for b in body["conditions"]:
+                b.pop("mean_exposure"), b.pop("baseline_scale")
+        for name in ("skill_checks", "model_exposure"):  # absent = hashes as it did
+            if body[name] is None:
+                del body[name]
+        raw = json.dumps(body, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -171,10 +216,17 @@ def _decide(
     buckets: Sequence[ConditionBucket],
     production: Sequence[ProductionComparison],
     early: Sequence[str],
+    exposure: ModelExposure | None = None,
 ) -> tuple[Decision, list[str]]:
     reasons = list(dict.fromkeys([*early, *fate.reason_codes]))
     if _HARD_REJECT & set(reasons):
         return "reject", reasons
+    unclean = exposure.reason_code if exposure is not None else None
+    if unclean or "MODEL_CUTOFF_UNKNOWN" in reasons:
+        return "insufficient_evidence", list(dict.fromkeys(
+            [unclean or "MODEL_CUTOFF_UNKNOWN", *reasons]))
+    if "NEWS_SCORED_AFTER_THE_FACT" in reasons:  # the fate rule read it (paper-fate/5)
+        return "insufficient_evidence", reasons
     if grade == "synthetic":
         return "insufficient_evidence", ["SYNTHETIC_EVIDENCE", *reasons]
     if "INSUFFICIENT_HOLDOUT" in reasons:
@@ -202,6 +254,23 @@ _HEADLINES = {
     "insufficient_evidence": "Not enough real evidence to judge it yet.",
 }
 
+_MADE_UP_BOOK = " The main book was made up, so what it adds to yours is not known."
+_NO_BOOK = " There was no main book, so what it adds to yours is not known."
+
+_STOPPED = ("Passed the return tests, but not every fake-skill check; keep tracking it at "
+            "zero capital.")
+
+
+def with_skill_checks(v: ExplorationVerdict, checks: SkillChecks) -> ExplorationVerdict:
+    """Attach the checks and, where they decide, let them stop an approval."""
+    update: dict = {"skill_checks": checks}
+    if checks.decides and v.decision == "candidate_for_approval":
+        update["reason_codes"] = reasons_after_checks(v.reason_codes, checks)
+        if checks.would_change_decision:
+            update |= {"decision": checks.decision_if_checks_decided, "headline": _STOPPED,
+                       "requires_human_approval": False}
+    return v.model_copy(update=update)
+
 
 def build_verdict(
     *,
@@ -216,8 +285,13 @@ def build_verdict(
     policy: ExplorationPolicy,
     decided_at: str,
     early_reasons: Sequence[str] = (),
+    exposure: ModelExposure | None = None,
+    stand_ins: tuple[StandIn, ...] = (),
+    news_scoring: NewsScoring | None = None,
 ) -> ExplorationVerdict:
-    decision, reasons = _decide(fate, grade, buckets, production, early_reasons)
+    decision, reasons = _decide(fate, grade, buckets, production, early_reasons, exposure)
+    if policy.version == "exploration/1" and exposure is not None and not exposure.reason_code:
+        exposure = None  # keeps exploration/1 records as they were
 
     pre: list[VerdictCondition] = []
     never: list[VerdictCondition] = []
@@ -228,6 +302,13 @@ def build_verdict(
                 variable=b.variable, relation="in", values=(b.value,), basis="tested",
                 confirmed_by_test=True, n_days=b.n_days,
                 text=f"Beats the baseline when {b.variable} is {b.value} ({b.n_days} sessions).",
+            ))
+        elif b.status == "unmatched":
+            untested.append(VerdictCondition(
+                variable=b.variable, relation="in", values=(b.value,), basis="tested",
+                n_days=b.n_days,
+                text=(f"Looks better when {b.variable} is {b.value}, but its exposure there "
+                      "could not be matched, so holding more could explain it. Off by default."),
             ))
         elif b.status == "harms":
             never.append(VerdictCondition(
@@ -311,7 +392,7 @@ def build_verdict(
             "corr_with_main", "drawdown_main", "drawdown_blended",
             "p_standalone_holm", "p_incremental_holm",
             "value_main_final", "value_blended_final", "value_ratio_final",
-            "p_overlay_holm", "overlay",
+            "p_overlay_holm", "overlay", "main_is_synthetic", "main_is_absent",
         ) if fate.metrics and k in fate.metrics},
         "deflated_sharpe": (fate.metrics or {}).get("deflated_sharpe"),
     }
@@ -326,7 +407,11 @@ def build_verdict(
         evidence_last_date=dates[-1] if dates else None,
         n_days=len(dates),
         decision=decision,
-        headline=_HEADLINES[decision],
+        headline=_HEADLINES[decision] + (
+            _MADE_UP_BOOK if decision == "candidate_for_approval"
+            and any(s.fills == "main_book" for s in stand_ins) else
+            _NO_BOOK if decision == "candidate_for_approval"
+            and fate.metrics.get("main_is_absent") else ""),
         reason_codes=tuple(reasons),
         unconditional=unconditional,
         preconditions=tuple(pre),
@@ -337,4 +422,7 @@ def build_verdict(
         policy_version=policy.version,
         decided_at=decided_at,
         requires_human_approval=decision == "candidate_for_approval",
+        model_exposure=exposure,
+        stand_ins=stand_ins,
+        news_scoring=news_scoring,
     )

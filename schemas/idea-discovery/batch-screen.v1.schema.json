@@ -1,0 +1,455 @@
+{
+  "$defs": {
+    "DiscoveryPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_bps": {
+          "default": 5.0,
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Cost Bps",
+          "type": "number"
+        },
+        "default_volatility": {
+          "default": 0.1,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Default Volatility",
+          "type": "number"
+        },
+        "index_addition_years": {
+          "default": 10,
+          "minimum": 1,
+          "title": "Index Addition Years",
+          "type": "integer"
+        },
+        "keep_bank_product": {
+          "default": 0.25,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Keep Bank Product",
+          "type": "number"
+        },
+        "keep_published": {
+          "default": 0.5,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Keep Published",
+          "type": "number"
+        },
+        "limit_from": {
+          "default": "2026-12-23",
+          "title": "Limit From",
+          "type": "string"
+        },
+        "min_gain_to_cost": {
+          "default": 2.0,
+          "minimum": 1,
+          "title": "Min Gain To Cost",
+          "type": "number"
+        },
+        "min_pass_chance": {
+          "default": 0.05,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Pass Chance",
+          "type": "number"
+        },
+        "quarterly_limit": {
+          "default": 12,
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Quarterly Limit",
+          "type": "integer"
+        },
+        "same_returns_correlation": {
+          "default": 0.9,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Same Returns Correlation",
+          "type": "number"
+        },
+        "share_forced_flows": {
+          "default": 3,
+          "minimum": 0,
+          "title": "Share Forced Flows",
+          "type": "integer"
+        },
+        "share_older_research": {
+          "default": 5,
+          "minimum": 0,
+          "title": "Share Older Research",
+          "type": "integer"
+        },
+        "share_positioning_macro": {
+          "default": 3,
+          "minimum": 0,
+          "title": "Share Positioning Macro",
+          "type": "integer"
+        },
+        "share_spare": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Share Spare",
+          "type": "integer"
+        },
+        "unsized_sharpe": {
+          "default": 0.2,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Unsized Sharpe",
+          "type": "number"
+        },
+        "version": {
+          "const": "idea-discovery/1",
+          "default": "idea-discovery/1",
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "title": "DiscoveryPolicy",
+      "type": "object"
+    },
+    "ScreenedIdea": {
+      "additionalProperties": false,
+      "properties": {
+        "different": {
+          "title": "Different",
+          "type": "number"
+        },
+        "direction": {
+          "title": "Direction",
+          "type": "string"
+        },
+        "idea_id": {
+          "title": "Idea Id",
+          "type": "string"
+        },
+        "joined": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Joined",
+          "type": "array"
+        },
+        "missing_data": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Missing Data",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "nearest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Nearest"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "outcome": {
+          "enum": [
+            "test_now",
+            "next_quarter",
+            "watch_forward",
+            "shelve",
+            "drop"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "rank": {
+          "title": "Rank",
+          "type": "integer"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "sizing": {
+          "$ref": "#/$defs/Sizing"
+        },
+        "tries_needed": {
+          "title": "Tries Needed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "idea_id",
+        "name",
+        "direction",
+        "outcome",
+        "reasons",
+        "rank",
+        "score",
+        "different",
+        "nearest",
+        "tries_needed",
+        "sizing",
+        "missing_data",
+        "joined",
+        "notes"
+      ],
+      "title": "ScreenedIdea",
+      "type": "object"
+    },
+    "Sizing": {
+      "additionalProperties": false,
+      "description": "What is expected of an idea after the cut, and what it would need.",
+      "properties": {
+        "annual_cost": {
+          "title": "Annual Cost",
+          "type": "number"
+        },
+        "annual_volatility": {
+          "title": "Annual Volatility",
+          "type": "number"
+        },
+        "claimed_sharpe": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Claimed Sharpe"
+        },
+        "clean_from": {
+          "title": "Clean From",
+          "type": "string"
+        },
+        "clean_years": {
+          "title": "Clean Years",
+          "type": "number"
+        },
+        "expected_active_sharpe_net": {
+          "title": "Expected Active Sharpe Net",
+          "type": "number"
+        },
+        "expected_gain": {
+          "title": "Expected Gain",
+          "type": "number"
+        },
+        "expected_sharpe_gross": {
+          "title": "Expected Sharpe Gross",
+          "type": "number"
+        },
+        "expected_sharpe_net": {
+          "title": "Expected Sharpe Net",
+          "type": "number"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "pass_chance": {
+          "title": "Pass Chance",
+          "type": "number"
+        },
+        "sharpe_needed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sharpe Needed"
+        }
+      },
+      "required": [
+        "claimed_sharpe",
+        "expected_sharpe_gross",
+        "expected_sharpe_net",
+        "expected_active_sharpe_net",
+        "annual_volatility",
+        "annual_cost",
+        "expected_gain",
+        "clean_from",
+        "clean_years",
+        "sharpe_needed",
+        "pass_chance",
+        "notes"
+      ],
+      "title": "Sizing",
+      "type": "object"
+    },
+    "TryCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "by_direction": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "By Direction",
+          "type": "object"
+        },
+        "by_source": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "By Source",
+          "type": "object"
+        },
+        "distinct_groups": {
+          "title": "Distinct Groups",
+          "type": "integer"
+        },
+        "left": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Left",
+          "type": "object"
+        },
+        "quarter": {
+          "title": "Quarter",
+          "type": "string"
+        },
+        "quota": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Quota",
+          "type": "object"
+        },
+        "strict": {
+          "title": "Strict",
+          "type": "integer"
+        },
+        "unlabelled": {
+          "title": "Unlabelled",
+          "type": "integer"
+        },
+        "used": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Used",
+          "type": "object"
+        }
+      },
+      "required": [
+        "strict",
+        "distinct_groups",
+        "unlabelled",
+        "by_source",
+        "by_direction",
+        "quarter",
+        "quota",
+        "used",
+        "left"
+      ],
+      "title": "TryCounts",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/idea-discovery/1/batch-screen.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "asof": {
+      "title": "Asof",
+      "type": "string"
+    },
+    "book_compared": {
+      "title": "Book Compared",
+      "type": "boolean"
+    },
+    "counts": {
+      "$ref": "#/$defs/TryCounts"
+    },
+    "expected_passes": {
+      "title": "Expected Passes",
+      "type": "number"
+    },
+    "ideas": {
+      "items": {
+        "$ref": "#/$defs/ScreenedIdea"
+      },
+      "title": "Ideas",
+      "type": "array"
+    },
+    "live_effect": {
+      "const": false,
+      "default": false,
+      "title": "Live Effect",
+      "type": "boolean"
+    },
+    "manifest_sha256": {
+      "title": "Manifest Sha256",
+      "type": "string"
+    },
+    "policy": {
+      "$ref": "#/$defs/DiscoveryPolicy"
+    },
+    "returns_were_read": {
+      "const": false,
+      "default": false,
+      "title": "Returns Were Read",
+      "type": "boolean"
+    },
+    "same_document": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Same Document",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "rfa/idea-discovery/1",
+      "default": "rfa/idea-discovery/1",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "asof",
+    "policy",
+    "counts",
+    "ideas",
+    "expected_passes",
+    "same_document",
+    "book_compared",
+    "manifest_sha256"
+  ],
+  "title": "BatchScreen",
+  "type": "object"
+}

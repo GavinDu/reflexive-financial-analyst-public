@@ -138,6 +138,37 @@ def holm_adjust(pvalues: Sequence[float]) -> list[float]:
     return adjusted
 
 
+_MAX_DRAWS = 1_000_000  # block starts held at once, so memory stays small
+
+
+def _resampled_means_at_least(
+    x: np.ndarray, level: float, block: int, n_boot: int, rng: np.random.Generator
+) -> int:
+    """How many moving-block resamples of ``x`` have a mean of at least ``level``.
+
+    Running totals give each block's sum by one subtraction, for all resamples
+    at once. The starts are the ones that drawing resample by resample gives. A
+    mean that rounding could put on the wrong side of ``level`` is computed again
+    from its own days, so the count is the one adding up every resample gives.
+    """
+    n = len(x)
+    nb = math.ceil(n / block)
+    tail = n - (nb - 1) * block  # the last block is cut so a resample has n days
+    total = np.concatenate([[0.0], np.cumsum(x)])
+    rounding = 4 * nb * n * np.finfo(float).eps * float(np.abs(x).max())
+    rows = max(_MAX_DRAWS // nb, 1)
+    count = 0
+    for done in range(0, n_boot, rows):
+        starts = rng.integers(0, n - block + 1, (min(rows, n_boot - done), nb))
+        full, last = starts[:, :-1], starts[:, -1]
+        means = ((total[full + block] - total[full]).sum(axis=1)
+                 + total[last + tail] - total[last]) / n
+        for i in np.flatnonzero(np.abs(means - level) <= rounding):
+            means[i] = np.concatenate([x[s : s + block] for s in starts[i]])[:n].mean()
+        count += int((means >= level).sum())
+    return count
+
+
 def block_bootstrap_pvalue(
     diffs: Sequence[float], block: int = 21, n_boot: int = 2000, seed: int = 0
 ) -> dict:
@@ -156,15 +187,10 @@ def block_bootstrap_pvalue(
                 "n": n, "block": block, "note": "too few observations"}
     if n * n_boot > 50_000_000:
         raise ValueError("bootstrap exceeds bounded work budget")
-    rng = np.random.default_rng(seed)
-    centred = d - d.mean()
-    nb = math.ceil(n / block)
-    means = np.empty(n_boot)
-    for i in range(n_boot):
-        starts = rng.integers(0, n - block + 1, nb)
-        means[i] = np.concatenate([centred[s : s + block] for s in starts])[:n].mean()
     observed = float(d.mean())
-    p = (1 + int((means >= observed).sum())) / (n_boot + 1)
+    count = _resampled_means_at_least(
+        d - d.mean(), observed, block, n_boot, np.random.default_rng(seed))
+    p = (1 + count) / (n_boot + 1)
     return {"mean": observed, "p_value": float(p), "n": n, "block": block}
 
 
