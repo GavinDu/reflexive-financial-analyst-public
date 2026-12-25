@@ -669,6 +669,7 @@ jobs:
             --required-job "Native NautilusTrader 2.0.0rc10" \
             --required-job "Cross-engine comparison on identical synthetic inputs" \
             --required-job "Quant accounting and reconciliation" \
+            --required-job "Rust core and Python parity" \
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
             --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
@@ -693,6 +694,10 @@ jobs:
             --required-step "Cross-engine comparison on identical synthetic inputs=Run same-input cross-engine comparisons" \
             --required-step "Quant accounting and reconciliation=Verify exact CPython interpreter" \
             --required-step "Quant accounting and reconciliation=Reconcile cash, positions, fees, fills and paper-only constraints" \
+            --required-step "Rust core and Python parity=Verify exact CPython interpreter" \
+            --required-step "Rust core and Python parity=Check, lint and test the Rust workspace" \
+            --required-step "Rust core and Python parity=Build and install the optional extension" \
+            --required-step "Rust core and Python parity=Run Python and Rust parity tests" \
             --required-step "Dependency security audit=Verify exact CPython interpreter" \
             --required-step "Dependency security audit=Audit resolved installed dependencies" \
             --required-step "Package build and clean installation=Verify exact CPython interpreter" \

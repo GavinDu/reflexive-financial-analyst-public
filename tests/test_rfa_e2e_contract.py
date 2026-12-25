@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -800,4 +801,28 @@ def test_qualification_contract_lists_every_workflow_job() -> None:
                 assert required_step in step_names, (
                     f"Missing step {required_step!r} in job {job_key!r} ({job_name})"
                 )
+
+
+def test_qualification_command_line_matches_contract() -> None:
+    from rfa.e2e.qualification import (
+        EXPECTED_WORKFLOW_PATH,
+        REQUIRED_QUALIFICATION_JOBS,
+        REQUIRED_QUALIFICATION_STEPS,
+    )
+
+    repo_root = Path(__file__).resolve().parents[1]
+    workflow_text = (repo_root / EXPECTED_WORKFLOW_PATH).read_text(encoding="utf-8")
+
+    required_jobs = set(re.findall(r'--required-job "([^"]+)"', workflow_text))
+    required_steps = set(re.findall(r'--required-step "([^"]+)"', workflow_text))
+
+    expected_jobs = set(REQUIRED_QUALIFICATION_JOBS)
+    expected_steps = {
+        f"{job_name}={step_name}"
+        for job_name, step_names in REQUIRED_QUALIFICATION_STEPS.items()
+        for step_name in step_names
+    }
+
+    assert required_jobs == expected_jobs
+    assert required_steps == expected_steps
 
