@@ -83,6 +83,12 @@ NEWS_SCORED_AFTER_THE_FACT first, whatever the numbers are. Like
 INSUFFICIENT_HOLDOUT it says "not tested", not "does not work". Evidence without
 the statement is judged as before.
 
+``paper-fate/6`` (docs/research/reported-trading.md, 2026-12-25) is ``paper-fate/5``
+with one more condition on the positions behind the returns. The trading that the
+flow reports must be enough to get from each day's positions to the next. If it is
+less, trading cost is missing from every number above, so the fake-skill checks
+read "not run" and, with ``check_not_run="blocks"``, an approval is stopped.
+
 Earlier recommendations keep their version; nothing is re-decided.
 
 A recommendation never changes anything by itself (``live_effect`` is
@@ -124,16 +130,17 @@ class Fate(StrEnum):
 
 
 FATE_VERSIONS = (
-    "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4", "paper-fate/5")
+    "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4", "paper-fate/5",
+    "paper-fate/6")
 # Versions under which an approval must have been through the fake-skill checks.
-CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4", "paper-fate/5")
+CHECKED_VERSIONS = ("paper-fate/3", "paper-fate/4", "paper-fate/5", "paper-fate/6")
 
 
 class FatePolicy(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
     version: Literal[
         "paper-fate/1", "paper-fate/2", "paper-fate/3", "paper-fate/4",
-        "paper-fate/5"] = "paper-fate/5"
+        "paper-fate/5", "paper-fate/6"] = "paper-fate/6"
     min_holdout_days: int = Field(default=252, ge=21)
     dsr_min: float = Field(default=0.95, gt=0, lt=1)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
@@ -163,11 +170,15 @@ class FatePolicy(BaseModel):
 
     @property
     def absent_book_decides_nothing(self) -> bool:
-        return self.version in ("paper-fate/4", "paper-fate/5")
+        return self.version in ("paper-fate/4", "paper-fate/5", "paper-fate/6")
 
     @property
     def reads_news_scoring(self) -> bool:
-        return self.version == "paper-fate/5"
+        return self.version in ("paper-fate/5", "paper-fate/6")
+
+    @property
+    def checks_reported_trading(self) -> bool:
+        return self.version == "paper-fate/6"
 
     @model_validator(mode="after")
     def _setting_has_a_reader(self):

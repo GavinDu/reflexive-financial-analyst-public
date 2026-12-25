@@ -63,7 +63,8 @@ class SkillPanel(BaseModel):
     ``positions[t][j]`` is the weight in instrument j that EARNED day t's return
     ``asset_returns[t][j]``, so the row sums of their product are the strategy's
     gross returns. A panel that does not add up to them is refused by the
-    checks. A position held for part of a day is its own column ("AAPL@open").
+    checks, and from ``paper-fate/6`` on so is one whose positions need more trading
+    than the series reports. A position held for part of a day is its own column ("AAPL@open").
     Costs are the ones of the strategy's series.
     """
 

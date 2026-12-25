@@ -42,7 +42,7 @@
   "$id": "rfa/research-exploration/1/skill-panel.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Positions and returns behind one strategy's daily series.\n\n``positions[t][j]`` is the weight in instrument j that EARNED day t's return\n``asset_returns[t][j]``, so the row sums of their product are the strategy's\ngross returns. A panel that does not add up to them is refused by the\nchecks. A position held for part of a day is its own column (\"AAPL@open\").\nCosts are the ones of the strategy's series.",
+  "description": "Positions and returns behind one strategy's daily series.\n\n``positions[t][j]`` is the weight in instrument j that EARNED day t's return\n``asset_returns[t][j]``, so the row sums of their product are the strategy's\ngross returns. A panel that does not add up to them is refused by the\nchecks, and from ``paper-fate/6`` on so is one whose positions need more trading\nthan the series reports. A position held for part of a day is its own column (\"AAPL@open\").\nCosts are the ones of the strategy's series.",
   "properties": {
     "asset_returns": {
       "items": {

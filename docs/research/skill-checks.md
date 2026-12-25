@@ -36,7 +36,7 @@ ExplorationPolicy(fate=FatePolicy(check_not_run="allowed"))            # a missi
 ExplorationPolicy(version="exploration/2")                             # the rule before, with paper-fate/2
 ```
 
-`exploration/3` goes only with `paper-fate/3`, `exploration/4` ([no-main-book.md](no-main-book.md)) with `paper-fate/4`, `exploration/5` (now the default, [news-sources-and-scoring.md](news-sources-and-scoring.md)) with `paper-fate/5`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
+`exploration/3` goes only with `paper-fate/3`, `exploration/4` ([no-main-book.md](no-main-book.md)) with `paper-fate/4`, `exploration/5` ([news-sources-and-scoring.md](news-sources-and-scoring.md)) with `paper-fate/5`, `exploration/6` (now the default, [reported-trading.md](reported-trading.md)) with `paper-fate/6`, and earlier versions only with earlier ones, so a verdict's version always says whether the checks decided. Nothing on record is decided again.
 
 ## What your backtest flow adds
 
@@ -49,7 +49,7 @@ SimulatedEvaluator(world, simplest=lambda cand: SimplestRule(...))  # daily pape
 
 A missing baseline or main book can be filled in; positions and the plain input can't: [stand-ins.md](stand-ins.md).
 
-A panel that does not add up to the strategy's own returns is refused. Without a panel the first three read `not_run`; the fourth needs none. `SimulatedEvaluator` and `ProviderEvaluator` build the positions themselves and need only `simplest`. Supply it the first time: the daily run does not test an idea twice, so an idea stopped for a missing check stays stopped there.
+A panel that does not add up to the strategy's own returns is refused. Since `paper-fate/6` the trading you report must also be enough for the positions ([reported-trading.md](reported-trading.md)). Without a panel the first three read `not_run`; the fourth needs none. `SimulatedEvaluator` and `ProviderEvaluator` build the positions themselves and need only `simplest`. Supply it the first time: the daily run does not test an idea twice, so an idea stopped for a missing check stays stopped there.
 
 ## Wrong calls on made-up worlds, when the checks were designed
 

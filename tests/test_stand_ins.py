@@ -68,7 +68,8 @@ def _panel(w, r, spec, *, simplest=NOISE, names=NAMES):
 
 
 def _returns(w, r, spec, kind="post_publication_oos"):
-    return em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec, kind=kind)
+    return em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec, kind=kind,
+                       turnover=em.traded(w))
 
 
 def _run(w, r, *, stand_ins=ON, panel=True, simplest=NOISE, names=NAMES, gross=None,
