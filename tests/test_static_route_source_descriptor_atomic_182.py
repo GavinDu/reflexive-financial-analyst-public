@@ -82,12 +82,29 @@ def test_manifest_input_rejected_before_any_route_scan(tmp_path, kind):
     if kind == "symlink":
         dest.symlink_to(original)
     elif kind == "hardlink":
-        os.link(original, dest)
+        # Never hard-link the real manifest: pytest keeps tmp dirs, so the
+        # link would outlive the run and leave the real file with st_nlink > 1.
+        # Link a copy staged inside tmp_path instead.
+        staged = tmp_path / "original.toml"
+        staged.write_bytes(original.read_bytes())
+        os.link(staged, dest)
     else:
         with dest.open("wb") as writer:
             writer.truncate(MAX_ROUTE_SOURCE_BYTES + 1)
     with pytest.raises(ValueError, match="manifest|symlink"):
         audit_published_routes(tmp_path)
+
+
+def test_hardlink_case_leaves_the_real_manifest_unlinked(tmp_path):
+    original = ROOT / "pyproject.toml"
+    assert os.stat(original).st_nlink == 1
+    staged = tmp_path / "original.toml"
+    staged.write_bytes(original.read_bytes())
+    dest = tmp_path / "pyproject.toml"
+    os.link(staged, dest)
+    with pytest.raises(ValueError, match="manifest|symlink"):
+        audit_published_routes(tmp_path)
+    assert os.stat(original).st_nlink == 1
 
 
 def test_concurrent_module_mutation_rejected_before_receipt(tmp_path, monkeypatch):
