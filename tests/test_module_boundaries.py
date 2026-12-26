@@ -67,6 +67,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.risk",
         "reflexive.research.baselines",
         "reflexive.research.winloss",
+        "reflexive.research.rust_core",
     ),
     "paper_pipeline": ("reflexive.research.papers",),
     "paper_evaluators": (

@@ -20,6 +20,7 @@ REQUIRED_QUALIFICATION_JOBS = (
     "Native NautilusTrader 2.0.0rc10",
     "Cross-engine comparison on identical synthetic inputs",
     "Quant accounting and reconciliation",
+    "Rust core and Python parity",
     "Dependency security audit",
     "Package build and clean installation",
 )
@@ -66,6 +67,12 @@ REQUIRED_QUALIFICATION_STEPS = {
     "Quant accounting and reconciliation": (
         "Verify exact CPython interpreter",
         "Reconcile cash, positions, fees, fills and paper-only constraints",
+    ),
+    "Rust core and Python parity": (
+        "Verify exact CPython interpreter",
+        "Check, lint and test the Rust workspace",
+        "Build and install the optional extension",
+        "Run Python and Rust parity tests",
     ),
     "Dependency security audit": (
         "Verify exact CPython interpreter",

@@ -1,0 +1,3 @@
+[workspace]
+members = ["rfa-cli", "rfa-core", "rfa-py"]
+resolver = "2"

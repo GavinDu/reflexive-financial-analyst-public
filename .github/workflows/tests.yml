@@ -381,6 +381,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  rust-core:
+    name: Rust core and Python parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Verify exact CPython interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          rustc --version
+      - name: Check, lint and test the Rust workspace
+        working-directory: crates
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build and install the optional extension
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pip install ./crates/rfa-py
+          python -c "import rfa_core_native"
+      - name: Run Python and Rust parity tests
+        run: |
+          set -o pipefail
+          python -m pytest -W error -q tests/test_rust_core_parity.py tests/test_module_boundaries.py 2>&1 | tee rust-core-output.txt
+      - name: Upload rust-core test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rust-core-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: rust-core-output.txt
+          if-no-files-found: warn
+          retention-days: 90
+
   dependency-audit:
     name: Dependency security audit
     runs-on: ubuntu-24.04
@@ -471,6 +516,7 @@ jobs:
       - native-nautilus
       - cross-engine
       - quant-accounting
+      - rust-core
       - dependency-audit
       - package-build
     runs-on: ubuntu-24.04
@@ -623,6 +669,7 @@ jobs:
             --required-job "Native NautilusTrader 2.0.0rc10" \
             --required-job "Cross-engine comparison on identical synthetic inputs" \
             --required-job "Quant accounting and reconciliation" \
+            --required-job "Rust core and Python parity" \
             --required-job "Dependency security audit" \
             --required-job "Package build and clean installation" \
             --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
@@ -647,6 +694,10 @@ jobs:
             --required-step "Cross-engine comparison on identical synthetic inputs=Run same-input cross-engine comparisons" \
             --required-step "Quant accounting and reconciliation=Verify exact CPython interpreter" \
             --required-step "Quant accounting and reconciliation=Reconcile cash, positions, fees, fills and paper-only constraints" \
+            --required-step "Rust core and Python parity=Verify exact CPython interpreter" \
+            --required-step "Rust core and Python parity=Check, lint and test the Rust workspace" \
+            --required-step "Rust core and Python parity=Build and install the optional extension" \
+            --required-step "Rust core and Python parity=Run Python and Rust parity tests" \
             --required-step "Dependency security audit=Verify exact CPython interpreter" \
             --required-step "Dependency security audit=Audit resolved installed dependencies" \
             --required-step "Package build and clean installation=Verify exact CPython interpreter" \
