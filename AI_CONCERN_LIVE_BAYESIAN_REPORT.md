@@ -2,6 +2,8 @@
 
 As-of decision time: **2026-11-05 11:00 UTC**
 
+> **Note, 2026-12-26:** the scores below used some observations twice. Counted once, H3 stays the winner with the same status, at 0.7526 instead of 0.9128 (margin 0.5168 instead of 0.8258). The text and saved files here are the original record. See [docs/BAYES_SINGLE_USE.md](docs/BAYES_SINGLE_USE.md).
+
 ## Conclusion
 
 The deeper evidence set supports a narrower conclusion than “the AI bubble is intact” or “the AI trade is over.” The current evidence is most consistent with **selective AI risk and stock-picker dispersion**: AI demand and leading-company fundamentals remain strong, but the market is actively penalizing capex intensity, financing needs, concentration, and uncertain timing of returns.

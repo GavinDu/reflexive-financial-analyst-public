@@ -156,6 +156,30 @@ def _validate_evidence(items: list[dict[str, Any]], hyp_ids: set[str]) -> None:
                 raise ValueError(f"{obs_id} malformed source metadata")
 
 
+def _single_use_log_factors(
+    log_lr: float, supported: float, contradicted: float
+) -> tuple[float, float]:
+    """Log weights of one observation for the sides it supports and contradicts.
+
+    The spec defines LR = P(O | H) / P(O | not H), and "not H" contains the
+    other side. Multiplying one side by LR and dividing the other by it
+    therefore uses the same observation twice: 3 to 1 becomes 9 to 1 between
+    two rivals. These weights are the only ones, relative to hypotheses the
+    observation says nothing about, that move the odds of the supported side
+    against everything else by exactly LR and the odds of the contradicted
+    side by exactly 1/LR. ``supported`` and ``contradicted`` are the prior
+    shares of the two sides. With only one side present the weight is LR (or
+    1/LR) itself.
+    """
+    if not supported or not contradicted:
+        return log_lr, -log_lr
+    ratio = math.exp(log_lr)
+    return (
+        math.log(ratio * (1.0 - contradicted) + contradicted),
+        math.log((1.0 - supported) / ratio + supported),
+    )
+
+
 def _score(
     hypotheses: list[dict[str, Any]],
     evidence: list[dict[str, Any]],
@@ -209,10 +233,16 @@ def _score(
             )
     # Numeric log-sum-exp avoids overflow from many otherwise valid
     # hypothesis evidence families, without clipping an optimistic result.
-    log_mass = {}
+    priors = {
+        h["id"]: _numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0)
+        for h in hypotheses
+    }
+    log_mass = {hid: math.log(prior) for hid, prior in priors.items()}
+    # Observation id -> the hypotheses that use it, so that one observation
+    # is weighed once across all of them.
+    used: dict[str, dict[str, dict[str, Any]]] = {}
     for h in hypotheses:
         hid = h["id"]
-        log_mass[hid] = math.log(_numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0))
         for family in sorted(by_hyp[hid]):
             candidates = by_hyp[hid][family]
             strength = max(abs(item["log_likelihood_ratio"]) for item in candidates)
@@ -242,8 +272,28 @@ def _score(
                 strongest,
                 key=lambda item: (-item["reliability"], -item["source_priority"], item["id"]),
             )
-            log_mass[hid] += detail["log_likelihood_ratio"]
+            used.setdefault(detail["id"], {})[hid] = detail
             details[hid].append(detail)
+    prior_total = math.fsum(priors.values())
+    for obs_id in sorted(used):
+        users = used[obs_id]
+        share = {
+            side: math.fsum(
+                priors[hid] for hid, x in users.items() if x["result"] == side
+            )
+            / prior_total
+            for side in ("support", "contradict")
+        }
+        # Both sides carry the same asserted ratio, with opposite signs.
+        first = next(iter(users.values()))
+        log_lr = first["log_likelihood_ratio"]
+        if first["result"] == "contradict":
+            log_lr = -log_lr
+        support, contradict = _single_use_log_factors(
+            log_lr, share["support"], share["contradict"]
+        )
+        for hid, x in users.items():
+            log_mass[hid] += support if x["result"] == "support" else contradict
     highest = max(log_mass.values())
     scaled = {hid: math.exp(x - highest) for hid, x in log_mass.items()}
     total = math.fsum(scaled.values())
@@ -361,7 +411,7 @@ def apply(doc: dict[str, Any]) -> dict[str, Any]:
     out["bayes"] = {
         "schema": "rfa/bayes-evaluation/1",
         "case_id": (out.get("context") or {}).get("case_id", out.get("case_id", "")),
-        "method": "family_capped_likelihood_v1",
+        "method": "family_capped_likelihood_v2",
         "calibration_status": "heuristic_bayesian",
         "hypotheses": result,
         "winner": winner,

@@ -2,6 +2,8 @@
 
 As-of decision time: **2026-11-05 11:00 UTC**
 
+> **Note, 2026-12-26:** the scores below used some observations twice. Counted once, H2 is at 0.4810 instead of 0.5025 and H3 at 0.4669 instead of 0.4877 (margin 0.0141 instead of 0.0148). The result stays inconclusive. The text and saved files here are the original record. See [docs/BAYES_SINGLE_USE.md](docs/BAYES_SINGLE_USE.md).
+
 ## Confirmed status
 
 Anthropic has moved into a public-offering process. Reuters reported that its IPO filing showed very rapid revenue growth, a first-half 2026 net loss of $80.7 billion, and more than $600 billion of committed computing deals. Reuters also described the offering as a test of whether public investors will accept the valuation and funding requirements of frontier AI. [1] [2]

@@ -4,6 +4,8 @@
 **Event window:** November 3 election night through November 5, 2026
 **RFA result:** H4 — crowding, hedging, and narrative processing amplified a limited policy signal — posterior 0.6521, margin 0.4648, status `paper_only`.
 
+> **Note, 2026-12-26:** this score used three of its four observations twice. Counted once, H4 still leads, at 0.5041 instead of 0.6521 (margin 0.2856 instead of 0.4648), and its label drops from `weakly_supported` to `inconclusive`. The text and saved files here are the original record. See [docs/BAYES_SINGLE_USE.md](../../../../docs/BAYES_SINGLE_USE.md).
+
 ## First, correct the event timeline
 
 The core political premise is supported. Democrats won control of Congress and Gina Hinojosa won the Texas governor’s race after campaigning for tougher limits or a moratorium on data-center development. Reuters and CNBC both identify Texas and other major buildout states as the policy channel that investors focused on.[1] [2]
