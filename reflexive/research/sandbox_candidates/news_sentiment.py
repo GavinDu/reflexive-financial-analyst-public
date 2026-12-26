@@ -10,7 +10,31 @@ Used as the worked example for the simulated paper pipeline.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
+
+try:
+    import rfa_core_native as _native
+except ImportError:  # pragma: no cover
+    _native = None
+
+
+def _python_weights(
+    close: pd.DataFrame,
+    news: pd.DataFrame,
+    threshold: float = 0.02,
+    gross: float = 1.0,
+    long_only: bool = False,
+) -> pd.DataFrame:
+    """Reference pandas implementation of target weights."""
+    sig = news.reindex(index=close.index, columns=close.columns).fillna(0.0)
+    sig = sig.where(sig.abs() >= threshold, 0.0)
+    if long_only:
+        sig = sig.clip(lower=0.0)
+    else:
+        sig = sig.sub(sig.mean(axis=1), axis=0)
+    scale = sig.abs().sum(axis=1).replace(0.0, float("nan"))
+    return (sig.div(scale, axis=0) * gross).fillna(0.0)
 
 
 def weights(
@@ -21,11 +45,9 @@ def weights(
     long_only: bool = False,
 ) -> pd.DataFrame:
     """Target weights known at each close, from data up to that close only."""
-    sig = news.reindex(index=close.index, columns=close.columns).fillna(0.0)
-    sig = sig.where(sig.abs() >= threshold, 0.0)
-    if long_only:
-        sig = sig.clip(lower=0.0)
-    else:
-        sig = sig.sub(sig.mean(axis=1), axis=0)
-    scale = sig.abs().sum(axis=1).replace(0.0, float("nan"))
-    return (sig.div(scale, axis=0) * gross).fillna(0.0)
+    if _native is None:
+        return _python_weights(close, news, threshold=threshold, gross=gross, long_only=long_only)
+    sig = news.reindex(index=close.index, columns=close.columns)
+    arr = np.ascontiguousarray(sig.to_numpy(dtype=float), dtype=np.float64)
+    out = _native.signal_weights(arr, float(threshold), float(gross), bool(long_only))
+    return pd.DataFrame(out, index=close.index, columns=close.columns)

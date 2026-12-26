@@ -1,5 +1,5 @@
 //! PyO3 bindings for `rfa-core` value path.
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -60,6 +60,24 @@ fn portfolio_series<'py>(
     let c = to_vec_2d(&close);
     let (gross, turnover) = rfa_core::portfolio_series(&w, &c, rows, cols).map_err(err)?;
     Ok((gross.into_pyarray(py), turnover.into_pyarray(py)))
+}
+
+#[pyfunction]
+fn signal_weights<'py>(
+    py: Python<'py>,
+    signal_2d: PyReadonlyArray2<f64>,
+    threshold: f64,
+    gross: f64,
+    long_only: bool,
+) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
+    let (rows, cols) = signal_2d.as_array().dim();
+    let sig = to_vec_2d(&signal_2d);
+    let out =
+        rfa_core::signal_weights(&sig, rows, cols, threshold, gross, long_only).map_err(err)?;
+    let arr = numpy::PyArray1::from_vec(py, out)
+        .reshape([rows, cols])
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(arr)
 }
 
 #[pyfunction]
@@ -346,6 +364,7 @@ fn cvar_lp<'py>(
 #[pymodule]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(portfolio_series, m)?)?;
+    m.add_function(wrap_pyfunction!(signal_weights, m)?)?;
     m.add_function(wrap_pyfunction!(net_returns, m)?)?;
     m.add_function(wrap_pyfunction!(value_path, m)?)?;
     m.add_function(wrap_pyfunction!(reallocation_log, m)?)?;
