@@ -64,7 +64,7 @@ def _checks(w, r, *, simplest=None, **kw):
     n = len(w)
     args = {
         "decision": "candidate_for_approval", "approving": True, "otherwise": "keep_watching",
-        "dates": em.DATES[:n], "gross": (w * r).sum(axis=1), "turnover": np.zeros(n),
+        "dates": em.DATES[:n], "gross": (w * r).sum(axis=1), "turnover": em.traded(w),
         "baseline": np.zeros(n), "cost_bps": 5.0,
         "n_trials": 1, "trial_sharpe_variance": 1 / n, "family_size": 1,
         "fate_policy": FatePolicy(), "policy": FAST,
@@ -169,7 +169,7 @@ def test_one_plain_input_doing_the_work_is_caught():
 
 def test_cost_counts_against_trading_on_the_signal():
     w, r = _world(edge=0.03)
-    free = _checks(w, r).no_change
+    free = _checks(w, r, cost_bps=0.0).no_change
     dear = _checks(w, r, turnover=np.full(N, 2.0), cost_bps=50.0).no_change
     assert dear.gain_annual == pytest.approx(free.gain_annual - 2.0 * 0.005 * 252)
     assert dear.status == "failed"
@@ -210,8 +210,8 @@ def test_an_overlay_and_a_no_are_left_alone():
 
 def test_a_bigger_batch_and_more_noise_need_a_bigger_effect():
     w, r = _world()
-    one, ten = (_checks(w, r, family_size=k).smallest_effect for k in (1, 10))
-    loud = _checks(w, 3 * r).smallest_effect
+    one, ten = (_checks(w, r, cost_bps=0.0, family_size=k).smallest_effect for k in (1, 10))
+    loud = _checks(w, 3 * r, cost_bps=0.0).smallest_effect
     assert ten.gain_annual > one.gain_annual and ten.sharpe_annual == one.sharpe_annual
     assert loud.gain_annual == pytest.approx(3 * one.gain_annual)
 
@@ -243,7 +243,8 @@ def test_a_failed_check_stops_an_approval_whatever_the_setting_for_missing_ones(
 def _verdict(w, r, spec=None, panels=True, simplest=None, policy=POLICY, exposure=None):
     spec = spec or em._spec()
     digest = em._digest()
-    returns = em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec)
+    returns = em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec,
+                               turnover=em.traded(w))
     rng = np.random.default_rng(11)
     return explore(
         asof=date(2026, 12, 23), specs=[spec], digests={digest.paper.key: digest},
@@ -284,7 +285,8 @@ def test_a_stopped_approval_grows_no_tuned_children():
     spec, digest = em._spec(), em._digest()
 
     def kinds(policy):
-        returns = em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec)
+        returns = em._returns(spec.spec_id, "candidate", (w * r).sum(axis=1), spec=spec,
+                               turnover=em.traded(w))
         return {p.mutation for p in explore(
             asof=date(2026, 12, 23), specs=[spec], digests={digest.paper.key: digest},
             paper_texts={digest.paper.key: em.PAPER_TEXT}, run_backtest=lambda s: returns,

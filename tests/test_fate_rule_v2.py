@@ -73,8 +73,8 @@ def _crash_world(seed, crash_mu=-0.004):
 
 # -- versions and contracts ----------------------------------------------------
 
-def test_default_is_v5_and_the_earlier_rules_stay_available():
-    assert FatePolicy().version == "paper-fate/5"
+def test_default_is_v6_and_the_earlier_rules_stay_available():
+    assert FatePolicy().version == "paper-fate/6"
     assert V1.version == "paper-fate/1" and V2.version == "paper-fate/2"
     with pytest.raises(ValueError):
         FatePolicy(version="paper-fate/9")

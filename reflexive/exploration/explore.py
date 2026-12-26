@@ -26,7 +26,9 @@ For each spec:
    evidence. Three of them need the positions your flow held, passed in
    ``skill_panels``; without them they read "not run". From ``exploration/3`` on
    an approval becomes ``keep_watching`` when one of the three failed or, unless
-   ``FatePolicy.check_not_run`` says otherwise, was not run.
+   ``FatePolicy.check_not_run`` says otherwise, was not run. From
+   ``exploration/6`` on they also read "not run" when the returns report less
+   trading than those positions need (docs/research/reported-trading.md).
 
 A baseline or a production book you did not supply can be filled in with
 ``stand_ins`` (docs/research/stand-ins.md). A made-up book decides nothing, and

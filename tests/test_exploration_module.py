@@ -147,13 +147,19 @@ def _conditions(dates=DATES, regime=REGIME):
                            dates=dates, values=regime[:len(dates)], knowledge_times=kts)
 
 
+def traded(w):
+    """Share of capital traded each day by a flow that starts out holding ``w[0]``."""
+    w = np.asarray(w, dtype=float)
+    return np.r_[0.0, np.abs(np.diff(w, axis=0)).sum(axis=1)]
+
+
 def _returns(sid, role, gross, *, dates=DATES, kind="post_publication_oos", spec=None,
              turnover=0.1, exposure=1.0):
     if isinstance(exposure, float):
         exposure = (exposure,) * len(dates)
     return StrategyReturns(
         strategy_id=sid, role=role, dates=dates, gross=tuple(float(x) for x in gross),
-        turnover=tuple([turnover] * len(dates)), cost_bps=1.0,
+        turnover=tuple(map(float, np.broadcast_to(turnover, len(dates)))), cost_bps=1.0,
         exposure=exposure if role == "candidate" else None, evidence_kind=kind,
         engine="test-engine", engine_config_sha256=H,
         spec_sha256=spec.sha256() if spec else "",
@@ -197,7 +203,8 @@ def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DA
 
     def default_runner(s):
         calls.append(s.spec_id)
-        return _returns(s.spec_id, "candidate", cand, dates=dates, kind=kind, spec=s)
+        return _returns(s.spec_id, "candidate", cand, dates=dates, kind=kind, spec=s,
+                        turnover=traded(_sides(len(dates))[:, None]) if panels else 0.1)
 
     report = explore(
         asof=date(2026, 12, 19), specs=[spec], digests=digests, paper_texts=texts,
@@ -211,9 +218,13 @@ def _run(cand, base, p1, p2, *, spec=None, kind="post_publication_oos", dates=DA
     return report, calls
 
 
+def _sides(n):
+    return np.random.default_rng(77).choice([-1.0, 1.0], n)
+
+
 def _switching(spec, gross, dates=DATES):
     """Positions that earn ``gross`` by being on the right side of a coin flip each day."""
-    side = np.random.default_rng(77).choice([-1.0, 1.0], len(gross))
+    side = _sides(len(gross))
     return SkillPanel(
         strategy_id=spec.spec_id, spec_sha256=spec.sha256(), dates=dates, instruments=("X",),
         positions=tuple((float(s),) for s in side),
@@ -495,7 +506,7 @@ def test_overlay_comparator_judges_a_spec_as_a_risk_overlay():
     comp = _returns("plain-sizing", "baseline", book, turnover=0.0)
     report = explore(overlay_comparators={spec.spec_id: comp}, **common)
     v = report.verdicts[0]
-    assert v.unconditional["policy_version"] == "paper-fate/5"
+    assert v.unconditional["policy_version"] == "paper-fate/6"
     assert v.skill_checks.no_change.status == "not_applicable"
     assert v.unconditional["overlay"]["comparator"] == "plain-sizing"
     assert v.unconditional["overlay"]["vol_match_scale"] == pytest.approx(0.7)

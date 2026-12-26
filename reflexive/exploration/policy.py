@@ -25,9 +25,11 @@ class ExplorationPolicy(BaseModel):
     # supplied decides nothing (docs/research/no-main-book.md). exploration/5
     # (2026-12-24) goes with paper-fate/5: news that a model scored after the fact
     # is not enough to judge on (docs/research/news-sources-and-scoring.md).
+    # exploration/6 (2026-12-25) goes with paper-fate/6: reported trading must be
+    # enough for the positions (docs/research/reported-trading.md).
     version: Literal[
         "exploration/1", "exploration/2", "exploration/3", "exploration/4",
-        "exploration/5"] = "exploration/5"
+        "exploration/5", "exploration/6"] = "exploration/6"
     fate: FatePolicy = Field(default_factory=FatePolicy)
     alpha: float = Field(default=0.05, gt=0, lt=0.5)
     # Conditions: a bucket needs this many sessions before it can support
@@ -47,14 +49,15 @@ class ExplorationPolicy(BaseModel):
     @classmethod
     def _earlier_versions_keep_their_fate_rule(cls, data: Any) -> Any:
         was = {"exploration/1": "paper-fate/2", "exploration/2": "paper-fate/2",
-               "exploration/3": "paper-fate/3", "exploration/4": "paper-fate/4"}
+               "exploration/3": "paper-fate/3", "exploration/4": "paper-fate/4",
+               "exploration/5": "paper-fate/5"}
         if isinstance(data, dict) and "fate" not in data and data.get("version") in was:
             return {**data, "fate": FatePolicy(version=was[data["version"]])}
         return data
 
     @model_validator(mode="after")
     def _goes_with_its_fate_rule(self):
-        pairs = {f"exploration/{n}": (f"paper-fate/{n}",) for n in (3, 4, 5)}
+        pairs = {f"exploration/{n}": (f"paper-fate/{n}",) for n in (3, 4, 5, 6)}
         allowed = pairs.get(self.version, ("paper-fate/1", "paper-fate/2"))
         if self.fate.version not in allowed:
             raise ValueError(f"{self.version} does not go with {self.fate.version}, "

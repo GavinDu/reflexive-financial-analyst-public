@@ -16,6 +16,8 @@ return ``r[t, j]``.
   together, how slowly the book turns, its trading cost, and the clustering of
   volatility in the returns. Shuffling single days or names would break those,
   make luck look smaller than it is and flatter the signal.
+* ``least_trading``: the smallest amount of trading that can lead from one day's
+  positions to the next. A flow that reports less has left out trading cost.
 * ``smallest_visible_gain`` and ``smallest_visible_sharpe``: the size of edge
   that the existing tests would catch with the stated chance.
 """
@@ -23,6 +25,9 @@ return ``r[t, j]``.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from datetime import date, timedelta
+from itertools import pairwise
 from statistics import NormalDist
 
 import numpy as np
@@ -59,6 +64,48 @@ def signal_part(positions, returns) -> np.ndarray:
     """Daily gross gain from the positions changing (see the module text)."""
     w, r = _panel(positions, returns)
     return ((w - w.mean(axis=0)) * r).sum(axis=1)
+
+
+def _next_session(day: str, later: str) -> bool:
+    """No weekday lies between the two dates, so no session was left out."""
+    d, end = date.fromisoformat(day) + timedelta(days=1), date.fromisoformat(later)
+    while d < end and d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d >= end
+
+
+def least_trading(
+    positions, returns, *, dates: Sequence[str], instruments: Sequence[str]
+) -> np.ndarray:
+    """Least share of capital, buys plus sells, traded to reach each day's positions.
+
+    Always on the low side, so an honest flow passes however it counts its trades:
+
+    * per instrument the smaller of two readings counts: the change of the weight,
+      and the change after yesterday's price moves have shifted the weights;
+    * the first day, and a day after a gap in the calendar, count as no trading,
+      since what was held just before is not in the panel;
+    * an instrument with several columns ("AAPL" and "AAPL@open") may move between
+      them without a trade, so its closest pair of columns counts.
+    """
+    w, r = _panel(positions, returns)
+    if not (len(dates) == len(w) and len(instruments) == w.shape[1]):
+        raise ValueError("dates and instruments must match the positions")
+    out = np.zeros(len(w))
+    if len(w) < 2:
+        return out
+    grown = np.maximum(1 + (w[:-1] * r[:-1]).sum(axis=1, keepdims=True), 1e-9)
+    drifted = w[:-1] * (1 + r[:-1]) / grown
+    columns: dict[str, list[int]] = {}
+    for j, name in enumerate(instruments):
+        columns.setdefault(name.partition("@")[0], []).append(j)
+    for js in columns.values():
+        moves = [np.abs(w[1:, j] - before[:, i])
+                 for before in (w[:-1], drifted) for i in js for j in js]
+        out[1:] += np.min(moves, axis=0)
+    follows = [_next_session(a, b) for a, b in pairwise(dates)]
+    out[1:][~np.array(follows, dtype=bool)] = 0.0
+    return out
 
 
 def _t(x: np.ndarray) -> float:
