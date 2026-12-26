@@ -843,6 +843,65 @@ pub fn net_capital(
     }
 }
 
+/// Cross-sectional signal weights, row-major.
+///
+/// Per row: NaN or |x| < threshold becomes 0; if long_only, negatives
+/// become 0, else subtract the row mean (over ALL cols, zeros included);
+/// scale = sum of |x| over the row; if scale is 0 the row stays all zeros,
+/// else each x becomes x / scale * gross.
+pub fn signal_weights(
+    signal: &[f64],
+    rows: usize,
+    cols: usize,
+    threshold: f64,
+    gross: f64,
+    long_only: bool,
+) -> Result<Vec<f64>, CoreError> {
+    let expected = rows
+        .checked_mul(cols)
+        .ok_or(CoreError("rows * cols overflows usize"))?;
+    if signal.len() != expected {
+        return Err(CoreError("signal must have rows * cols elements"));
+    }
+    let mut out = vec![0.0; expected];
+    for row in 0..rows {
+        let start = row * cols;
+        let mut work: Vec<f64> = Vec::with_capacity(cols);
+        let mut sum = 0.0;
+        for col in 0..cols {
+            let v = signal[start + col];
+            let v = if v.is_nan() || v.abs() < threshold {
+                0.0
+            } else {
+                v
+            };
+            work.push(v);
+            sum += v;
+        }
+        if long_only {
+            for v in work.iter_mut() {
+                if *v < 0.0 {
+                    *v = 0.0;
+                }
+            }
+        } else if cols > 0 {
+            let mean = sum / cols as f64;
+            for v in work.iter_mut() {
+                *v -= mean;
+            }
+        }
+        let scale: f64 = work.iter().map(|v| v.abs()).sum();
+        if scale == 0.0 {
+            continue;
+        }
+        let factor = gross / scale;
+        for (col, v) in work.iter().enumerate() {
+            out[start + col] = v * factor;
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1462,5 +1521,36 @@ mod tests {
         assert!((c.ordinary_gain - 0.0).abs() < EPS);
         assert!((c.loss_deduction - 3000.0).abs() < EPS);
         assert!((c.carry_lt_out - 0.0).abs() < EPS);
+    }
+
+    #[test]
+    fn signal_weights_zeroes_values_below_threshold_and_nan() {
+        let out = signal_weights(&[0.05, f64::NAN, 0.4, 0.2], 1, 4, 0.1, 1.0, true).unwrap();
+        assert_close(&out, &[0.0, 0.0, 2.0 / 3.0, 1.0 / 3.0]);
+    }
+
+    #[test]
+    fn signal_weights_long_only_drops_negatives() {
+        let out = signal_weights(&[0.3, -0.2, 0.1], 1, 3, 0.0, 1.0, true).unwrap();
+        assert_close(&out, &[0.75, 0.0, 0.25]);
+    }
+
+    #[test]
+    fn signal_weights_demeans_over_all_columns_when_not_long_only() {
+        let out = signal_weights(&[0.3, 0.1, 0.0, -0.2], 1, 4, 0.0, 2.0, false).unwrap();
+        assert_close(&out, &[5.0 / 6.0, 1.0 / 6.0, -1.0 / 6.0, -5.0 / 6.0]);
+        assert!((out.iter().sum::<f64>()).abs() < EPS);
+        assert!((out.iter().map(|v| v.abs()).sum::<f64>() - 2.0).abs() < EPS);
+    }
+
+    #[test]
+    fn signal_weights_all_zero_row_stays_zero() {
+        let out = signal_weights(&[0.0, f64::NAN, 0.0], 1, 3, 0.0, 2.0, false).unwrap();
+        assert_close(&out, &[0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn signal_weights_rejects_wrong_length() {
+        assert!(signal_weights(&[0.1, 0.2, 0.3], 2, 2, 0.0, 1.0, false).is_err());
     }
 }

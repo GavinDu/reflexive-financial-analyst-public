@@ -755,3 +755,43 @@ def test_paper_simulation_evaluator_bundle_matches_python_reference(native_exten
     native_bundle = _paper_bundle(monkeypatch, True, tmp_path / "native")
     python_bundle = _paper_bundle(monkeypatch, False, tmp_path / "python")
     _assert_bundle_parity(native_bundle, python_bundle)
+
+
+def test_news_sentiment_weights_match_python_reference(native_extension) -> None:
+    if native_extension is None:
+        pytest.skip("rfa_core_native extension not built")
+    from reflexive.research.sandbox_candidates import news_sentiment
+
+    rng = np.random.default_rng(42)
+    idx = pd.date_range("2026-01-01", periods=12, freq="D")
+    cols = ["AAA", "BBB", "CCC", "DDD"]
+    close = pd.DataFrame(rng.uniform(50.0, 150.0, size=(12, 4)), index=idx, columns=cols)
+
+    for threshold in (0.0, 0.02, 0.1):
+        for long_only in (False, True):
+            for gross in (1.0, 2.0):
+                news = pd.DataFrame(
+                    rng.normal(0.0, 0.15, size=(12, 5)),
+                    index=idx,
+                    columns=cols + ["EXTRA_ONLY_IN_NEWS"],
+                )
+                # Inject NaNs and an all-below-threshold row.
+                news.iloc[0, 0] = np.nan
+                news.iloc[2, 1] = np.nan
+                news.iloc[5, :4] = 0.005
+                expected = news_sentiment._python_weights(
+                    close, news, threshold=threshold, gross=gross, long_only=long_only
+                )
+                actual = news_sentiment.weights(
+                    close, news, threshold=threshold, gross=gross, long_only=long_only
+                )
+                assert actual.index.equals(expected.index)
+                assert actual.columns.equals(expected.columns)
+                np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=0, atol=1e-12)
+
+
+def test_news_sentiment_candidate_passes_the_sandbox_check() -> None:
+    from reflexive.research.papers.sandbox import check_target
+
+    problems = check_target("reflexive.research.sandbox_candidates.news_sentiment.weights")
+    assert problems == []
