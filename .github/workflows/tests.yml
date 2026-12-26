@@ -470,6 +470,52 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  lean-rules:
+    name: Lean proofs and Python parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LEAN_URL: https://github.com/leanprover/lean4/releases/download/v4.35.0/lean-4.35.0-linux.tar.zst
+      LEAN_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Verify exact CPython interpreter
+        run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
+      - name: Install application
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip check
+      - name: Download Lean and check its hash
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/lean.tar.zst" "$LEAN_URL"
+          echo "$LEAN_SHA256  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
+          mkdir "$RUNNER_TEMP/lean"
+          tar --directory "$RUNNER_TEMP/lean" --strip-components=1 --extract --file "$RUNNER_TEMP/lean.tar.zst"
+      - name: Prove the hypothesis rules
+        run: |
+          set -o pipefail
+          python scripts/ci/lean_rules.py prove --lean "$RUNNER_TEMP/lean/bin/lean" 2>&1 | tee lean-rules-output.txt
+      - name: Compare the proved rules with the Python code
+        run: |
+          set -o pipefail
+          python scripts/ci/lean_rules.py compare --lean "$RUNNER_TEMP/lean/bin/lean" 2>&1 | tee -a lean-rules-output.txt
+      - name: Upload lean-rules test evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: lean-rules-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lean-rules-output.txt
+          if-no-files-found: warn
+          retention-days: 90
+
   package-build:
     name: Package build and clean installation
     runs-on: ubuntu-24.04
@@ -518,6 +564,7 @@ jobs:
       - quant-accounting
       - rust-core
       - dependency-audit
+      - lean-rules
       - package-build
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -671,6 +718,7 @@ jobs:
             --required-job "Quant accounting and reconciliation" \
             --required-job "Rust core and Python parity" \
             --required-job "Dependency security audit" \
+            --required-job "Lean proofs and Python parity" \
             --required-job "Package build and clean installation" \
             --required-step "Python 3.13.18 and dependency validation=Verify exact CPython interpreter" \
             --required-step "Python 3.13.18 and dependency validation=Install core application and test dependencies" \
@@ -700,6 +748,10 @@ jobs:
             --required-step "Rust core and Python parity=Run Python and Rust parity tests" \
             --required-step "Dependency security audit=Verify exact CPython interpreter" \
             --required-step "Dependency security audit=Audit resolved installed dependencies" \
+            --required-step "Lean proofs and Python parity=Verify exact CPython interpreter" \
+            --required-step "Lean proofs and Python parity=Download Lean and check its hash" \
+            --required-step "Lean proofs and Python parity=Prove the hypothesis rules" \
+            --required-step "Lean proofs and Python parity=Compare the proved rules with the Python code" \
             --required-step "Package build and clean installation=Verify exact CPython interpreter" \
             --required-step "Package build and clean installation=Build wheel and source distribution" \
             --required-step "Package build and clean installation=Install wheel into isolated target and inspect entry points"

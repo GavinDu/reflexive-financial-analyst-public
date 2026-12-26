@@ -31,7 +31,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .approvals import ApproverPolicy, _norm
 
-SCHEMA_VERSION = "rfa/public-belief-hypothesis/1"
+# Version 1 has no day on a rule or a release. Cohorts frozen under it keep it, and their hashes.
+SCHEMA_VERSION = "rfa/public-belief-hypothesis/2"
+UNDATED_SCHEMA = "rfa/public-belief-hypothesis/1"
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,95}$")
 # Wording that makes an outcome arguable rather than scoreable.
@@ -55,6 +57,21 @@ VAGUE_TERMS = frozenset(
     }
 )
 _WORDS = re.compile(r"[a-z]+")
+
+
+def _body(model: BaseModel) -> dict:
+    """What is hashed. An absent ``for_period`` is left out, so version 1 hashes don't change."""
+    return _without_period(model.model_dump(mode="json"))
+
+
+def _without_period(obj):
+    if not isinstance(obj, dict):
+        return obj
+    return {
+        k: _without_period(v)
+        for k, v in obj.items()
+        if not (k == "for_period" and v is None)
+    }
 
 
 def _digest(obj) -> str:
@@ -91,11 +108,17 @@ class ResolutionRule(BaseModel):
     threshold: float | None = None
     window_end: datetime  # the outcome refers to the period ending here
     resolve_by: datetime  # the source must publish its first release by then
+    for_period: str | None = None  # the day or period the figure must be for
 
     @field_validator("source_id", "observable")
     @classmethod
     def _ids(cls, value, info):
         return _slug(value, info.field_name)
+
+    @field_validator("for_period")
+    @classmethod
+    def _period(cls, value):
+        return None if value is None else _slug(value, "for_period")
 
     @field_validator("window_end", "resolve_by", mode="before")
     @classmethod
@@ -181,8 +204,15 @@ class Hypothesis(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self):
-        if self.schema_version != SCHEMA_VERSION:
+        if self.schema_version not in (SCHEMA_VERSION, UNDATED_SCHEMA):
             raise ValueError(f"unsupported hypothesis schema {self.schema_version!r}")
+        dated = self.resolution.for_period is not None
+        if dated != (self.schema_version == SCHEMA_VERSION):
+            raise ValueError(
+                "a rule must name the day or period its figure is for"
+                if not dated
+                else "version 1 rules have no for_period"
+            )
         if self.created_at >= self.resolution.window_end:
             raise ValueError(
                 "a hypothesis must be registered before its outcome window ends"
@@ -194,7 +224,7 @@ class Hypothesis(BaseModel):
 
     @property
     def digest(self) -> str:
-        return _digest(self.model_dump(mode="json"))
+        return _digest(_body(self))
 
 
 # -- resolution ----------------------------------------------------------------
@@ -210,6 +240,7 @@ class ResolutionObservation(BaseModel):
     published_at: datetime
     value: float | bool
     revision: int = Field(default=0, ge=0)  # 0 is the first release
+    for_period: str | None = None  # the day or period this figure is for
 
     @field_validator("published_at", mode="before")
     @classmethod
@@ -246,6 +277,7 @@ def resolve(
         if o.source_id == rule.source_id
         and o.observable == rule.observable
         and o.revision == 0
+        and rule.for_period in (None, o.for_period)
         and rule.window_end < o.published_at <= min(rule.resolve_by, asof)
     ]
 
@@ -257,7 +289,7 @@ def resolve(
             reason=reason,
             observation_sha256=None
             if obs is None
-            else _digest(obs.model_dump(mode="json")),
+            else _digest(_body(obs)),
         )
 
     if not eligible:
@@ -266,7 +298,7 @@ def resolve(
         return result("void", "no_first_release_by_deadline")
     first_time = min(o.published_at for o in eligible)
     first = [o for o in eligible if o.published_at == first_time]
-    if len({json.dumps(o.value) for o in first}) > 1:
+    if len({(isinstance(o.value, bool), o.value) for o in first}) > 1:  # 0 and -0 agree
         return result("void", "conflicting_first_release")
     try:
         outcome = rule.outcome(first[0].value)

@@ -27,6 +27,7 @@ def _rule(**overrides) -> ResolutionRule:
         "threshold": 3.0,
         "window_end": WINDOW_END,
         "resolve_by": RESOLVE_BY,
+        "for_period": "2027-01",
     }
     fields.update(overrides)
     return ResolutionRule(**fields)
@@ -55,6 +56,7 @@ def _obs(value=3.2, published="2027-02-12T13:30:00+00:00", **overrides):
         "observable": "us-cpi-yoy",
         "published_at": published,
         "value": value,
+        "for_period": "2027-01",
     }
     fields.update(overrides)
     return ResolutionObservation(**fields)
@@ -270,3 +272,31 @@ def test_timezone_boundary_uses_utc_instants():
     # 18:00 New York is 23:00 UTC: still inside the window, so it is not a resolution.
     ny_afternoon = _obs(3.4, published="2027-01-31T18:00:00-05:00")
     assert resolve(h, [ny_afternoon], asof=ASOF).status == "void"
+
+
+# -- which day or period a figure is for ---------------------------------------
+
+
+def test_a_figure_for_another_day_or_for_no_named_day_does_not_count():
+    early = "2027-02-01T09:00:00+00:00"
+    for wrong in ("2026-12", None):
+        other = _obs(2.0, published=early, for_period=wrong)
+        assert resolve(_h(), [other], asof=early).status == "pending"
+        assert resolve(_h(), [other, _obs(3.2)], asof=RESOLVE_BY).status == "true"
+
+
+def test_a_new_rule_must_name_its_period_and_a_version_1_rule_has_none():
+    with pytest.raises(ValueError, match="must name the day or period"):
+        _h(resolution=_rule(for_period=None))
+    with pytest.raises(ValueError, match="version 1 rules"):
+        _h(schema_version="rfa/public-belief-hypothesis/1")
+    old = _h(
+        resolution=_rule(for_period=None),
+        schema_version="rfa/public-belief-hypothesis/1",
+    )
+    assert resolve(old, [_obs(for_period=None)], asof=RESOLVE_BY).status == "true"
+
+
+def test_zero_and_minus_zero_are_the_same_figure():
+    copies = [_obs(0.0), _obs(-0.0)]
+    assert resolve(_h(), copies, asof=RESOLVE_BY).status == "false"
