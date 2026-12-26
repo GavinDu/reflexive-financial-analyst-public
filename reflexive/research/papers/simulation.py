@@ -322,15 +322,28 @@ def synthetic_prices(
 
 def _python_portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
                              ) -> tuple[pd.Series, pd.Series]:
-    """Gross return and turnover; weights at a close earn the next session."""
-    # A fresh frame, because pandas adds up in the order the numbers lie in memory.
-    close = pd.DataFrame(close.to_numpy(dtype=float), index=close.index, columns=close.columns)
+    """Gross return and turnover; weights at a close earn the next session.
+
+    The order of each sum is written out, since the last digit of the results goes
+    into the evidence fingerprint. pandas picks an order by its version and by how the
+    frame lies in memory. This is the order behind the fingerprints on file.
+    """
     w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
-    rets = close.pct_change(fill_method=None).fillna(0.0)
-    held = w.shift(1).fillna(0.0)
-    gross = (held * rets).sum(axis=1)
-    turnover = held.diff().abs().sum(axis=1).fillna(held.abs().sum(axis=1))
-    return gross, turnover
+    w, price = (np.array(f.to_numpy(dtype=float), order="C") for f in (w, close))
+    held, moves = np.zeros_like(w), np.zeros_like(w)
+    held[1:] = w[:-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moves[1:] = price[1:] / price[:-1] - 1.0
+        moves[np.isnan(moves)] = 0.0
+        earned = held * moves
+    earned[np.isnan(earned)] = 0.0
+    gross = np.zeros(len(w))
+    for column in earned.T:  # one instrument after the other
+        gross += column
+    traded = np.zeros_like(held)
+    traded[1:] = np.abs(held[1:] - held[:-1])
+    turnover = traded.sum(axis=1)  # NumPy's own pairwise order within a day
+    return pd.Series(gross, index=close.index), pd.Series(turnover, index=close.index)
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame

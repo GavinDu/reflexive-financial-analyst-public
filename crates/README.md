@@ -14,8 +14,9 @@ building the Rust extension is optional; the Python package continues to work
 without it.
 
 Both must give the same floats, not just close ones, because evidence is
-fingerprinted from its floats. So a sum here adds up in the order NumPy or pandas
-does (`np_sum` is NumPy's order), and `tests/test_core_exact.py` compares every bit.
+fingerprinted from its floats. So each sum has a fixed order, the same in Rust and in Python (`np_sum` is NumPy's
+order), and `tests/test_core_exact.py` compares every bit. Don't leave a sum behind a
+fingerprint to pandas: its order depends on its version and on the memory layout.
 Two pieces can't promise that and are compared within a tolerance: the CVaR linear
 program (another solver than SciPy's) and the overlay growth gap (another `log1p`).
 

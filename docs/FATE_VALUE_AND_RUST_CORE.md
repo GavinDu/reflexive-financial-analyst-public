@@ -86,7 +86,7 @@ crates/
 
 **Status (2026-12-25): the core library is ported for coherence, not only speed.** The owner decided that the port does not wait on timings: its purpose is one coherent core library, implemented once in Rust (`crates/rfa-core`) and used through the PyO3 extension (`rfa_core_native`) and the batch CLI, so the core rules live in one place. The Python implementations stay the reference, pinned by parity tests, and the default when the extension is not built. Speed is a side result: computing the evaluator's world hash and holdings series once per world took the 500x20 sweep from 10.7 s to 7.6 s.
 
-**Status (2026-12-26): one door, and the same floats.** With the extension installed, every daily news record got another evidence fingerprint than without it, because three Rust functions added up or divided in another order than Python (differences near 1e-16; no decision changed). They now follow Python's order, and `tests/test_core_exact.py` compares every bit. All callers take the extension from `rfa_core`, which refuses a build of another version.
+**Status (2026-12-26): one door, and the same floats.** With the extension installed, every daily news record got another evidence fingerprint than without it, because three Rust functions added up or divided in another order than Python (differences near 1e-16; no decision changed). Plain Python had the same problem: pandas 3.1.2, which the project pins, adds up in another order than the 3.0.5 behind the stored runs. The order is now written out in both languages, it is the one behind the fingerprints on file, and `tests/test_core_exact.py` compares every bit. All callers take the extension from `rfa_core`, which refuses a build of another version.
 
 **Order.**
 

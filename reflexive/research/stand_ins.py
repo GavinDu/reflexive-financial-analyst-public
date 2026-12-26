@@ -53,7 +53,13 @@ def baseline_exposure(weights: pd.DataFrame, *, tolerance: float = 0.05) -> floa
     """
     if weights.empty:
         return 0.0
-    net = float(weights.sum(axis=1).mean())
+    # One instrument after the other: the baseline goes into the evidence fingerprint,
+    # and pandas picks its own order by version and memory layout.
+    by_day = np.zeros(len(weights))
+    for column in np.nan_to_num(weights.to_numpy(dtype=float), nan=0.0, posinf=np.inf,
+                                neginf=-np.inf).T:
+        by_day += column
+    net = float(by_day.mean())
     if not np.isfinite(net) or abs(net) <= tolerance:
         return 0.0
     return net

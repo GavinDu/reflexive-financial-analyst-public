@@ -7,6 +7,7 @@ computer without it. All inputs here are made up.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import pandas as pd
 import pytest
 
 import rfa_core
-from reflexive.research import backtest, rust_core, selection_bias
+from reflexive.research import backtest, rust_core, selection_bias, stand_ins
 from reflexive.research.papers import simulation
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.sandbox_candidates import news_sentiment
@@ -157,6 +158,43 @@ def test_evidence_fingerprint_does_not_depend_on_the_extension(monkeypatch, para
     for module in (simulation, news_sentiment):
         monkeypatch.setattr(module, "_native", None)
     assert digest() == with_rust
+
+
+def whole_numbers(width: int):
+    """A panel made with whole-number draws and plain arithmetic, the same on every chip."""
+    rng = np.random.default_rng(7)
+    dates = pd.bdate_range("2024-01-02", periods=500)
+    names = [f"T{i}" for i in range(width)]
+    moves = rng.integers(-300, 310, (500, width)) / 10_000
+    close = pd.DataFrame(100.0 * np.cumprod(1.0 + moves, axis=0), dates, names)
+    news = pd.DataFrame(rng.integers(-1000, 1001, (500, width)) / 3_000, dates, names)
+    return close, news
+
+
+@pytest.mark.parametrize("rust", [False, pytest.param(True, marks=needs_rust)])
+@pytest.mark.parametrize(("long_only", "expected"), [
+    (False, "204b26333a931675ca06be6cf3943f17136ed22718adbb7c3c6ba2425a251908"),
+    (True, "5dede79221e665c58e7884c3bae3dcbff0ee971f28d29f15ca9fd0c163eec110"),
+])
+def test_the_floats_are_those_behind_the_fingerprints_on_file(
+        monkeypatch, rust, long_only, expected):
+    """Worked out with the pandas code and the pandas version (3.0.5) of the stored runs.
+
+    A new pandas, NumPy, chip or Rust build must not move them.
+    """
+    if not rust:
+        for module in (simulation, news_sentiment):
+            monkeypatch.setattr(module, "_native", None)
+    digest = hashlib.sha256()
+    for width in (5, 12, 40):
+        close, news = whole_numbers(width)
+        weights = news_sentiment.weights(close, news, long_only=long_only)
+        gross, turnover = simulation.portfolio_series(weights, close)
+        value = simulation.holding_value(gross, turnover, 5.0)
+        exposure = stand_ins.baseline_exposure(weights, tolerance=0.0)
+        for part in (weights, gross, turnover, value, exposure):
+            digest.update(np.ascontiguousarray(np.asarray(part, dtype=float)).tobytes())
+    assert digest.hexdigest() == expected
 
 
 def test_every_place_names_the_same_core_version():

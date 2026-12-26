@@ -23,17 +23,30 @@ def _python_weights(
     gross: float = 1.0,
     long_only: bool = False,
 ) -> pd.DataFrame:
-    """Reference pandas implementation of target weights."""
+    """Reference implementation of target weights.
+
+    Sums run one name after the other, whatever pandas version is installed: the last
+    digit of a weight goes into the evidence fingerprint.
+    """
     sig = news.reindex(index=close.index, columns=close.columns).fillna(0.0)
-    # A fresh frame, because pandas adds up in the order the numbers lie in memory.
-    sig = pd.DataFrame(sig.to_numpy(dtype=float), index=sig.index, columns=sig.columns)
-    sig = sig.where(sig.abs() >= threshold, 0.0)
+    sig = sig.to_numpy(dtype=float)
+    sig = np.where(np.abs(sig) >= threshold, sig, 0.0)
     if long_only:
-        sig = sig.clip(lower=0.0)
+        sig = np.where(sig < 0.0, 0.0, sig)
     else:
-        sig = sig.sub(sig.mean(axis=1), axis=0)
-    scale = sig.abs().sum(axis=1).replace(0.0, float("nan"))
-    return (sig.div(scale, axis=0) * gross).fillna(0.0)
+        sig = sig - (_by_name(sig) / max(sig.shape[1], 1))[:, None]
+    scale = _by_name(np.abs(sig))
+    scale[scale == 0.0] = np.nan
+    out = sig / scale[:, None] * gross
+    return pd.DataFrame(
+        np.where(np.isnan(out), 0.0, out), index=close.index, columns=close.columns)
+
+
+def _by_name(values: np.ndarray) -> np.ndarray:
+    total = np.zeros(len(values))
+    for column in values.T:
+        total += column
+    return total
 
 
 def weights(
