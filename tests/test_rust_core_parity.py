@@ -11,10 +11,10 @@ import pytest
 from reflexive.research import allocator, registry, rust_core, selection_bias
 from reflexive.research.papers import fates
 from reflexive.research.papers.simulation import (
-    holding_value as python_holding_value,
+    _python_holding_value as python_holding_value,
 )
 from reflexive.research.papers.simulation import (
-    portfolio_series as python_portfolio_series,
+    _python_portfolio_series as python_portfolio_series,
 )
 from reflexive.research.papers.simulation import (
     reallocation_log as python_reallocation_log,
@@ -678,3 +678,80 @@ def test_tax_native_fallback_when_none(monkeypatch):
     assert law.bracket_tax_native(brackets, 25000.0) == law.bracket_tax(brackets, 25000.0)
     assert law.marginal_bracket_rate_native(brackets, 25000.0) == law.marginal_bracket_rate(brackets, 25000.0)
     assert engine.net_capital_native(-5000.0, 1000.0, 2000.0, 3000.0, carry_st=100.0, carry_lt=200.0) == engine.net_capital(-5000.0, 1000.0, 2000.0, 3000.0, carry_st=100.0, carry_lt=200.0)
+
+
+def _paper_panel_with_edge_cases(seed: int):
+    weights, close = _panel(seed)
+    weights = weights.drop(columns=[weights.columns[-1]])
+    weights["ZERO"] = 0.0
+    return weights, close
+
+
+def test_paper_simulation_portfolio_series_matches_python_reference(native_extension) -> None:
+    from reflexive.research.papers.simulation import portfolio_series
+
+    assert native_extension is not None
+    for seed in range(10):
+        weights, close = _paper_panel_with_edge_cases(seed)
+        expected_gross, expected_turnover = python_portfolio_series(weights, close)
+        actual_gross, actual_turnover = portfolio_series(weights, close)
+        np.testing.assert_allclose(actual_gross.to_numpy(), expected_gross.to_numpy(), rtol=0, atol=1e-12)
+        np.testing.assert_allclose(actual_turnover.to_numpy(), expected_turnover.to_numpy(), rtol=0, atol=1e-12)
+        assert actual_gross.index.equals(expected_gross.index)
+        assert actual_turnover.index.equals(expected_turnover.index)
+
+
+def test_paper_simulation_holding_value_matches_python_reference(native_extension) -> None:
+    from reflexive.research.papers.simulation import holding_value
+
+    assert native_extension is not None
+    for seed in range(10):
+        weights, close = _paper_panel_with_edge_cases(seed)
+        gross, turnover = python_portfolio_series(weights, close)
+        for cost_bps in (0, 5, 25):
+            expected = python_holding_value(gross, turnover, cost_bps)
+            actual = holding_value(gross, turnover, cost_bps)
+            np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=0, atol=1e-12)
+            assert actual.index.equals(expected.index)
+
+
+def _paper_bundle(monkeypatch, use_native: bool, tmp_path):
+    import hashlib
+    from datetime import date
+
+    from reflexive.research.papers import simulation as sim_module
+    from reflexive.research.papers.intake import IdeaSpec, PaperRef
+    from reflexive.research.papers.simulation import SimulatedEvaluator, build_world
+    from reflexive.research.registry import Registry
+
+    if not use_native:
+        monkeypatch.setattr(sim_module, "_native", None)
+    world = build_world([], asof=date(2026, 12, 11), tickers=("AAA", "BBB", "CCC"), mode="replay", seed=1)
+    ref = PaperRef(source="arxiv", paper_id="bundle", version="v1", title="news sentiment", published_at="2023-06-01T00:00:00+00:00", retrieved_at="2026-12-01T00:00:00+00:00", sample_end="2022-12-31", content_sha256=hashlib.sha256(b"bundle").hexdigest())
+    idea = IdeaSpec(paper=ref, idea_summary="news sentiment bundle", method_kind="rule", required_datasets=("prices", "news"), asset_universe=("AAA", "BBB", "CCC"), rebalance_days=1, free_parameters=2)
+    cand = Registry(tmp_path).register(name="n", kind="strategy", target="reflexive.research.sandbox_candidates.news_sentiment.weights", params={"threshold": 0.02})
+    return SimulatedEvaluator(world)(cand, idea)
+
+
+def _assert_bundle_parity(actual, expected) -> None:
+    assert actual.dates == expected.dates
+    assert actual.candidate_id == expected.candidate_id
+    assert actual.paper_key == expected.paper_key
+    assert actual.holdout_start == expected.holdout_start
+    assert actual.cost_bps == expected.cost_bps
+    for field in ("gross", "turnover", "baseline", "main", "replication"):
+        np.testing.assert_allclose(getattr(actual, field), getattr(expected, field), rtol=0, atol=1e-12)
+    assert (actual.skill_panel is None) == (expected.skill_panel is None)
+    if actual.skill_panel is not None:
+        assert actual.skill_panel.dates == expected.skill_panel.dates
+        assert actual.skill_panel.instruments == expected.skill_panel.instruments
+        for field in ("positions", "asset_returns"):
+            for a_row, e_row in zip(getattr(actual.skill_panel, field), getattr(expected.skill_panel, field)):
+                np.testing.assert_allclose(a_row, e_row, rtol=0, atol=1e-12)
+
+
+def test_paper_simulation_evaluator_bundle_matches_python_reference(native_extension, monkeypatch, tmp_path) -> None:
+    assert native_extension is not None
+    native_bundle = _paper_bundle(monkeypatch, True, tmp_path / "native")
+    python_bundle = _paper_bundle(monkeypatch, False, tmp_path / "python")
+    _assert_bundle_parity(native_bundle, python_bundle)

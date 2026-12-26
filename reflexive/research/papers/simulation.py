@@ -90,6 +90,11 @@ from .intake import IdeaSpec
 from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
 
+try:
+    import rfa_core_native as _native
+except ImportError:  # optional extension (crates/rfa-py)
+    _native = None
+
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")
 
 # Ticker-shaped names that are not stocks or ETFs: currency codes and index
@@ -319,8 +324,8 @@ def synthetic_prices(
     return pd.DataFrame(close, index=dates, columns=list(tickers))
 
 
-def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
-                     ) -> tuple[pd.Series, pd.Series]:
+def _python_portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
+                             ) -> tuple[pd.Series, pd.Series]:
     """Gross return and turnover; weights at a close earn the next session."""
     w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
     rets = close.pct_change(fill_method=None).fillna(0.0)
@@ -330,7 +335,23 @@ def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
     return gross, turnover
 
 
-def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
+def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
+                     ) -> tuple[pd.Series, pd.Series]:
+    """Gross return and turnover; weights at a close earn the next session."""
+    w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
+    if _native is not None:
+        gross, turnover = _native.portfolio_series(
+            np.ascontiguousarray(w.to_numpy(dtype=float), dtype=np.float64),
+            np.ascontiguousarray(close.to_numpy(dtype=float), dtype=np.float64),
+        )
+        return (
+            pd.Series(np.asarray(gross, dtype=float), index=close.index),
+            pd.Series(np.asarray(turnover, dtype=float), index=close.index),
+        )
+    return _python_portfolio_series(weights, close)
+
+
+def _python_holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
     """Total holding value after each session, start 1.0.
 
     Every reallocation is compounded into the value: the value on a session is
@@ -339,6 +360,26 @@ def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.
     """
     net = gross - (cost_bps / 1e4) * turnover
     return (1.0 + net).cumprod()
+
+
+def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
+    """Total holding value after each session, start 1.0.
+
+    Every reallocation is compounded into the value: the value on a session is
+    the product of all prior net returns, each net of the cost of the trade
+    that produced it.
+    """
+    if _native is not None:
+        net = _native.net_returns(
+            np.ascontiguousarray(np.asarray(gross, dtype=float), dtype=np.float64),
+            np.ascontiguousarray(np.asarray(turnover, dtype=float), dtype=np.float64),
+            float(cost_bps),
+        )
+        value = _native.value_path(
+            np.ascontiguousarray(np.asarray(net, dtype=float), dtype=np.float64)
+        )
+        return pd.Series(np.asarray(value, dtype=float), index=gross.index)
+    return _python_holding_value(gross, turnover, cost_bps)
 
 
 def reallocation_log(value: pd.Series, turnover: pd.Series) -> pd.DataFrame:
