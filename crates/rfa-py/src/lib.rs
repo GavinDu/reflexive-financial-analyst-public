@@ -363,6 +363,8 @@ fn cvar_lp<'py>(
 
 #[pymodule]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    // rfa_core/__init__.py refuses a build of another version.
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add_function(wrap_pyfunction!(portfolio_series, m)?)?;
     m.add_function(wrap_pyfunction!(signal_weights, m)?)?;
     m.add_function(wrap_pyfunction!(net_returns, m)?)?;

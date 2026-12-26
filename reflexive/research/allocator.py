@@ -31,10 +31,7 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 
-try:
-    import rfa_core_native as _native
-except ImportError:  # optional extension (crates/rfa-py)
-    _native = None
+from rfa_core import native as _native
 
 
 def _strict_number(value: object, name: str) -> float:

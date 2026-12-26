@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rfa-core-native"
-version = "0.1.0"
+version = "0.2.0"
 description = "PyO3 bindings for rfa-core value path"
 requires-python = ">=3.13,<3.14"
 dependencies = ["numpy>=2.0"]

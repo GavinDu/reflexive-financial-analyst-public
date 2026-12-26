@@ -77,7 +77,7 @@ crates/
 
 - The Python implementations stay as the reference and the fallback. Every ported function needs a parity test that gives identical results to Python on the existing test cases (`test_paper_simulation.py`, `test_paper_pipeline.py`).
 - The extension is optional, like the `backtest_engines` extra: the package installs and its tests run without a Rust toolchain.
-- The extension module is mapped in `docs/MODULE_BOUNDARIES.md` and `tests/test_module_boundaries.py` to the group of the Python code it replaces (`backtest` or `shared_tools`), and follows that group's dependency rules.
+- Only the `rfa_core` package loads the extension. It is its own group, `core`, in `docs/MODULE_BOUNDARIES.md` and `tests/test_module_boundaries.py`, and imports nothing else from the project.
 - The Rust core reads and writes contract records only; it fetches no data.
 
 **What changes in the build and CI.** The Python package keeps its current build. `crates/rfa-py` is built with maturin as its own wheel. CI gains a job that installs a Rust toolchain, builds the extension and runs the parity tests.
@@ -85,6 +85,8 @@ crates/
 **Status (2026-12-23): step 1 is done, and the port waits.** One 12-seed sweep (the 15 Dec news simulation: 2 worlds x 12 seeds x 3 ideas, one process) took 31 seconds. About 70% of that was two Python loops, `selection_bias.block_bootstrap_pvalue` and `skill_checks.slide_pvalue`, not the backtest or the value path, which were about 4%. The causal check took about 0.01 seconds per idea; only `regime_gate`, which fits its market states day by day, was slow (16 seconds). The slow loops are now rewritten in Python, and `tests/test_faster_loops.py` keeps the old ones as the reference. The sweep now takes about 8 seconds, and a Rust trial of the same two loops took about the same. Look at the port again if a run that is repeated often still takes over 10 minutes and most of that is number loops, or if intraday data comes in.
 
 **Status (2026-12-25): the core library is ported for coherence, not only speed.** The owner decided that the port does not wait on timings: its purpose is one coherent core library, implemented once in Rust (`crates/rfa-core`) and used through the PyO3 extension (`rfa_core_native`) and the batch CLI, so the core rules live in one place. The Python implementations stay the reference, pinned by parity tests, and the default when the extension is not built. Speed is a side result: computing the evaluator's world hash and holdings series once per world took the 500x20 sweep from 10.7 s to 7.6 s.
+
+**Status (2026-12-26): one door, and the same floats.** With the extension installed, every daily news record got another evidence fingerprint than without it, because three Rust functions added up or divided in another order than Python (differences near 1e-16; no decision changed). They now follow Python's order, and `tests/test_core_exact.py` compares every bit. All callers take the extension from `rfa_core`, which refuses a build of another version.
 
 **Order.**
 

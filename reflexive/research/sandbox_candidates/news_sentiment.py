@@ -13,10 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-try:
-    import rfa_core_native as _native
-except ImportError:  # pragma: no cover
-    _native = None
+from rfa_core import native as _native
 
 
 def _python_weights(
@@ -28,6 +25,8 @@ def _python_weights(
 ) -> pd.DataFrame:
     """Reference pandas implementation of target weights."""
     sig = news.reindex(index=close.index, columns=close.columns).fillna(0.0)
+    # A fresh frame, because pandas adds up in the order the numbers lie in memory.
+    sig = pd.DataFrame(sig.to_numpy(dtype=float), index=sig.index, columns=sig.columns)
     sig = sig.where(sig.abs() >= threshold, 0.0)
     if long_only:
         sig = sig.clip(lower=0.0)

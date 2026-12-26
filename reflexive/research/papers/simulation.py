@@ -79,6 +79,7 @@ from data_loader.providers.contract import (
 )
 from data_loader.providers.schema import NewsScorer, ScoringMethod
 from data_loader.providers.stories import earlier_copies
+from rfa_core import native as _native
 
 from ..model_training import NewsScoring
 from ..registry import Candidate
@@ -89,11 +90,6 @@ from .fates import EvidenceBundle, FatePolicy
 from .intake import IdeaSpec
 from .pipeline import CandidateBuild, DailyRunResult, run_daily
 from .sandbox import SANDBOX_PACKAGE, check_target
-
-try:
-    import rfa_core_native as _native
-except ImportError:  # optional extension (crates/rfa-py)
-    _native = None
 
 TICKER_RE = re.compile(r"^[A-Z][A-Z0-9.=\-^]{0,9}$")
 
@@ -327,6 +323,8 @@ def synthetic_prices(
 def _python_portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
                              ) -> tuple[pd.Series, pd.Series]:
     """Gross return and turnover; weights at a close earn the next session."""
+    # A fresh frame, because pandas adds up in the order the numbers lie in memory.
+    close = pd.DataFrame(close.to_numpy(dtype=float), index=close.index, columns=close.columns)
     w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
     rets = close.pct_change(fill_method=None).fillna(0.0)
     held = w.shift(1).fillna(0.0)
