@@ -325,6 +325,13 @@ posterior_odds(H) = prior_odds(H) * product(LR_i)
 posterior(H) = posterior_odds(H) / (1 + posterior_odds(H))
 ```
 
+One observation is used once, however many hypotheses it names. "Not H" contains
+the rivals, so an observation with ratio `LR` that supports one side `S` and
+contradicts another side `D` moves the odds of `S` against everything else by
+`LR` and the odds of `D` by `1 / LR`, and no further. Between two rivals those
+are the same statement: 3 to 1 stays 3 to 1 and does not become 9 to 1.
+`docs/BAYES_SINGLE_USE.md` gives the formula for any number of hypotheses.
+
 The first implementation can preserve the existing graph-to-BN machinery and map calibrated relationship confidence/reliability to bounded likelihood ratios. A later calibration phase should estimate LRs from historical event outcomes.
 
 Important safeguards:
