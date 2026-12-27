@@ -31,8 +31,6 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import linprog
 
-from rfa_core import native as _native
-
 
 def _strict_number(value: object, name: str) -> float:
     """Require a genuinely numeric, finite scalar; never bool/text coercion."""
@@ -392,60 +390,3 @@ def cvar_allocate(
         w_min=w_min,
     )
     return _cvar_result(_solve_cvar_lp_scipy(inp), inp)
-
-
-def cvar_allocate_native(
-    R,
-    mu,
-    w_prev,
-    cost,
-    es_budget,
-    w_max,
-    alpha=0.95,
-    turnover_cap=None,
-    sell_cost=None,
-    sell_allowed=None,
-    w_min=None,
-):
-    """Same as cvar_allocate, solved by the optional Rust core (microlp); falls back to SciPy/HiGHS."""
-    if _native is None:
-        return cvar_allocate(
-            R,
-            mu,
-            w_prev,
-            cost,
-            es_budget,
-            w_max,
-            alpha=alpha,
-            turnover_cap=turnover_cap,
-            sell_cost=sell_cost,
-            sell_allowed=sell_allowed,
-            w_min=w_min,
-        )
-    inp = _cvar_inputs(
-        R,
-        mu,
-        w_prev,
-        cost,
-        es_budget,
-        w_max,
-        alpha=alpha,
-        turnover_cap=turnover_cap,
-        sell_cost=sell_cost,
-        sell_allowed=sell_allowed,
-        w_min=w_min,
-    )
-    x = _native.cvar_lp(
-        np.ascontiguousarray(inp["R"], dtype=float),
-        inp["mu"],
-        inp["w_prev"],
-        inp["cost"],
-        inp["es_budget"],
-        inp["w_max"],
-        inp["w_min"],
-        inp["alpha"],
-        inp["turnover_cap"],
-        inp["sell_cost"],
-        [bool(v) for v in inp["sell_allowed"]],
-    )
-    return _cvar_result(None if x is None else np.asarray(x), inp)

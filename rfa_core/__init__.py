@@ -4,12 +4,9 @@ Every module that uses the core takes it from here::
 
     from rfa_core import native as _native
 
-``native`` is the built extension ``rfa_core_native``, or ``None`` when it is not
-installed. Then the Python reference next to each caller runs instead and gives the
-same floats (``tests/test_core_exact.py``).
-
-A build that is broken, or that belongs to another version of the source, stops here
-with the command that fixes it. It never runs quietly with older rules.
+``native`` is the extension ``rfa_core._native``. Installing the project compiles it, so
+Rust is needed to install and there is no Python copy to fall back to. A missing build,
+a broken one, or one left over from older source stops here with the command that fixes it.
 
 This package imports nothing else from the project, reads no data and writes none.
 """
@@ -17,26 +14,21 @@ This package imports nothing else from the project, reads no data and writes non
 from __future__ import annotations
 
 # The version in crates/*/Cargo.toml. Raise both when a result or a signature changes.
-CORE_VERSION = "0.2.0"
-_REBUILD = "python -m pip install ./crates/rfa-py"
+CORE_VERSION = "0.3.0"
+_REBUILD = "python -m pip install -e . (needs Rust, see https://rustup.rs)"
 
 try:
-    import rfa_core_native as native
+    import rfa_core._native as native
 except ModuleNotFoundError as exc:
-    if exc.name != "rfa_core_native":
+    if exc.name != "rfa_core._native":
         raise
-    native = None
-else:
-    _built = getattr(native, "__version__", "0.1.0")
-    if _built != CORE_VERSION:
-        raise ImportError(
-            f"the installed Rust core is version {_built} and this code needs "
-            f"{CORE_VERSION}; rebuild it with: {_REBUILD}")
+    raise ImportError(f"the Rust core is not built; build it with: {_REBUILD}") from exc
+
+_built = getattr(native, "__version__", None)
+if _built != CORE_VERSION:
+    raise ImportError(
+        f"the Rust core here is version {_built} and this code needs "
+        f"{CORE_VERSION}; rebuild it with: {_REBUILD}")
 
 
-def available() -> bool:
-    """Is the Rust core installed here?"""
-    return native is not None
-
-
-__all__ = ["CORE_VERSION", "available", "native"]
+__all__ = ["CORE_VERSION", "native"]

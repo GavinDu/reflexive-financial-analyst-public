@@ -32,6 +32,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
+from rfa_core import CORE_VERSION
+
 from ..model_training import model_exposure
 from ..registry import Candidate, Registry, module_source_sha256
 from ..selection_bias import trial_sharpe_variance
@@ -128,6 +130,7 @@ def run_daily(
             early.append((cand, _sandbox_discard(cand.id, idea.paper.key, problems, now)))
             continue
         cand.code_sha256 = module_source_sha256(build.target)
+        cand.core_version = CORE_VERSION
         try:
             ev = evaluate(cand, idea)
         except EvaluationRejected as exc:

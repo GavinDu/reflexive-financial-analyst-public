@@ -43,15 +43,11 @@ def marginal_bracket_rate(brackets: list[list[float]], income: float) -> float:
 
 
 def bracket_tax_native(brackets: list[list[float]], income: float) -> float:
-    if _native is None:
-        return bracket_tax(brackets, income)
     native_brackets = [(float(f), float(r)) for f, r in brackets]
     return float(_native.bracket_tax(native_brackets, float(income)))
 
 
 def marginal_bracket_rate_native(brackets: list[list[float]], income: float) -> float:
-    if _native is None:
-        return marginal_bracket_rate(brackets, income)
     native_brackets = [(float(f), float(r)) for f, r in brackets]
     return float(_native.marginal_bracket_rate(native_brackets, float(income)))
 

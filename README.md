@@ -53,6 +53,8 @@ There are no parallel flat-module implementations or compatibility shims.
 Imports should target the owning package shown above.
 ## Quick start
 
+Installing compiles the core library, so it needs Rust ([rustup.rs](https://rustup.rs)).
+
 ```bash
 python -m pip install -e .
 python reflexive_macro_strategy.py --synthetic   # offline demo, no network

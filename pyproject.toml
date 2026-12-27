@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=84.2.1"]
+# setuptools-rust compiles crates/rfa-py into rfa_core/_native while pip installs.
+requires = ["setuptools>=84.2.1", "setuptools-rust>=1.14,<2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -65,6 +66,13 @@ rfa-e2e = "rfa.e2e.runner:main"
 
 [tool.setuptools.packages.find]
 include = ["reflexive*", "data_loader*", "rfa*"]
+
+[[tool.setuptools-rust.ext-modules]]
+target = "rfa_core._native"
+path = "crates/rfa-py/Cargo.toml"
+binding = "PyO3"
+debug = false  # also for an editable install
+cargo-manifest-args = ["--locked"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

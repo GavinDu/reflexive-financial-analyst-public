@@ -72,12 +72,13 @@ REQUIRED_QUALIFICATION_STEPS = {
     "Rust core and Python parity": (
         "Verify exact CPython interpreter",
         "Check, lint and test the Rust workspace",
-        "Build and install the optional extension",
+        "Build and install the project",
         "Run Python and Rust parity tests",
     ),
     "Dependency security audit": (
         "Verify exact CPython interpreter",
         "Audit resolved installed dependencies",
+        "Audit the Rust dependencies",
     ),
     "Lean proofs and Python parity": (
         "Verify exact CPython interpreter",

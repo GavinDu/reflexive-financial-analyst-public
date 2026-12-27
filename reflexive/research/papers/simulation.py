@@ -320,57 +320,15 @@ def synthetic_prices(
     return pd.DataFrame(close, index=dates, columns=list(tickers))
 
 
-def _python_portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
-                             ) -> tuple[pd.Series, pd.Series]:
-    """Gross return and turnover; weights at a close earn the next session.
-
-    The order of each sum is written out, since the last digit of the results goes
-    into the evidence fingerprint. pandas picks an order by its version and by how the
-    frame lies in memory. This is the order behind the fingerprints on file.
-    """
-    w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
-    w, price = (np.array(f.to_numpy(dtype=float), order="C") for f in (w, close))
-    held, moves = np.zeros_like(w), np.zeros_like(w)
-    held[1:] = w[:-1]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        moves[1:] = price[1:] / price[:-1] - 1.0
-        moves[np.isnan(moves)] = 0.0
-        earned = held * moves
-    earned[np.isnan(earned)] = 0.0
-    gross = np.zeros(len(w))
-    for column in earned.T:  # one instrument after the other
-        gross += column
-    traded = np.zeros_like(held)
-    traded[1:] = np.abs(held[1:] - held[:-1])
-    turnover = traded.sum(axis=1)  # NumPy's own pairwise order within a day
-    return pd.Series(gross, index=close.index), pd.Series(turnover, index=close.index)
-
-
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
                      ) -> tuple[pd.Series, pd.Series]:
     """Gross return and turnover; weights at a close earn the next session."""
     w = weights.reindex(index=close.index, columns=close.columns).fillna(0.0)
-    if _native is not None:
-        gross, turnover = _native.portfolio_series(
-            np.ascontiguousarray(w.to_numpy(dtype=float), dtype=np.float64),
-            np.ascontiguousarray(close.to_numpy(dtype=float), dtype=np.float64),
-        )
-        return (
-            pd.Series(np.asarray(gross, dtype=float), index=close.index),
-            pd.Series(np.asarray(turnover, dtype=float), index=close.index),
-        )
-    return _python_portfolio_series(weights, close)
-
-
-def _python_holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
-    """Total holding value after each session, start 1.0.
-
-    Every reallocation is compounded into the value: the value on a session is
-    the product of all prior net returns, each net of the cost of the trade
-    that produced it.
-    """
-    net = gross - (cost_bps / 1e4) * turnover
-    return (1.0 + net).cumprod()
+    gross, turnover = _native.portfolio_series(
+        np.ascontiguousarray(w.to_numpy(dtype=float), dtype=np.float64),
+        np.ascontiguousarray(close.to_numpy(dtype=float), dtype=np.float64),
+    )
+    return pd.Series(gross, index=close.index), pd.Series(turnover, index=close.index)
 
 
 def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.Series:
@@ -380,23 +338,20 @@ def holding_value(gross: pd.Series, turnover: pd.Series, cost_bps: float) -> pd.
     the product of all prior net returns, each net of the cost of the trade
     that produced it.
     """
-    if _native is not None:
-        net = _native.net_returns(
-            np.ascontiguousarray(np.asarray(gross, dtype=float), dtype=np.float64),
-            np.ascontiguousarray(np.asarray(turnover, dtype=float), dtype=np.float64),
-            float(cost_bps),
-        )
-        value = _native.value_path(
-            np.ascontiguousarray(np.asarray(net, dtype=float), dtype=np.float64)
-        )
-        return pd.Series(np.asarray(value, dtype=float), index=gross.index)
-    return _python_holding_value(gross, turnover, cost_bps)
+    net = _native.net_returns(_floats(gross), _floats(turnover), float(cost_bps))
+    return pd.Series(_native.value_path(net), index=gross.index)
+
+
+def _floats(series: pd.Series) -> np.ndarray:
+    return np.ascontiguousarray(np.asarray(series, dtype=float), dtype=np.float64)
 
 
 def reallocation_log(value: pd.Series, turnover: pd.Series) -> pd.DataFrame:
     """Holding value right after each session that reallocated."""
-    mask = turnover > 1e-12
-    return pd.DataFrame({"value": value[mask], "turnover": turnover[mask]})
+    rows = _native.reallocation_log(_floats(value), _floats(turnover))
+    return pd.DataFrame(
+        {"value": [row[1] for row in rows], "turnover": [row[2] for row in rows]},
+        index=value.index[[row[0] for row in rows]], dtype=float)
 
 
 def _frame_sha(df: pd.DataFrame) -> str:

@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from rfa_core import CORE_VERSION
+
 from ...bayes.investigate.engine import review_hypothesis
 from ...bayes.investigate.models import Case, Evidence, Node, NodeType, ReviewDecision
 from ...bayes.investigate.store import Store
@@ -195,6 +197,7 @@ def integrate_into_main(
     cand.approval = {
         "report_sha256": report_sha,
         "code_sha256": cand.code_sha256 or module_source_sha256(cand.target),
+        "core_version": cand.core_version or CORE_VERSION,
         "reviewer": auth.reviewer,
         "review_id": auth.review_id,
         "case_id": auth.case_id,

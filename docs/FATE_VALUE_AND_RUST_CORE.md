@@ -69,24 +69,27 @@ All hold: INTEGRATE (`RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH`), meaning replace 
 crates/
   Cargo.toml          workspace
   rfa-core/           numeric core: portfolio series, net returns, compounded value path, drawdown and risk
-  rfa-py/             PyO3 bindings, built with maturin as an optional extension
+  rfa-py/             PyO3 bindings, compiled into `rfa_core/_native` by `pip install`
   rfa-cli/            batch CLI for seed and parameter sweeps
 ```
 
 **Rules.**
 
-- The Python implementations stay as the reference and the fallback. Every ported function needs a parity test that gives identical results to Python on the existing test cases (`test_paper_simulation.py`, `test_paper_pipeline.py`).
-- The extension is optional, like the `backtest_engines` extra: the package installs and its tests run without a Rust toolchain.
+- Rust is required (owner, 2026-12-26: "Require Rust"): each rule lives once, in Rust. When a rule moves, its Python version goes to `tests/python_reference.py`, where a test compares every result with it.
+- `pip install` compiles the extension, so installing needs a Rust toolchain. Without a build, or with one from older source, `import rfa_core` stops and names the command that fixes it.
+- An approval records the core version it was judged with, next to the hash of the candidate's file. When the core version changes, the approval stops being live, as it already does when the candidate's file changes.
 - Only the `rfa_core` package loads the extension. It is its own group, `core`, in `docs/MODULE_BOUNDARIES.md` and `tests/test_module_boundaries.py`, and imports nothing else from the project.
 - The Rust core reads and writes contract records only; it fetches no data.
 
-**What changes in the build and CI.** The Python package keeps its current build. `crates/rfa-py` is built with maturin as its own wheel. CI gains a job that installs a Rust toolchain, builds the extension and runs the parity tests.
+**What changes in the build and CI.** The Python package keeps setuptools, and `setuptools-rust` compiles `crates/rfa-py` as part of it. Every CI job that installs the project builds the extension, one job also lints and tests the Rust code, and the security audit covers `crates/Cargo.lock`.
 
 **Status (2026-12-23): step 1 is done, and the port waits.** One 12-seed sweep (the 15 Dec news simulation: 2 worlds x 12 seeds x 3 ideas, one process) took 31 seconds. About 70% of that was two Python loops, `selection_bias.block_bootstrap_pvalue` and `skill_checks.slide_pvalue`, not the backtest or the value path, which were about 4%. The causal check took about 0.01 seconds per idea; only `regime_gate`, which fits its market states day by day, was slow (16 seconds). The slow loops are now rewritten in Python, and `tests/test_faster_loops.py` keeps the old ones as the reference. The sweep now takes about 8 seconds, and a Rust trial of the same two loops took about the same. Look at the port again if a run that is repeated often still takes over 10 minutes and most of that is number loops, or if intraday data comes in.
 
 **Status (2026-12-25): the core library is ported for coherence, not only speed.** The owner decided that the port does not wait on timings: its purpose is one coherent core library, implemented once in Rust (`crates/rfa-core`) and used through the PyO3 extension (`rfa_core_native`) and the batch CLI, so the core rules live in one place. The Python implementations stay the reference, pinned by parity tests, and the default when the extension is not built. Speed is a side result: computing the evaluator's world hash and holdings series once per world took the 500x20 sweep from 10.7 s to 7.6 s.
 
 **Status (2026-12-26): one door, and the same floats.** With the extension installed, every daily news record got another evidence fingerprint than without it, because three Rust functions added up or divided in another order than Python (differences near 1e-16; no decision changed). Plain Python had the same problem: pandas 3.1.2, which the project pins, adds up in another order than the 3.0.5 behind the stored runs. The order is now written out in both languages, it is the one behind the fingerprints on file, and `tests/test_core_exact.py` compares every bit. All callers take the extension from `rfa_core`, which refuses a build of another version.
+
+**Status (2026-12-26, later): Rust is required.** The Python copies of the value path, the news weights, the status steps and the snapshot choice inside the wrappers are gone from the package. Tax brackets, luck tests, drawdown and the simulator still run in Python where they are used; they move next. The Rust linear program for the allocator is removed: nothing used it, it gave slightly different weights than SciPy, and it brought in most of the outside Rust code.
 
 **Order.**
 

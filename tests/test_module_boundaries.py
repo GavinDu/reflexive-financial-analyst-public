@@ -92,7 +92,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
 
 # Outward rules. None = not checked outward (only inbound rules apply).
 ALLOWED: dict[str, set[str] | None] = {
-    "core": set(),
+    "core": {"core"},  # its own extension
     "data_contracts": {"data_contracts"},
     "data_adapters": {"data_contracts", "data_adapters"},
     "research_contracts": {"research_contracts", "data_contracts", "shared_tools"},
@@ -259,9 +259,10 @@ def test_the_rust_core_has_one_door():
         m for m, path in sorted(_modules().items())
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if (isinstance(node, ast.Import)
-            and any(a.name.split(".")[0] == "rfa_core_native" for a in node.names))
+            and any(a.name == "rfa_core._native" for a in node.names))
         or (isinstance(node, ast.ImportFrom) and not node.level
-            and (node.module or "").split(".")[0] == "rfa_core_native")
+            and (node.module == "rfa_core._native"
+                 or node.module == "rfa_core" and any(a.name == "_native" for a in node.names)))
     ]
     assert doors == ["rfa_core"]
 
