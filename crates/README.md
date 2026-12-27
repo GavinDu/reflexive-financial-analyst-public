@@ -15,7 +15,7 @@ is kept in `tests/python_reference.py`, and only tests use it.
 Evidence is fingerprinted from its floats, so a rule that moves here must give the same
 floats as before, not just close ones. Each sum therefore has a fixed order (`np_sum` is
 NumPy's), and `tests/test_core_exact.py` compares every bit. The overlay growth gap can't
-promise that (another `log1p`) and is compared within a tolerance.
+promise that (another `log1p`), so Python still runs it.
 
 When a result or a signature changes, raise the version in the three `Cargo.toml`
 files and `CORE_VERSION` in `rfa_core/__init__.py`, then rebuild.

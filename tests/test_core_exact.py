@@ -26,6 +26,7 @@ from reflexive.research import backtest, rust_core, selection_bias, stand_ins
 from reflexive.research.papers import simulation
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.sandbox_candidates import news_sentiment
+from rfa_core import native as _native
 
 ROOT = Path(__file__).resolve().parents[1]
 # From 8 assets on, NumPy adds up in another order than a plain loop.
@@ -87,11 +88,35 @@ def test_value_path_and_news_weights(width, gaps):
         pd.testing.assert_frame_equal(
             simulation.reallocation_log(value, turnover),
             reference.reallocation_log(value, turnover), check_exact=True, check_freq=False)
-        same(rust_core.max_drawdown(gross), selection_bias.max_drawdown(gross))
+        same(selection_bias.max_drawdown(gross), reference.max_drawdown(gross))
         for long_only in (False, True):
             for size in (1.0, 0.7):
                 same(news_sentiment.weights(close, news, gross=size, long_only=long_only),
                      reference.news_weights(close, news, gross=size, long_only=long_only))
+
+
+@pytest.mark.parametrize("n", [2, 7, 8, 129, 757])
+def test_overlay_measures_and_their_resamples(n):
+    for seed in range(20):
+        rng = np.random.default_rng([seed, n])
+        c = rng.standard_t(4, n) * 0.01
+        x = 0.6 * c + rng.normal(0, 0.004, n)
+        if seed == 0:
+            c = np.zeros(n)  # no volatility to match
+        if seed == 1:
+            c[n // 2] = -1.5  # wiped out
+        same(_native.vol_match(x, c), reference.vol_match(x, c))
+        got, expected = _native.matched(x, c), reference.matched(x, c)
+        assert (got is None) == (expected is None)
+        if got is not None:
+            same(got, expected)
+        same(_native.overlay_downside_gain(x, c), reference.overlay_downside_gain(x, c))
+        block = min(n // 2, 21)
+        got = selection_bias.paired_block_bootstrap_pvalue(
+            x, c, "downside_gain", block=block, n_boot=99, seed=seed)
+        # A function takes the Python path, resample by resample.
+        assert got == selection_bias.paired_block_bootstrap_pvalue(
+            x, c, reference.overlay_downside_gain, block=block, n_boot=99, seed=seed)
 
 
 @pytest.mark.parametrize("clock", ["interval_start", "interval_end"])

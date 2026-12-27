@@ -6,6 +6,8 @@ change in Rust that moves even the last digit of a result shows up here.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -126,3 +128,47 @@ def axiom_is_promotion(prev, to) -> bool:
         (prev == "shadow" and to == "probation")
         or (prev == "probation" and to == "active")
     )
+
+
+def vol_match(x: np.ndarray, c: np.ndarray) -> float:
+    """Scale that gives ``c`` the realised volatility of ``x``."""
+    if len(x) < 2:
+        return math.nan
+    sx, sc = float(np.std(x, ddof=1)), float(np.std(c, ddof=1))
+    return sx / sc if sx > 0 and sc > 0 else math.nan
+
+
+def matched(x: np.ndarray, c: np.ndarray) -> np.ndarray | None:
+    k = vol_match(x, c)
+    if not math.isfinite(k):
+        return None
+    kc = k * c
+    return None if (kc <= -1).any() or (x <= -1).any() else kc
+
+
+def overlay_downside_gain(x: np.ndarray, c: np.ndarray) -> float:
+    """Downside semivariance of the vol-matched comparator minus the overlay's (> 0 = overlay better)."""
+    kc = matched(x, c)
+    if kc is None:
+        return math.nan
+    return float(np.mean(np.minimum(kc, 0.0) ** 2) - np.mean(np.minimum(x, 0.0) ** 2))
+
+
+def max_drawdown(returns: np.ndarray) -> float:
+    r = np.asarray(returns, dtype=float)
+    if len(r) == 0:
+        return 0.0
+    eq = np.cumprod(1.0 + r)
+    peak = np.maximum.accumulate(np.concatenate([[1.0], eq]))[1:]
+    return float((eq / peak - 1.0).min())
+
+
+def paired_at_most(x: np.ndarray, y: np.ndarray, statistic, starts: np.ndarray, block: int,
+                   tol: float) -> int:
+    """How many paired resamples have a statistic of at most ``tol``, or none at all."""
+    count = 0
+    for row in starts:
+        idx = (row[:, None] + np.arange(block)[None, :]).ravel()[:len(x)]
+        value = statistic(x[idx], y[idx])
+        count += not math.isfinite(value) or value <= tol
+    return count

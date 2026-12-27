@@ -109,6 +109,8 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
+from rfa_core import native as _native
+
 from ..model_training import NewsScoring
 from ..selection_bias import (
     block_bootstrap_pvalue,
@@ -359,33 +361,12 @@ def _log_growth(r: np.ndarray) -> np.ndarray | None:
     return None if (r <= -1).any() else np.log1p(r)
 
 
-def _vol_match(x: np.ndarray, c: np.ndarray) -> float:
-    """Scale that gives ``c`` the realised volatility of ``x``."""
-    if len(x) < 2:
-        return math.nan
-    sx, sc = float(np.std(x, ddof=1)), float(np.std(c, ddof=1))
-    return sx / sc if sx > 0 and sc > 0 else math.nan
-
-
-def _matched(x: np.ndarray, c: np.ndarray) -> np.ndarray | None:
-    k = _vol_match(x, c)
-    if not math.isfinite(k):
-        return None
-    kc = k * c
-    return None if (kc <= -1).any() or (x <= -1).any() else kc
-
-
-def _overlay_downside_gain(x: np.ndarray, c: np.ndarray) -> float:
-    """Downside semivariance of the vol-matched comparator minus the overlay's (> 0 = overlay better)."""
-    kc = _matched(x, c)
-    if kc is None:
-        return math.nan
-    return float(np.mean(np.minimum(kc, 0.0) ** 2) - np.mean(np.minimum(x, 0.0) ** 2))
-
-
 def _overlay_growth_gap(x: np.ndarray, c: np.ndarray, margin_daily: float) -> float:
-    """Mean daily log growth of the overlay minus the vol-matched comparator, plus the margin."""
-    kc = _matched(x, c)
+    """Mean daily log growth of the overlay minus the vol-matched comparator, plus the margin.
+
+    Still in Python: Rust's ``log1p`` gives another last digit than NumPy's.
+    """
+    kc = _native.matched(x, c)
     if kc is None:
         return math.nan
     return float(np.mean(np.log1p(x) - np.log1p(kc))) + margin_daily
@@ -397,8 +378,8 @@ def _es(r: np.ndarray, level: float = 0.975) -> float:
 
 
 def _overlay_metrics(net, cnet, name, policy, margin_daily, risk, growth) -> dict:
-    k = _vol_match(net, cnet)
-    kc = _matched(net, cnet)
+    k = _native.vol_match(net, cnet)
+    kc = _native.matched(net, cnet)
     out = {
         "comparator": name,
         "vol_match_scale": k,
@@ -510,7 +491,7 @@ def assess(
             cnet = cg - ct * ev.cost_bps / 1e4
             md = policy.overlay_growth_margin / 252
             risk = paired_block_bootstrap_pvalue(
-                net, cnet, _overlay_downside_gain, block=policy.block_days,
+                net, cnet, "downside_gain", block=policy.block_days,
                 n_boot=policy.n_boot, seed=policy.seed + 2,
             )
             growth = paired_block_bootstrap_pvalue(

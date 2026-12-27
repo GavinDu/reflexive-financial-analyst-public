@@ -282,6 +282,27 @@ fn block_bootstrap_means<'py>(
     )
 }
 
+/// Scale that gives `c` the volatility of `x`; NaN when there is none.
+#[pyfunction]
+fn vol_match(x: PyReadonlyArray1<f64>, c: PyReadonlyArray1<f64>) -> f64 {
+    rfa_core::vol_match(&to_vec_1d(&x), &to_vec_1d(&c))
+}
+
+/// `c` at the volatility of `x`, or None when a path is wiped out.
+#[pyfunction]
+fn matched<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray1<f64>,
+    c: PyReadonlyArray1<f64>,
+) -> Option<Bound<'py, PyArray1<f64>>> {
+    rfa_core::matched(&to_vec_1d(&x), &to_vec_1d(&c)).map(|kc| kc.into_pyarray(py))
+}
+
+#[pyfunction]
+fn overlay_downside_gain(x: PyReadonlyArray1<f64>, c: PyReadonlyArray1<f64>) -> f64 {
+    rfa_core::overlay_downside_gain(&to_vec_1d(&x), &to_vec_1d(&c))
+}
+
 #[pyfunction]
 fn paired_bootstrap_exceed(
     a: PyReadonlyArray1<f64>,
@@ -330,6 +351,9 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
     m.add_function(wrap_pyfunction!(block_bootstrap_means, m)?)?;
     m.add_function(wrap_pyfunction!(paired_bootstrap_exceed, m)?)?;
+    m.add_function(wrap_pyfunction!(vol_match, m)?)?;
+    m.add_function(wrap_pyfunction!(matched, m)?)?;
+    m.add_function(wrap_pyfunction!(overlay_downside_gain, m)?)?;
     m.add_function(wrap_pyfunction!(next_status, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_transition_allowed, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_is_promotion, m)?)?;

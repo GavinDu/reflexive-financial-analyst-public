@@ -5,113 +5,12 @@ the core in a later change, and this module goes when the last one has.
 """
 from __future__ import annotations
 
-import math
-from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
 
 from rfa_core import native as _native
-
-
-def _as_1d(series: pd.Series) -> np.ndarray:
-    return np.ascontiguousarray(np.asarray(series, dtype=float), dtype=np.float64)
-
-
-def max_drawdown(returns: list[float] | np.ndarray | pd.Series) -> float:
-    """Maximum drawdown of a compounded return series."""
-    r = np.asarray(returns, dtype=float)
-    if not np.isfinite(r).all():
-        raise ValueError("returns must contain only finite values")
-    if len(r) == 0:
-        return 0.0
-    eq = np.cumprod(1.0 + r)
-    return float(_native.max_drawdown(_as_1d(pd.Series(eq))))
-
-
-def block_bootstrap_pvalue(
-    diffs: Sequence[float], block: int = 21, n_boot: int = 2000, seed: int = 0
-) -> dict:
-    """One-sided p-value for mean(diffs) > 0 by a centred moving-block bootstrap."""
-    from reflexive.research import selection_bias
-
-    d = selection_bias._finite_array(diffs, "diffs")
-    n = len(d)
-    if type(block) is not int or block < 1 or type(n_boot) is not int or n_boot < 99:
-        raise ValueError("invalid bootstrap controls")
-    if n < 2 * block:
-        return {
-            "mean": float(d.mean()) if n else math.nan,
-            "p_value": 1.0,
-            "n": n,
-            "block": block,
-            "note": "too few observations",
-        }
-    if n * n_boot > 50_000_000:
-        raise ValueError("bootstrap exceeds bounded work budget")
-    rng = np.random.default_rng(seed)
-    centred = d - d.mean()
-    nb = math.ceil(n / block)
-    starts = np.empty((n_boot, nb), dtype=np.int64)
-    for i in range(n_boot):
-        starts[i] = rng.integers(0, n - block + 1, nb)
-    means = _native.block_bootstrap_means(
-        np.ascontiguousarray(centred, dtype=np.float64), starts, block
-    )
-    observed = float(d.mean())
-    p = (1 + int((np.asarray(means) >= observed).sum())) / (n_boot + 1)
-    return {"mean": observed, "p_value": float(p), "n": n, "block": block}
-
-
-def paired_block_bootstrap_pvalue(
-    x: Sequence[float],
-    y: Sequence[float],
-    statistic,
-    kernel: str,
-    margin_daily: float = 0.0,
-    block: int = 21,
-    n_boot: int = 2000,
-    seed: int = 0,
-    tol: float = 1e-12,
-) -> dict:
-    """One-sided p-value for statistic(x, y) > 0 by a paired moving-block bootstrap."""
-    from reflexive.research import selection_bias
-
-    a = selection_bias._finite_array(x, "x")
-    b = selection_bias._finite_array(y, "y")
-    n = len(a)
-    if len(b) != n:
-        raise ValueError("paired series must be aligned")
-    if type(block) is not int or block < 1 or type(n_boot) is not int or n_boot < 99:
-        raise ValueError("invalid bootstrap controls")
-    observed = float(statistic(a, b)) if n else math.nan
-    if n < 2 * block or not math.isfinite(observed):
-        return {
-            "statistic": observed if math.isfinite(observed) else None,
-            "p_value": 1.0,
-            "n": n,
-            "block": block,
-            "note": "too few observations" if n < 2 * block else "statistic not finite",
-        }
-    if n * n_boot > 50_000_000:
-        raise ValueError("bootstrap exceeds bounded work budget")
-    rng = np.random.default_rng(seed)
-    nb = math.ceil(n / block)
-    starts = np.empty((n_boot, nb), dtype=np.int64)
-    for i in range(n_boot):
-        starts[i] = rng.integers(0, n - block + 1, nb)
-    exceed = _native.paired_bootstrap_exceed(
-        np.ascontiguousarray(a, dtype=np.float64),
-        np.ascontiguousarray(b, dtype=np.float64),
-        starts,
-        block,
-        kernel,
-        float(margin_daily),
-        float(tol),
-    )
-    p = (1 + int(exceed)) / (n_boot + 1)
-    return {"statistic": observed, "p_value": float(p), "n": n, "block": block}
 
 
 def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
