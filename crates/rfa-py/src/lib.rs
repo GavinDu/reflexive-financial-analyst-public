@@ -171,30 +171,40 @@ fn axiom_is_promotion(prev: Option<&str>, to: &str) -> bool {
     rfa_core::axiom_is_promotion(prev, to)
 }
 
+/// One manifest: generated at, id, ids it supersedes, window, producer.
+type PySnapshot = (i64, String, Vec<String>, Option<(i64, i64)>, Option<String>);
+
+fn snapshot_refs(snapshots: &[PySnapshot]) -> Vec<rfa_core::SnapshotRef<'_>> {
+    snapshots
+        .iter()
+        .map(
+            |(generated_at, snapshot_id, supersedes, window, producer)| rfa_core::SnapshotRef {
+                generated_at: *generated_at,
+                snapshot_id,
+                supersedes,
+                window: *window,
+                producer: producer.as_deref(),
+            },
+        )
+        .collect()
+}
+
 #[pyfunction]
-#[pyo3(signature = (generated_at, snapshot_ids, supersedes, windows, cutoff=None))]
+fn replaced_snapshots(snapshots: Vec<PySnapshot>, by_producer: bool) -> Vec<(String, String)> {
+    rfa_core::replaced_snapshots(&snapshot_refs(&snapshots), by_producer)
+        .into_iter()
+        .map(|(old, new)| (old.to_string(), new.to_string()))
+        .collect()
+}
+
+#[pyfunction]
+#[pyo3(signature = (snapshots, cutoff, by_producer))]
 fn select_snapshots_asof(
-    generated_at: Vec<i64>,
-    snapshot_ids: Vec<String>,
-    supersedes: Vec<Vec<String>>,
-    windows: Vec<Option<(i64, i64)>>,
+    snapshots: Vec<PySnapshot>,
     cutoff: Option<i64>,
-) -> PyResult<Vec<usize>> {
-    let n = generated_at.len();
-    if snapshot_ids.len() != n || supersedes.len() != n || windows.len() != n {
-        return Err(PyValueError::new_err(
-            "generated_at, snapshot_ids, supersedes, and windows must have the same length",
-        ));
-    }
-    let refs: Vec<rfa_core::SnapshotRef<'_>> = (0..n)
-        .map(|i| rfa_core::SnapshotRef {
-            generated_at: generated_at[i],
-            snapshot_id: snapshot_ids[i].as_str(),
-            supersedes: supersedes[i].as_slice(),
-            window: windows[i],
-        })
-        .collect();
-    Ok(rfa_core::select_snapshots_asof(&refs, cutoff))
+    by_producer: bool,
+) -> Vec<usize> {
+    rfa_core::select_snapshots_asof(&snapshot_refs(&snapshots), cutoff, by_producer)
 }
 
 #[pyfunction]
@@ -357,6 +367,7 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(next_status, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_transition_allowed, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_is_promotion, m)?)?;
+    m.add_function(wrap_pyfunction!(replaced_snapshots, m)?)?;
     m.add_function(wrap_pyfunction!(select_snapshots_asof, m)?)?;
     m.add_function(wrap_pyfunction!(bracket_tax, m)?)?;
     m.add_function(wrap_pyfunction!(marginal_bracket_rate, m)?)?;

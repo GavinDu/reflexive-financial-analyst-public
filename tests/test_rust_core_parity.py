@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import random
+from datetime import UTC, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
 import pytest
 import python_reference as reference
 
-from reflexive.research import registry, rust_core
+from data_loader.providers import SnapshotManifest, contract
+from reflexive.research import registry
 from reflexive.research.papers import fates, simulation
+from rfa.tax import engine, law
 from rfa_core import native as _native
 
 
@@ -107,28 +110,15 @@ def test_growth_gap_in_rust_counts_like_the_python_version_in_use():
             x, y, lambda a, c: fates._overlay_growth_gap(a, c, margin), starts, block, 1e-12)
 
 
-def test_next_status_native_parity():
-    statuses = [*reference.STATUSES, "x"]
-    events = [*reference.STATUS_RULES.keys(), "y"]
-    for status in statuses:
-        for event in events:
-            try:
-                expected = reference.next_status(status, event)
-            except ValueError:
-                with pytest.raises(ValueError):
-                    rust_core.next_status(status, event)
-            else:
-                assert rust_core.next_status(status, event) == expected
-
-
-def test_next_status_registry_agreement():
-    assert registry.Candidate.__dataclass_fields__["status"].default == "candidate"
-    for status in reference.STATUSES:
-        if status == "backtested":
-            assert rust_core.next_status(status, "request_approval") == "in_review"
-        else:
-            with pytest.raises(ValueError):
-                rust_core.next_status(status, "request_approval")
+@pytest.mark.parametrize("status", [*reference.STATUSES, "x"])
+@pytest.mark.parametrize("event", [*reference.STATUS_RULES, "y"])
+def test_status_steps(status, event):
+    candidate = registry.Candidate(id="C", name="n", kind="strategy", target="t", status=status)
+    try:
+        expected = reference.next_status(status, event)
+    except ValueError:
+        expected = None
+    assert candidate.after(event) == expected
 
 
 _AXIOM_PREV_STATES = [None, "shadow", "probation", "active", "retired", "x"]
@@ -149,11 +139,22 @@ def _ledger_path_to(state):
     return [(None, "x")]
 
 
-def test_axiom_transition_native_parity():
+def test_axiom_steps():
     for prev in _AXIOM_PREV_STATES:
         for to in _AXIOM_TO_STATES:
-            assert rust_core.axiom_transition_allowed(prev, to) == reference.axiom_transition_allowed(prev, to)
-            assert rust_core.axiom_is_promotion(prev, to) == reference.axiom_is_promotion(prev, to)
+            for rule in ("axiom_transition_allowed", "axiom_is_promotion"):
+                assert getattr(_native, rule)(prev, to) == getattr(reference, rule)(prev, to)
+
+
+@pytest.mark.parametrize("to", [None, 3, True])
+def test_an_axiom_state_that_is_no_word_is_an_error_not_a_crash(to):
+    from rfa import axioms
+
+    errors: list[str] = []
+    axioms._validate_ledger_path(
+        {"id": "A", "status": "shadow"},
+        [{"id": "A", "date": "2026-01-01", "from": None, "to": to}], {}, errors)
+    assert f"A: transition None -> {to!r} is not allowed" in errors
 
 
 def test_axiom_transition_validator_agreement():
@@ -184,7 +185,7 @@ def test_axiom_transition_validator_agreement():
             errors: list[str] = []
             axioms._validate_ledger_path({"id": "A", "status": to}, events, {}, errors)
             assert (f"transition {prev!r} -> {to!r} is not allowed" in " ".join(errors)) == (
-                not rust_core.axiom_transition_allowed(prev, to)
+                not reference.axiom_transition_allowed(prev, to)
             )
 
 
@@ -192,10 +193,6 @@ SHA = "0" * 64
 
 
 def _manifest(snapshot_id="s1", generated_at="2026-12-01T09:00:00+00:00", *, supersedes=(), window=None, **overrides):
-    from datetime import timedelta
-
-    from data_loader.providers import SnapshotManifest
-
     if window is not None:
         gen = generated_at if not isinstance(generated_at, str) else datetime.fromisoformat(generated_at)
         start, end = window
@@ -219,99 +216,60 @@ def _manifest(snapshot_id="s1", generated_at="2026-12-01T09:00:00+00:00", *, sup
     return SnapshotManifest(**fields)
 
 
-def test_select_snapshots_asof_native_parity():
-    import random
-    from datetime import UTC
-
-    from data_loader.providers import contract
-
-    t0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-    t1 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
-    manifests = [
-        _manifest("s1", t0, window=(t0, t1)),
-        _manifest("s2", t1, supersedes=("s1",), window=(t0, t1)),
-    ]
-    for asof in (None, "2026-12-01T09:05:00+00:00"):
-        expected = [m.snapshot_id for m in contract.select_snapshots_asof(manifests, asof)]
-        actual = [m.snapshot_id for m in rust_core.select_snapshots_asof(manifests, asof)]
-        assert actual == expected
-
-    hours = [datetime(2026, 12, 1, h, 0, tzinfo=UTC) for h in range(6)]
-    windows = [
-        None,
-        (hours[0], hours[2]),
-        (hours[1], hours[4]),
-        (hours[2], hours[5]),
-    ]
-    for seed in range(50):
-        rng = random.Random(seed)
-        ids = [f"s{i}" for i in range(12)]
-        rand_manifests = []
-        for i, sid in enumerate(ids):
-            gen = rng.choice(hours)
-            win = rng.choice(windows)
-            sup_count = rng.randint(0, 2)
-            sups = rng.sample(ids[:i], min(sup_count, i)) if i else ()
-            rand_manifests.append(_manifest(sid, gen, supersedes=sups, window=win))
-        for asof in [None, *hours]:
-            expected = [m.snapshot_id for m in contract.select_snapshots_asof(rand_manifests, asof)]
-            actual = [m.snapshot_id for m in rust_core.select_snapshots_asof(rand_manifests, asof)]
-            assert actual == expected
-
-
-def test_select_snapshots_asof_naive_cutoff_raises():
-    from datetime import UTC
-
-    from data_loader.providers import contract
-
-    t0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-    manifests = [_manifest("s1", t0)]
-    naive = datetime(2026, 12, 1, 9, 5)
-    with pytest.raises(ValueError):
-        contract.select_snapshots_asof(manifests, naive)
-    with pytest.raises(ValueError):
-        rust_core.select_snapshots_asof(manifests, naive)
-
-
-def test_tax_brackets_parity_seeds():
-    import random
-
-    from rfa.tax import law
-
+@pytest.mark.parametrize("rule", ["snapshot-selection/1", "snapshot-selection/2"])
+def test_snapshot_choice(rule):
+    hours = [datetime(2026, 12, 1, h, tzinfo=UTC) for h in range(6)]
+    abroad = timezone(timedelta(hours=-5))  # the same moments, written in another zone
+    windows = [None, (hours[0], hours[2]), (hours[1], hours[4]),
+               (hours[0].astimezone(abroad), hours[2].astimezone(abroad))]
     for seed in range(100):
         rng = random.Random(seed)
-        n_rows = rng.randint(1, 6)
+        ids = [f"s{i}" for i in range(12)]
+        manifests = [
+            _manifest(
+                sid, rng.choice(hours), window=rng.choice(windows),
+                producer=rng.choice([None, "gdelt", "rss"]),
+                supersedes=rng.sample(ids[:i], min(rng.randint(0, 2), i)))
+            for i, sid in enumerate(ids)]
+        rng.shuffle(manifests)
+        for asof in [None, *hours]:
+            got = contract.select_snapshots_asof(manifests, asof, rule=rule)
+            assert got == reference.select_snapshots_asof(manifests, asof, rule=rule)
+        ordered = sorted(manifests, key=lambda m: (m.generated_at, m.snapshot_id))
+        got = contract.replaced_snapshots(ordered, rule=rule)
+        assert list(got.items()) == list(
+            reference.replaced_snapshots(ordered, rule=rule).items())
+
+
+def test_snapshot_choice_needs_a_time_zone():
+    with pytest.raises(ValueError, match="UTC offset"):
+        contract.select_snapshots_asof([_manifest()], datetime(2026, 12, 1, 9, 5))  # noqa: DTZ001
+
+
+def test_tax_brackets():
+    for seed in range(100):
+        rng = random.Random(seed)
         floors = [0.0]
-        for _ in range(n_rows - 1):
+        for _ in range(rng.randint(0, 5)):
             floors.append(floors[-1] + rng.uniform(1000.0, 50000.0))
         brackets = [[f, rng.uniform(0.0, 0.5)] for f in floors]
-        incomes = [-1000.0, 0.0]
-        for f in floors:
-            incomes.append(f)
-            incomes.append(f + 0.5)
-        incomes.append(rng.uniform(0.0, 400000.0))
-        for inc in incomes:
-            assert law.bracket_tax_native(brackets, inc) == law.bracket_tax(brackets, inc)
-            assert law.marginal_bracket_rate_native(brackets, inc) == law.marginal_bracket_rate(brackets, inc)
+        incomes = [-1000.0, 0, 0.0, 25000, rng.uniform(0.0, 400000.0)]
+        for income in [*incomes, *floors, *(f + 0.5 for f in floors)]:
+            for rule in ("bracket_tax", "marginal_bracket_rate"):
+                assert getattr(law, rule)(brackets, income) == getattr(
+                    reference, rule)(brackets, income)
 
 
-def test_net_capital_parity_seeds():
-    import random
-
-    from rfa.tax import engine
-
-    for seed in range(500):
-        rng = random.Random(seed)
-        st = rng.uniform(-20000.0, 20000.0)
-        lt28 = rng.uniform(-20000.0, 20000.0)
-        ltg = rng.uniform(-20000.0, 20000.0)
-        carry_st = rng.uniform(0.0, 5000.0)
-        carry_lt = rng.uniform(0.0, 5000.0)
-        limit = rng.choice([0.0, 1500.0, 3000.0])
-        got = engine.net_capital_native(st, lt28, ltg, limit, carry_st=carry_st, carry_lt=carry_lt)
-        ref = engine.net_capital(st, lt28, ltg, limit, carry_st=carry_st, carry_lt=carry_lt)
-        assert list(got.keys()) == list(ref.keys())
-        assert got == ref
+def test_gains_netting():
+    rng = random.Random(0)
+    edge = [-3000, -1500.0, 0, 0.0, 1500.0, 3000]
+    cases = [[rng.uniform(-20000, 20000) for _ in range(3)] + [rng.choice([0.0, 1500.0, 3000])]
+             + [rng.uniform(0, 5000) for _ in range(2)] for _ in range(500)]
+    cases += [[a, b, c, 3000, 0.0, d] for a in edge for b in edge for c in edge
+              for d in (0.0, 1500.0)]
+    for case in cases:
+        got, expected = engine.net_capital(*case), reference.net_capital(*case)
+        assert list(got.items()) == list(expected.items())
 
 
 def test_news_sentiment_weights_match_python_reference() -> None:

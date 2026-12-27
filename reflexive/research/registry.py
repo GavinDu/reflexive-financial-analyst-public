@@ -38,6 +38,7 @@ from pathlib import Path
 import pandas as pd
 
 from rfa_core import CORE_VERSION
+from rfa_core import native as _native
 
 from ..bayes.investigate.engine import review_hypothesis
 from ..bayes.investigate.models import Case, Evidence, Node, NodeType, ReviewDecision
@@ -97,6 +98,13 @@ class Candidate:
     idea_fingerprint: str = ""
     # Written only by an approval path; binds the approval to exact evidence.
     approval: dict = field(default_factory=dict)
+
+    def after(self, event: str) -> str | None:
+        """The status that ``event`` leads to, or None when it can't happen from here."""
+        try:
+            return _native.next_status(self.status, event)
+        except ValueError:
+            return None
 
 
 def _canonical_sha256(value) -> str:
@@ -371,7 +379,8 @@ def run_promotion_protocol(
         raise ValueError(f"engine must be 'vectorized' or 'nautilus', got {engine!r}")
     thresholds = thresholds or DEFAULT_THRESHOLDS
     cand = registry.get(cid)
-    if cand.status not in ("candidate", "backtested"):
+    backtested = cand.after("backtest")
+    if backtested is None:
         raise ValueError(f"cannot backtest candidate in status {cand.status!r}")
 
     fn = _resolve_target(cand.target)
@@ -484,7 +493,7 @@ def run_promotion_protocol(
         "evaluated_at": _utcnow(),
     }
     registry.write_report(cand, report)
-    cand.status = "backtested"
+    cand.status = backtested
     cand.code_sha256 = code_sha
     cand.core_version = CORE_VERSION
     registry.save(cand)
@@ -510,12 +519,13 @@ def request_approval(
 ) -> str:
     """Open an approval case for a backtested candidate. Returns case id."""
     cand = registry.get(cid)
-    if cand.status != "backtested":
+    in_review = cand.after("request_approval")
+    if in_review is None:
         raise ValueError(f"candidate {cid} is {cand.status!r}, need 'backtested'")
     report = json.loads(Path(cand.report_path).read_text())
     case_id = f"PROMO-{cid}"
     if store.get_case(case_id):
-        cand.status = "in_review"
+        cand.status = in_review
         cand.case_id = case_id
         registry.save(cand)
         return case_id
@@ -564,7 +574,7 @@ def request_approval(
             ),
             actor=actor,
         )
-    cand.status = "in_review"
+    cand.status = in_review
     cand.case_id = case_id
     registry.save(cand)
     return case_id
@@ -585,7 +595,8 @@ def record_decision(
     from anyone not on it) is refused here, before it reaches the store.
     """
     cand = registry.get(cid)
-    if cand.status != "in_review" or not cand.case_id:
+    rejected = cand.after("reject")
+    if rejected is None or not cand.case_id:
         raise ValueError(f"candidate {cid} is not under review")
     if ReviewDecision(decision) == ReviewDecision.APPROVE:
         (policy or ApproverPolicy.from_env()).check_reviewer(reviewer)
@@ -603,7 +614,7 @@ def record_decision(
         actor=reviewer,
     )
     if ReviewDecision(decision) == ReviewDecision.REJECT:
-        cand.status = "rejected"
+        cand.status = rejected
         registry.save(cand)
 
 
@@ -623,7 +634,8 @@ def finalize_promotion(
     """
     policy = policy or ApproverPolicy.from_env()
     cand = registry.get(cid)
-    if cand.status != "in_review" or not cand.case_id:
+    promoted = cand.after("promote")
+    if promoted is None or not cand.case_id:
         raise PermissionError(f"candidate {cid} is not under review")
     report = json.loads(Path(cand.report_path).read_text())
     if report.get("engine") == "nautilus":
@@ -651,6 +663,6 @@ def finalize_promotion(
         "approved_at": _utcnow(),
         "gates_all_passed": bool(report.get("all_passed")),
     }
-    cand.status = "promoted"
+    cand.status = promoted
     registry.save(cand)
     return cand

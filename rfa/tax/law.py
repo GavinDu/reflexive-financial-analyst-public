@@ -24,32 +24,11 @@ class LawError(ValueError):
 
 def bracket_tax(brackets: list[list[float]], income: float) -> float:
     """Tax from a progressive schedule of ``[over, rate]`` rows."""
-    if income <= 0:
-        return 0.0
-    total = 0.0
-    for i, (floor, rate) in enumerate(brackets):
-        ceiling = brackets[i + 1][0] if i + 1 < len(brackets) else float("inf")
-        if income > floor:
-            total += (min(income, ceiling) - floor) * rate
-    return total
+    return _native.bracket_tax([tuple(row) for row in brackets], income)
 
 
 def marginal_bracket_rate(brackets: list[list[float]], income: float) -> float:
-    rate = brackets[0][1]
-    for floor, r in brackets:
-        if income > floor:
-            rate = r
-    return rate
-
-
-def bracket_tax_native(brackets: list[list[float]], income: float) -> float:
-    native_brackets = [(float(f), float(r)) for f, r in brackets]
-    return float(_native.bracket_tax(native_brackets, float(income)))
-
-
-def marginal_bracket_rate_native(brackets: list[list[float]], income: float) -> float:
-    native_brackets = [(float(f), float(r)) for f, r in brackets]
-    return float(_native.marginal_bracket_rate(native_brackets, float(income)))
+    return _native.marginal_bracket_rate([tuple(row) for row in brackets], income)
 
 
 class Law:

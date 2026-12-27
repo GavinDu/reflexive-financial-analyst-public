@@ -17,7 +17,7 @@ Standing rule: this repository defines contracts and schemas; it does not collec
 | **shared_tools** (`selection_bias`, `skill_checks`, `stand_ins`, `purged_folds`, `research_splits`, `papers.sandbox`, `papers.errors`) | pure statistics, the baseline and made-up holdings that stand in for a missing input, fold splitting, the static sandbox check, shared error types | arrays and strings | numbers and reason codes | nothing internal |
 | **belief** (`hypothesis_registry`, `public_belief`) | the resolvable hypothesis registry and its frozen cohorts; the point-in-time public-belief series B | `NewsEvent`, `ContentItem`, `Claim`, `StanceObservation`, `SourceProfile` | hypotheses, resolutions, belief points (towards `BeliefState`) | research_contracts, data_contracts, shared_tools; `approvals` only to record a cohort's reviewer |
 | **belief_game** (`reflexive.research.belief_game`, reserved) | fitting the P / B / Π belief game, learned source weights, causal-graph tests | `BeliefState` series, `ImpliedProbability` (Π), `PriceBar`, `CausalEdgeHypothesis` | `BeliefGameEstimate`, `LearnedSourceWeight`, updated `CausalEdgeHypothesis.status` | belief, research_contracts, data_contracts, shared_tools |
-| **backtest** (`backtest`, `risk`, `baselines`, `winloss`, `rust_core`) | the canonical return engine, risk reports, the B0/B1/B2 baseline ladder; `rust_core` wraps the core for frames | weight and return frames | net returns, turnover, risk metrics | shared_tools |
+| **backtest** (`backtest`, `risk`, `baselines`, `winloss`) | the canonical return engine, risk reports, the B0/B1/B2 baseline ladder | weight and return frames | net returns, turnover, risk metrics | shared_tools |
 | **paper_pipeline** (`papers.fates`, `papers.pipeline`, `papers.skill`, ...) | the daily paper run: screen, sandbox, trial ledger, fate rule; the four fake-skill checks and what they do to an approval | `IdeaSpec`, `EvidenceBundle`, `SkillPanel` | `FateRecommendation`, `SkillChecks`, run manifests | research_contracts, shared_tools, registry |
 | **paper_evaluators** (`papers.simulation`, `papers.provider_evaluator`) | the only code that turns provider data into paper evidence | provider records through data_adapters | `EvidenceBundle` (synthetic or `post_publication_oos`) | paper_pipeline, research_contracts, data_contracts, data_adapters, registry, shared_tools |
 | **sandbox_candidates** | candidate signal code | price and news panels passed in | target weights | core |
@@ -30,7 +30,7 @@ Standing rule: this repository defines contracts and schemas; it does not collec
 
 Your systems outside this repository plug in at three points, each by contract: **data providers** (data_contracts), **your backtest flow** (`BacktestRunner` returning `StrategyReturns`) and **your production book** (`ProductionStrategy` with its returns). Production-strategy comparison lives inside exploration (`exploration.compare`); it reads the production book and never changes it.
 
-Every group that computes may also depend on **core**; the two contract groups and the data adapters may not.
+Every group that computes may also depend on **core**; the two contract groups and the data adapters may not, except that `data_loader.providers.contract` asks the core which snapshots a decision could have used.
 
 ## 2. How they connect
 
