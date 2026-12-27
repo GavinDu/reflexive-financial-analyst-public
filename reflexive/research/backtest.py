@@ -18,6 +18,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from rfa_core import native as _native
+
 
 def _strict_numeric_parameter(
     value: object, name: str, *, minimum: float, maximum: float | None = None,
@@ -63,9 +65,9 @@ def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
     r, rv, pv, flags, traded, cost_bps, borrow_bps, risk_free = _prepare_backtest(
         asset_returns, positions, cost_bps, risk_free, rebalance_flags,
         borrow_bps, rebalance_at)
-    interval_end = rebalance_at == "interval_end"
-    observed_weights, returns, turnovers, fees, values = _simulate_python(
-        rv, pv, flags, traded, cost_bps, borrow_bps, risk_free, interval_end)
+    observed_weights, returns, turnovers, fees, values = _native.simulate(
+        rv, pv, flags, traded, cost_bps, borrow_bps, risk_free,
+        rebalance_at == "interval_end")
     return _assemble_backtest(
         r, observed_weights, returns, turnovers, fees, values, risk_free,
         rebalance_at)
@@ -125,71 +127,6 @@ def _prepare_backtest(asset_returns, positions, cost_bps, risk_free,
     if (~traded).any() and np.abs(rv[:, ~traded]).max() > 1e-12:
         raise ValueError("CASH price returns must be zero; set risk_free for cash yield")
     return r, rv, pv, flags, traded, cost_bps, borrow_bps, risk_free
-
-
-def _simulate_python(rv, pv, flags, traded, cost_bps, borrow_bps, risk_free,
-                     interval_end):
-    holdings = np.zeros(pv.shape[1], dtype=float)
-    cash = 1.0
-    values, returns, turnovers, fees = [], [], [], []
-    observed_weights = []
-    daily_cash_yield = (1 + risk_free) ** (1 / 252) - 1
-    for t in range(len(rv)):
-        nav_before = float(cash + holdings.sum())
-        if not np.isfinite(nav_before) or nav_before <= 0:
-            raise ValueError("portfolio NAV exhausted before trade")
-        turnover = 0.0
-        fee = 0.0
-
-        if not interval_end and flags[t]:
-            # Caller must prove the target was actionable before rv[t].
-            desired = pv[t]
-            preweights = holdings / nav_before
-            turnover = float(np.abs((desired - preweights)[traded]).sum())
-            fee = nav_before * turnover * cost_bps / 10000.0
-            nav_after_cost = nav_before - fee
-            if nav_after_cost <= 0:
-                raise ValueError("trading cost exhausts portfolio NAV")
-            holdings = desired * nav_after_cost
-            cash = (1 - float(desired.sum())) * nav_after_cost
-
-        # Accrue the return on PRE-EXISTING positions, not on a position
-        # whose decision and close-fill only become known at the row's end.
-        # An interval-end series starts with its first close as initial NAV;
-        # there is no preceding observed period on which to earn cash yield.
-        explicit_cash = float(holdings[~traded].sum())
-        interest_base = max(0.0, min(cash + explicit_cash, nav_before - fee))
-        borrow_fee = float(np.maximum(-holdings[traded], 0).sum()
-                           * borrow_bps / (252 * 10000.0))
-        if not interval_end or t > 0:
-            cash += interest_base * daily_cash_yield - borrow_fee
-        holdings *= (1 + rv[t])
-        nav_after_market = float(cash + holdings.sum())
-        if not np.isfinite(nav_after_market) or nav_after_market <= 0:
-            raise ValueError("asset return or cash yield exhausts portfolio NAV")
-
-        if interval_end and flags[t]:
-            # Execution occurs at the close *after* rv[t] was realized.
-            # Its transaction fee belongs to this closing NAV, while the
-            # new exposure first earns rv[t+1].
-            desired = pv[t]
-            preweights = holdings / nav_after_market
-            turnover = float(np.abs((desired - preweights)[traded]).sum())
-            fee = nav_after_market * turnover * cost_bps / 10000.0
-            nav_after_cost = nav_after_market - fee
-            if nav_after_cost <= 0:
-                raise ValueError("trading cost exhausts portfolio NAV")
-            holdings = desired * nav_after_cost
-            cash = (1 - float(desired.sum())) * nav_after_cost
-        nav_end = float(cash + holdings.sum())
-        if not np.isfinite(nav_end) or nav_end <= 0:
-            raise ValueError("portfolio NAV exhausted after rebalance")
-        observed_weights.append((holdings / nav_end).copy())
-        returns.append(nav_end / nav_before - 1.0)
-        turnovers.append(turnover)
-        fees.append(fee / nav_before)
-        values.append(nav_end)
-    return observed_weights, returns, turnovers, fees, values
 
 
 def _assemble_backtest(r, observed_weights, returns, turnovers, fees, values,

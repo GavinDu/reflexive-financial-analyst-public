@@ -93,6 +93,8 @@ crates/
 
 **Status (2026-12-26, luck tests).** The block bootstrap, the overlay's downside test, the volatility match and the drawdown run in Rust, and every stored verdict keeps its fingerprint. Python draws the random block starts, so a seed keeps its p-value. The overlay's growth test stays in Python for now: Rust's `log1p` gives another last digit than NumPy's, which would change the metrics on file.
 
+**Status (2026-12-26, simulator).** `backtest_from_returns` checks its inputs and builds its report in Python, and the day-by-day simulation runs in Rust. Every float and every error message is the one the Python loop gave.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.

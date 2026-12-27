@@ -7,44 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import numpy as np
-import pandas as pd
-
 from rfa_core import native as _native
-
-
-def backtest_from_returns(asset_returns: pd.DataFrame, positions: pd.DataFrame,
-                          cost_bps: float = 5.0, risk_free: float = 0.0,
-                          rebalance_flags: pd.Series | None = None,
-                          borrow_bps: float = 0.0,
-                          rebalance_at: str = "interval_start") -> dict:
-    """Compute a backtest using the Rust simulator."""
-    from reflexive.research.backtest import (
-        _assemble_backtest,
-        _prepare_backtest,
-    )
-
-    r, rv, pv, flags, traded, cost_bps, borrow_bps, risk_free = (
-        _prepare_backtest(
-            asset_returns, positions, cost_bps, risk_free, rebalance_flags,
-            borrow_bps, rebalance_at)
-    )
-    interval_end = rebalance_at == "interval_end"
-    weights, returns, turnovers, fees, values = _native.simulate(
-        np.ascontiguousarray(rv, dtype=np.float64),
-        np.ascontiguousarray(pv, dtype=np.float64),
-        np.ascontiguousarray(flags, dtype=np.bool_),
-        np.ascontiguousarray(traded, dtype=np.bool_),
-        float(cost_bps), float(borrow_bps), float(risk_free), interval_end,
-    )
-    observed_weights = [np.asarray(row, dtype=float) for row in weights]
-    returns = np.asarray(returns, dtype=float).tolist()
-    turnovers = np.asarray(turnovers, dtype=float).tolist()
-    fees = np.asarray(fees, dtype=float).tolist()
-    values = np.asarray(values, dtype=float).tolist()
-    return _assemble_backtest(
-        r, observed_weights, returns, turnovers, fees, values, risk_free,
-        rebalance_at)
 
 
 def next_status(status: str, event: str) -> str:

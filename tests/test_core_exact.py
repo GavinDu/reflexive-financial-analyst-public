@@ -22,7 +22,7 @@ import pytest
 import python_reference as reference
 
 import rfa_core
-from reflexive.research import backtest, rust_core, selection_bias, stand_ins
+from reflexive.research import backtest, selection_bias, stand_ins
 from reflexive.research.papers import simulation
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.sandbox_candidates import news_sentiment
@@ -128,14 +128,35 @@ def test_portfolio_simulator(width, clock):
         returns["CASH"], weights["CASH"] = 0.0, 0.05
         flags = pd.Series(np.random.default_rng(seed).random(300) < 0.4, returns.index)
         args = (returns, weights, 5.0, 0.03, flags, 30.0, clock)
-        expected = backtest.backtest_from_returns(*args)
-        actual = rust_core.backtest_from_returns(*args)
-        assert actual.keys() == expected.keys()
-        for key, value in expected.items():
-            if isinstance(value, (pd.Series, pd.DataFrame)):
-                same(actual[key], value)
-            else:
-                assert actual[key] == value
+        got = backtest.backtest_from_returns(*args)
+        _, *prepared = backtest._prepare_backtest(
+            returns, weights, 5.0, 0.03, flags, 30.0, clock)
+        expected = reference.simulate(*prepared, clock == "interval_end")
+        for key, value in zip(
+                ("held_weights", "returns", "turnover", "fees", "equity"), expected, strict=True):
+            same(got[key], value)
+
+
+@pytest.mark.parametrize(("clock", "day", "cost"), [
+    ("interval_start", -1.0, 5.0), ("interval_end", -1.0, 5.0), ("interval_end", 0.0, 1000.0)])
+def test_the_simulator_stops_where_the_python_version_did(clock, day, cost):
+    """A wiped-out portfolio is an error with the same words, never a number."""
+    dates = pd.bdate_range("2020-01-01", periods=60)
+    returns = pd.DataFrame({"A": 0.0, "B": 0.0}, dates)
+    returns.iloc[30] = day
+    side = np.where(np.arange(60) % 2, 1.0, -1.0)
+    weights = pd.DataFrame({"A": side, "B": 0.0}, dates)
+    weights.iloc[29:31] = [1.0, 0.0]
+    _, *prepared = backtest._prepare_backtest(returns, weights, cost, 0.0, None, 0.0, clock)
+    outcomes = []
+    for run in (reference.simulate, _native.simulate):
+        try:
+            outcomes.append([np.asarray(part).tolist()
+                             for part in run(*prepared, clock == "interval_end")])
+        except ValueError as exc:
+            outcomes.append(str(exc))
+    assert outcomes[0] == outcomes[1]
+    assert day == 0.0 or "exhaust" in outcomes[0]
 
 
 def test_a_zero_price_is_as_infinite_as_in_python():
