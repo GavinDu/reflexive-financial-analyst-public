@@ -12,10 +12,7 @@ from typing import Any
 
 import yaml
 
-try:
-    import rfa_core_native as _native
-except ImportError:  # pragma: no cover
-    _native = None
+from rfa_core import native as _native
 
 LAW_DIR = Path(__file__).resolve().parents[2] / "data" / "tax" / "law"
 SUPPORTED_STATUSES = ("single", "mfj")

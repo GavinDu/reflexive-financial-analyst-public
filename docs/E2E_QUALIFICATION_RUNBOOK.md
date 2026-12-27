@@ -65,7 +65,7 @@ The runner installs the Python-level guard in both its own process and child pro
 
 ```bash
 ruff check .
-python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
+python -m compileall -q reflexive data_loader rfa rfa_core tests reflexive_macro_strategy.py
 bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -q
 ```
 

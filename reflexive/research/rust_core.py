@@ -15,10 +15,7 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pandas as pd
 
-try:
-    import rfa_core_native as _native
-except ImportError:  # pragma: no cover - extension not built
-    _native = None
+from rfa_core import native as _native
 
 
 def available() -> bool:

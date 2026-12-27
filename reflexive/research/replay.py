@@ -69,7 +69,7 @@ def _runtime() -> dict:
     revision = git_revision(_root())
     files = {
         str(file.relative_to(_root())): _sha(file.read_bytes())
-        for package in ("rfa", "reflexive", "data_loader")
+        for package in ("rfa", "rfa_core", "reflexive", "data_loader")
         for file in sorted((_root() / package).rglob("*.py"))
     }
     return {

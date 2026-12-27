@@ -18,12 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any
 
-from .law import Law, bracket_tax, marginal_bracket_rate
+from rfa_core import native as _native
 
-try:
-    import rfa_core_native as _native
-except ImportError:  # pragma: no cover
-    _native = None
+from .law import Law, bracket_tax, marginal_bracket_rate
 
 
 @dataclass(frozen=True)

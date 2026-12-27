@@ -17,9 +17,11 @@ from functools import cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-ROOTS = ("reflexive", "data_loader", "rfa")
+ROOTS = ("reflexive", "data_loader", "rfa", "rfa_core")
 
 GROUPS: dict[str, tuple[str, ...]] = {
+    # The door to the core library written in Rust (crates/). Numbers in, numbers out.
+    "core": ("rfa_core",),
     # Shapes and invariants of provider data. No computation, no I/O policy.
     "data_contracts": (
         "data_loader.providers.schema",
@@ -90,22 +92,26 @@ GROUPS: dict[str, tuple[str, ...]] = {
 
 # Outward rules. None = not checked outward (only inbound rules apply).
 ALLOWED: dict[str, set[str] | None] = {
+    "core": set(),
     "data_contracts": {"data_contracts"},
     "data_adapters": {"data_contracts", "data_adapters"},
     "research_contracts": {"research_contracts", "data_contracts", "shared_tools"},
-    "shared_tools": {"shared_tools"},
-    "belief": {"belief", "research_contracts", "data_contracts", "shared_tools"},
-    "belief_game": {"belief_game", "belief", "research_contracts", "data_contracts",
+    "shared_tools": {"core", "shared_tools"},
+    "belief": {"belief", "core", "research_contracts", "data_contracts", "shared_tools"},
+    "belief_game": {"belief_game", "belief", "core", "research_contracts", "data_contracts",
                     "shared_tools"},
-    "backtest": {"backtest", "shared_tools"},
-    "paper_pipeline": {"paper_pipeline", "research_contracts", "shared_tools", "registry"},
-    "paper_evaluators": {"paper_evaluators", "paper_pipeline", "research_contracts",
+    "backtest": {"backtest", "core", "shared_tools"},
+    "paper_pipeline": {"core", "paper_pipeline", "research_contracts", "shared_tools",
+                       "registry"},
+    "paper_evaluators": {"core", "paper_evaluators", "paper_pipeline", "research_contracts",
                          "data_contracts", "data_adapters", "shared_tools", "registry"},
-    "sandbox_candidates": set(),
-    "exploration": {"exploration", "research_contracts", "paper_pipeline", "shared_tools"},
-    "event_analogs": {"event_analogs", "research_contracts", "data_contracts", "shared_tools"},
-    "ideas": {"ideas", "research_contracts", "paper_pipeline", "shared_tools"},
-    "allocation": {"allocation", "research_contracts", "shared_tools"},
+    "sandbox_candidates": {"core"},
+    "exploration": {"core", "exploration", "research_contracts", "paper_pipeline",
+                    "shared_tools"},
+    "event_analogs": {"core", "event_analogs", "research_contracts", "data_contracts",
+                      "shared_tools"},
+    "ideas": {"core", "ideas", "research_contracts", "paper_pipeline", "shared_tools"},
+    "allocation": {"allocation", "core", "research_contracts", "shared_tools"},
     "registry": None,
     "approval_gate": None,
 }
@@ -245,6 +251,19 @@ def test_outward_dependencies_follow_the_map():
                 continue
             problems.append(f"{module} ({group}) -> {target} ({tgroup})")
     assert not problems, "boundary violations:\n" + "\n".join(problems)
+
+
+def test_the_rust_core_has_one_door():
+    """Only ``rfa_core`` loads the extension, so one check covers every caller."""
+    doors = [
+        m for m, path in sorted(_modules().items())
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if (isinstance(node, ast.Import)
+            and any(a.name.split(".")[0] == "rfa_core_native" for a in node.names))
+        or (isinstance(node, ast.ImportFrom) and not node.level
+            and (node.module or "").split(".")[0] == "rfa_core_native")
+    ]
+    assert doors == ["rfa_core"]
 
 
 def test_only_the_approval_gate_and_registry_reach_the_approval_gate():

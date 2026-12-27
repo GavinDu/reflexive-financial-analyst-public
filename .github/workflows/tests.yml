@@ -111,7 +111,7 @@ jobs:
       - name: Verify exact CPython interpreter
         run: python -c "import sys; assert sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 13) and sys.version_info[:3] != (3, 13, 11), sys.version"
       - name: Compile every project package and test
-        run: python -m compileall -q reflexive data_loader rfa tests reflexive_macro_strategy.py
+        run: python -m compileall -q reflexive data_loader rfa rfa_core tests reflexive_macro_strategy.py
 
   pytest:
     name: Full original pytest suite (warnings are errors)
@@ -140,7 +140,7 @@ jobs:
           python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase installed-package-inventory -- timeout --signal=TERM --kill-after=15s 2m bash -c 'python -m pip freeze --all > artifacts/performance/installed-packages.txt'
       - name: Run complete test suite without warning suppression
         run: |
-          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- timeout --signal=TERM --kill-after=30s 30m bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -vv -o faulthandler_timeout=120 --cov=reflexive --cov=data_loader --cov=rfa --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
+          python scripts/ci/performance.py run --receipt artifacts/performance/pytest-phases.jsonl --phase full-pytest-offline -- timeout --signal=TERM --kill-after=30s 30m bash -o pipefail -c 'bash scripts/ci/run_offline_e2e.sh -- python -m pytest -W error -vv -o faulthandler_timeout=120 --cov=reflexive --cov=data_loader --cov=rfa --cov=rfa_core --cov-report=term-missing --cov-report=xml:coverage.xml 2>&1 | tee pytest-full-output.txt'
       - name: Summarize CI performance measurements
         if: always()
         run: python scripts/ci/performance.py summary --receipt artifacts/performance/pytest-phases.jsonl --output artifacts/performance/pytest-summary.json
@@ -412,11 +412,16 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
           python -m pip install ./crates/rfa-py
-          python -c "import rfa_core_native"
+          python -c "import rfa_core; assert rfa_core.available()"
       - name: Run Python and Rust parity tests
         run: |
           set -o pipefail
-          python -m pytest -W error -q tests/test_rust_core_parity.py tests/test_module_boundaries.py 2>&1 | tee rust-core-output.txt
+          python -m pytest -W error -q \
+            tests/test_core_exact.py tests/test_rust_core_parity.py tests/test_module_boundaries.py \
+            tests/test_paper_simulation.py tests/test_paper_pipeline.py tests/test_fate_rule_v2.py \
+            tests/test_stand_ins.py tests/test_no_main_book.py tests/test_skill_checks.py \
+            tests/test_reported_trading.py tests/test_exploration_module.py \
+            2>&1 | tee rust-core-output.txt
       - name: Upload rust-core test evidence
         if: always()
         uses: actions/upload-artifact@v6

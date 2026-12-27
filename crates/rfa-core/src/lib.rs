@@ -20,6 +20,9 @@ impl Error for CoreError {}
 /// Weights are aligned to the close panel and missing weights are treated as
 /// zero. A row of weights earns the next row's price return. Missing price
 /// returns contribute zero. The first row has zero gross return and turnover.
+///
+/// Both sums add up in the order the Python reference does, so the results are
+/// the same floats: gross column by column, turnover pairwise ([`np_sum`]).
 pub fn portfolio_series(
     weights: &[f64],
     close: &[f64],
@@ -37,10 +40,10 @@ pub fn portfolio_series(
 
     let mut gross = vec![0.0; rows];
     let mut turnover = vec![0.0; rows];
+    let mut changes = vec![0.0; cols];
 
     for row in 0..rows {
         let mut gross_sum = 0.0;
-        let mut turnover_sum = 0.0;
         for col in 0..cols {
             let idx = row * cols + col;
             // Held weight earns this row: weights shifted by one, first row zero.
@@ -61,22 +64,17 @@ pub fn portfolio_series(
                 close[(row - 1) * cols + col]
             };
             let current_close = close[idx];
-            let asset_return =
-                if previous_close.is_finite() && current_close.is_finite() && previous_close != 0.0
-                {
-                    current_close / previous_close - 1.0
-                } else {
-                    0.0
-                };
+            let change = current_close / previous_close - 1.0;
+            let asset_return = if change.is_nan() { 0.0 } else { change };
 
             let contribution = previous_weight * asset_return;
             if !contribution.is_nan() {
                 gross_sum += contribution;
             }
-            turnover_sum += (previous_weight - previous_held).abs();
+            changes[col] = (previous_weight - previous_held).abs();
         }
         gross[row] = gross_sum;
-        turnover[row] = turnover_sum;
+        turnover[row] = np_sum(&changes);
     }
 
     Ok((gross, turnover))
@@ -274,6 +272,7 @@ pub struct SimOutput {
 ///
 /// `interval_end` executes flagged trades after that row's returns; otherwise
 /// trades execute before returns. Initially all capital is held as cash.
+/// Sums over assets are pairwise ([`np_sum`]), as in the Python reference.
 #[allow(clippy::too_many_arguments)] // Signature mirrors the specified simulation interface.
 pub fn simulate(
     rv: &[f64],
@@ -308,7 +307,7 @@ pub fn simulate(
     let mut equity = Vec::with_capacity(n);
 
     for t in 0..n {
-        let nav_before = cash + holdings.iter().sum::<f64>();
+        let nav_before = cash + np_sum(&holdings);
         if !nav_before.is_finite() || nav_before <= 0.0 {
             return Err(CoreError("portfolio NAV exhausted before trade"));
         }
@@ -318,13 +317,7 @@ pub fn simulate(
         if !interval_end && flags[t] {
             let desired = &pv[t * m..(t + 1) * m];
             let preweights: Vec<f64> = holdings.iter().map(|h| h / nav_before).collect();
-            turnover = desired
-                .iter()
-                .zip(&preweights)
-                .zip(traded)
-                .filter(|(_, traded)| **traded)
-                .map(|((desired, held), _)| (desired - held).abs())
-                .sum();
+            turnover = traded_change(desired, &preweights, traded);
             fee = nav_before * turnover * cost_bps / 10000.0;
             let nav_after_cost = nav_before - fee;
             if nav_after_cost <= 0.0 {
@@ -333,24 +326,25 @@ pub fn simulate(
             for (holding, desired) in holdings.iter_mut().zip(desired) {
                 *holding = desired * nav_after_cost;
             }
-            cash = (1.0 - desired.iter().sum::<f64>()) * nav_after_cost;
+            cash = (1.0 - np_sum(desired)) * nav_after_cost;
         }
 
-        let explicit_cash: f64 = holdings
-            .iter()
-            .zip(traded)
-            .filter(|(_, traded)| !**traded)
-            .map(|(holding, _)| *holding)
-            .sum();
+        let explicit_cash = np_sum(
+            &holdings
+                .iter()
+                .zip(traded)
+                .filter(|(_, traded)| !**traded)
+                .map(|(holding, _)| *holding)
+                .collect::<Vec<f64>>(),
+        );
         let interest_base = (cash + explicit_cash).min(nav_before - fee).max(0.0);
-        let borrow_fee: f64 = holdings
+        let shorts: Vec<f64> = holdings
             .iter()
             .zip(traded)
             .filter(|(_, traded)| **traded)
             .map(|(holding, _)| (-holding).max(0.0))
-            .sum::<f64>()
-            * borrow_bps
-            / (252.0 * 10000.0);
+            .collect();
+        let borrow_fee = np_sum(&shorts) * borrow_bps / (252.0 * 10000.0);
         if !interval_end || t > 0 {
             cash += interest_base * daily_cash_yield - borrow_fee;
         }
@@ -358,7 +352,7 @@ pub fn simulate(
         for (holding, asset_return) in holdings.iter_mut().zip(&rv[t * m..(t + 1) * m]) {
             *holding *= 1.0 + asset_return;
         }
-        let nav_after_market = cash + holdings.iter().sum::<f64>();
+        let nav_after_market = cash + np_sum(&holdings);
         if !nav_after_market.is_finite() || nav_after_market <= 0.0 {
             return Err(CoreError(
                 "asset return or cash yield exhausts portfolio NAV",
@@ -368,13 +362,7 @@ pub fn simulate(
         if interval_end && flags[t] {
             let desired = &pv[t * m..(t + 1) * m];
             let preweights: Vec<f64> = holdings.iter().map(|h| h / nav_after_market).collect();
-            turnover = desired
-                .iter()
-                .zip(&preweights)
-                .zip(traded)
-                .filter(|(_, traded)| **traded)
-                .map(|((desired, held), _)| (desired - held).abs())
-                .sum();
+            turnover = traded_change(desired, &preweights, traded);
             fee = nav_after_market * turnover * cost_bps / 10000.0;
             let nav_after_cost = nav_after_market - fee;
             if nav_after_cost <= 0.0 {
@@ -383,10 +371,10 @@ pub fn simulate(
             for (holding, desired) in holdings.iter_mut().zip(desired) {
                 *holding = desired * nav_after_cost;
             }
-            cash = (1.0 - desired.iter().sum::<f64>()) * nav_after_cost;
+            cash = (1.0 - np_sum(desired)) * nav_after_cost;
         }
 
-        let nav_end = cash + holdings.iter().sum::<f64>();
+        let nav_end = cash + np_sum(&holdings);
         if !nav_end.is_finite() || nav_end <= 0.0 {
             return Err(CoreError("portfolio NAV exhausted after rebalance"));
         }
@@ -404,6 +392,18 @@ pub fn simulate(
         fees,
         equity,
     })
+}
+
+/// Sum of absolute weight changes over the assets that trade.
+fn traded_change(desired: &[f64], held: &[f64], traded: &[bool]) -> f64 {
+    let changes: Vec<f64> = desired
+        .iter()
+        .zip(held)
+        .zip(traded)
+        .filter(|(_, traded)| **traded)
+        .map(|((desired, held), _)| (desired - held).abs())
+        .collect();
+    np_sum(&changes)
 }
 
 /// Sum using NumPy's pairwise summation order.
@@ -848,7 +848,8 @@ pub fn net_capital(
 /// Per row: NaN or |x| < threshold becomes 0; if long_only, negatives
 /// become 0, else subtract the row mean (over ALL cols, zeros included);
 /// scale = sum of |x| over the row; if scale is 0 the row stays all zeros,
-/// else each x becomes x / scale * gross.
+/// else each x becomes x / scale * gross. The division comes first and the sums
+/// add up column by column, as in the Python reference, so the floats are the same.
 pub fn signal_weights(
     signal: &[f64],
     rows: usize,
@@ -894,9 +895,9 @@ pub fn signal_weights(
         if scale == 0.0 {
             continue;
         }
-        let factor = gross / scale;
         for (col, v) in work.iter().enumerate() {
-            out[start + col] = v * factor;
+            let weight = v / scale * gross;
+            out[start + col] = if weight.is_nan() { 0.0 } else { weight };
         }
     }
     Ok(out)
@@ -1547,6 +1548,29 @@ mod tests {
     fn signal_weights_all_zero_row_stays_zero() {
         let out = signal_weights(&[0.0, f64::NAN, 0.0], 1, 3, 0.0, 2.0, false).unwrap();
         assert_close(&out, &[0.0, 0.0, 0.0]);
+    }
+
+    /// Values whose plain and pairwise sums differ, so a change of order shows.
+    fn uneven(n: usize) -> Vec<f64> {
+        (0..n).map(|i| 0.1 / (i as f64 + 3.0)).collect()
+    }
+
+    #[test]
+    fn turnover_adds_up_pairwise_from_eight_assets_on() {
+        let target = uneven(40);
+        let weights = [target.clone(), target.clone()].concat();
+        let (_, turnover) = portfolio_series(&weights, &[100.0; 80], 2, 40).unwrap();
+        assert_eq!(turnover[1], np_sum(&target));
+        assert_ne!(turnover[1], target.iter().fold(0.0, |sum, v| sum + v));
+    }
+
+    #[test]
+    fn signal_weights_divide_before_they_scale() {
+        let signal = uneven(5);
+        let scale = signal.iter().fold(0.0, |sum, v| sum + v);
+        let out = signal_weights(&signal, 1, 5, 0.0, 0.7, true).unwrap();
+        let expected: Vec<f64> = signal.iter().map(|v| v / scale * 0.7).collect();
+        assert_eq!(out, expected);
     }
 
     #[test]
