@@ -95,6 +95,8 @@ crates/
 
 **Status (2026-12-26, simulator).** `backtest_from_returns` checks its inputs and builds its report in Python, and the day-by-day simulation runs in Rust. Every float and every error message is the one the Python loop gave.
 
+**Status (2026-12-26, tax, snapshots and status steps).** Tax brackets, the netting of gains, the choice of snapshots, the axiom steps and the candidate's status steps run in Rust, and the wrapper module `rust_core.py` is gone. Rust's copy of the snapshot choice was still at `snapshot-selection/1`; it now knows the producer, as `/2` does. The two steps of the paper pipeline (`discard`, `integrate`) were missing from the status rule and are in it now.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.

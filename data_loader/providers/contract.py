@@ -11,8 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol, runtime_checkable
+
+from rfa_core import native as _native
 
 from .schema import (
     DatasetDescriptor,
@@ -64,24 +66,24 @@ def descriptor_for(provider: DataProvider, dataset_id: str) -> DatasetDescriptor
 # the window did, so of three sources for one day only the last was kept.
 SelectionRule = Literal["snapshot-selection/1", "snapshot-selection/2"]
 SELECTION_RULE: SelectionRule = "snapshot-selection/2"
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def replaced_snapshots(
     known: Iterable[SnapshotManifest], *, rule: SelectionRule = SELECTION_RULE
 ) -> dict[str, str]:
     """Snapshot id -> id of the later snapshot that replaces it. Give them oldest first."""
-    replaced: dict[str, str] = {}
-    latest: dict[tuple, SnapshotManifest] = {}
-    for manifest in known:
-        for old in manifest.supersedes:
-            replaced.setdefault(old, manifest.snapshot_id)
-        if manifest.window is not None:
-            producer = manifest.producer if rule == "snapshot-selection/2" else None
-            previous = latest.get((producer, manifest.window))
-            if previous is not None:
-                replaced.setdefault(previous.snapshot_id, manifest.snapshot_id)
-            latest[producer, manifest.window] = manifest
-    return replaced
+    return dict(_native.replaced_snapshots(
+        [_for_core(m) for m in known], rule == "snapshot-selection/2"))
+
+
+def _for_core(m: SnapshotManifest) -> tuple:
+    window = None if m.window is None else (_micros(m.window[0]), _micros(m.window[1]))
+    return _micros(m.generated_at), m.snapshot_id, list(m.supersedes), window, m.producer
+
+
+def _micros(value: datetime) -> int:
+    return (value - _EPOCH) // timedelta(microseconds=1)
 
 
 def select_snapshots_asof(
@@ -100,11 +102,11 @@ def select_snapshots_asof(
     snapshot of the window is kept; what the two repeat is a question of
     stories, not of snapshots (see ``stories``).
     """
-    cutoff = _aware_utc(asof, "asof") if asof is not None else None
-    known = [m for m in manifests if cutoff is None or m.generated_at <= cutoff]
-    known.sort(key=lambda m: (m.generated_at, m.snapshot_id))
-    replaced = replaced_snapshots(known, rule=rule)
-    return [m for m in known if m.snapshot_id not in replaced]
+    cutoff = _micros(_aware_utc(asof, "asof")) if asof is not None else None
+    items = list(manifests)
+    kept = _native.select_snapshots_asof(
+        [_for_core(m) for m in items], cutoff, rule == "snapshot-selection/2")
+    return [items[i] for i in kept]
 
 
 @dataclass

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from rfa.source_yaml import load_source_yaml
+from rfa_core import native as _native
 
 SCHEMA = "rfa-axioms/1"
 STATUSES = ("shadow", "probation", "active", "retired")
@@ -70,14 +71,10 @@ def _validate_ledger_path(ax: dict, events: list[dict], cfg: dict, errors: list[
         frm, to = e.get("from"), e.get("to")
         if frm != prev:
             errors.append(f"{aid}: ledger event {e.get('date')} starts from {frm!r} but state was {prev!r}")
-        allowed = ((prev is None and to == "shadow") or (prev == "shadow" and to == "probation")
-                   or (prev == "probation" and to == "active")
-                   or (to == "retired" and prev is not None)
-                   or (prev in ("probation", "active") and to == "shadow"))
-        if not allowed:
+        step = (None if prev is None else str(prev), str(to))
+        if not _native.axiom_transition_allowed(*step):
             errors.append(f"{aid}: transition {prev!r} -> {to!r} is not allowed")
-        promoting = ((prev == "shadow" and to == "probation") or (prev == "probation" and to == "active"))
-        if promoting:
+        if _native.axiom_is_promotion(*step):
             if not str(e.get("evidence") or "").strip():
                 errors.append(f"{aid}: promotion to {to} on {e.get('date')} has no evidence")
             need = int(min_days.get(prev, 0))

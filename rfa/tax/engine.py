@@ -66,55 +66,11 @@ def net_capital(
     0/15/20%-group gain, the ordinary-income deduction for a net loss (capped at
     ``limit``) and the carryforwards that remain.
     """
-    st = st - carry_st
-    ltg = ltg - carry_lt
-    x, y = lt28, ltg
-    tot = x + y
-    lt_loss = 0.0
-    if tot >= 0:
-        if x < 0:
-            x, y = 0.0, tot
-        elif y < 0:
-            x, y = tot, 0.0
-    else:
-        lt_loss, x, y = -tot, 0.0, 0.0
-
-    st_loss = 0.0
-    net_st = st
-    if lt_loss > 0 and st > 0:
-        net_st = st - lt_loss
-        if net_st >= 0:
-            lt_loss = 0.0
-        else:
-            lt_loss, net_st = -net_st, 0.0
-        # st <= 0: both pools are losses and stay separate
-    if net_st < 0:
-        st_loss = -net_st
-        net_st = 0.0
-        need = st_loss
-        for attr in ("x", "y"):
-            gain = x if attr == "x" else y
-            used = min(gain, need)
-            if attr == "x":
-                x -= used
-            else:
-                y -= used
-            need -= used
-        st_loss = need  # remaining short-term loss after offsetting LT gains
-
-    loss_total = st_loss + lt_loss
-    deduction = min(loss_total, limit)
-    use_st = min(st_loss, deduction)
-    use_lt = deduction - use_st
-    return {
-        "ordinary_gain": net_st,
-        "gain_28": x,
-        "gain_pref": y,
-        "loss_deduction": deduction,
-        "carry_st_out": st_loss - use_st,
-        "carry_lt_out": lt_loss - use_lt,
-        "net_gain": net_st + x + y - deduction,
-    }
+    return dict(zip(
+        _NET_CAPITAL_KEYS,
+        _native.net_capital(st, lt28, ltg, limit, carry_st, carry_lt),
+        strict=True,
+    ))
 
 
 _NET_CAPITAL_KEYS = (
@@ -126,25 +82,6 @@ _NET_CAPITAL_KEYS = (
     "carry_lt_out",
     "net_gain",
 )
-
-
-def net_capital_native(
-    st: float,
-    lt28: float,
-    ltg: float,
-    limit: float,
-    carry_st: float = 0.0,
-    carry_lt: float = 0.0,
-) -> dict[str, float]:
-    vals = _native.net_capital(
-        float(st),
-        float(lt28),
-        float(ltg),
-        float(limit),
-        float(carry_st),
-        float(carry_lt),
-    )
-    return dict(zip(_NET_CAPITAL_KEYS, (float(v) for v in vals), strict=True))
 
 
 def qbi_deduction(

@@ -93,7 +93,9 @@ STATUS_RULES: dict[str, tuple[set[str], str]] = {
         "candidate",
         "backtested",
     }, "backtested"),
+    "discard": ({"candidate"}, "rejected"),
     "request_approval": ({"backtested"}, "in_review"),
+    "integrate": ({"backtested"}, "promoted"),
     "reject": ({"in_review"}, "rejected"),
     "promote": ({"in_review"}, "promoted"),
 }
@@ -237,3 +239,128 @@ def simulate(rv, pv, flags, traded, cost_bps, borrow_bps, risk_free,
         fees.append(fee / nav_before)
         values.append(nav_end)
     return observed_weights, returns, turnovers, fees, values
+
+
+def replaced_snapshots(
+    known: list, *, rule: str = "snapshot-selection/2"
+) -> dict[str, str]:
+    """Snapshot id -> id of the later snapshot that replaces it. Give them oldest first."""
+    replaced: dict[str, str] = {}
+    latest: dict = {}
+    for manifest in known:
+        for old in manifest.supersedes:
+            replaced.setdefault(old, manifest.snapshot_id)
+        if manifest.window is not None:
+            producer = manifest.producer if rule == "snapshot-selection/2" else None
+            previous = latest.get((producer, manifest.window))
+            if previous is not None:
+                replaced.setdefault(previous.snapshot_id, manifest.snapshot_id)
+            latest[producer, manifest.window] = manifest
+    return replaced
+
+
+def select_snapshots_asof(
+    manifests: list,
+    cutoff=None,
+    *,
+    rule: str = "snapshot-selection/2",
+) -> list:
+    """Snapshots a decision at ``asof`` could have used, oldest first.
+
+    A snapshot generated after ``asof`` is excluded. Among the rest, a
+    snapshot is dropped when a later one (still not after ``asof``) either
+    lists it in ``supersedes`` or is the same ``producer`` collecting exactly
+    the same window again: the later one is that source's reconciled view.
+    Snapshots that name no producer count as one source. Another source's
+    snapshot of the window is kept; what the two repeat is a question of
+    stories, not of snapshots (see ``stories``).
+    """
+    known = [m for m in manifests if cutoff is None or m.generated_at <= cutoff]
+    known.sort(key=lambda m: (m.generated_at, m.snapshot_id))
+    replaced = replaced_snapshots(known, rule=rule)
+    return [m for m in known if m.snapshot_id not in replaced]
+
+
+def bracket_tax(brackets: list[list[float]], income: float) -> float:
+    """Tax from a progressive schedule of ``[over, rate]`` rows."""
+    if income <= 0:
+        return 0.0
+    total = 0.0
+    for i, (floor, rate) in enumerate(brackets):
+        ceiling = brackets[i + 1][0] if i + 1 < len(brackets) else float("inf")
+        if income > floor:
+            total += (min(income, ceiling) - floor) * rate
+    return total
+
+
+def marginal_bracket_rate(brackets: list[list[float]], income: float) -> float:
+    rate = brackets[0][1]
+    for floor, r in brackets:
+        if income > floor:
+            rate = r
+    return rate
+
+
+def net_capital(
+    st: float,
+    lt28: float,
+    ltg: float,
+    limit: float,
+    carry_st: float = 0.0,
+    carry_lt: float = 0.0,
+) -> dict[str, float]:
+    """Schedule D style netting.
+
+    Returns the ordinary-taxed short-term gain, the 28%-group gain, the
+    0/15/20%-group gain, the ordinary-income deduction for a net loss (capped at
+    ``limit``) and the carryforwards that remain.
+    """
+    st = st - carry_st
+    ltg = ltg - carry_lt
+    x, y = lt28, ltg
+    tot = x + y
+    lt_loss = 0.0
+    if tot >= 0:
+        if x < 0:
+            x, y = 0.0, tot
+        elif y < 0:
+            x, y = tot, 0.0
+    else:
+        lt_loss, x, y = -tot, 0.0, 0.0
+
+    st_loss = 0.0
+    net_st = st
+    if lt_loss > 0 and st > 0:
+        net_st = st - lt_loss
+        if net_st >= 0:
+            lt_loss = 0.0
+        else:
+            lt_loss, net_st = -net_st, 0.0
+        # st <= 0: both pools are losses and stay separate
+    if net_st < 0:
+        st_loss = -net_st
+        net_st = 0.0
+        need = st_loss
+        for attr in ("x", "y"):
+            gain = x if attr == "x" else y
+            used = min(gain, need)
+            if attr == "x":
+                x -= used
+            else:
+                y -= used
+            need -= used
+        st_loss = need  # remaining short-term loss after offsetting LT gains
+
+    loss_total = st_loss + lt_loss
+    deduction = min(loss_total, limit)
+    use_st = min(st_loss, deduction)
+    use_lt = deduction - use_st
+    return {
+        "ordinary_gain": net_st,
+        "gain_28": x,
+        "gain_pref": y,
+        "loss_deduction": deduction,
+        "carry_st_out": st_loss - use_st,
+        "carry_lt_out": lt_loss - use_lt,
+        "net_gain": net_st + x + y - deduction,
+    }

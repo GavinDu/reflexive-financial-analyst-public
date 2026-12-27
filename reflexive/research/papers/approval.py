@@ -177,7 +177,8 @@ def integrate_into_main(
         raise PermissionError("evidence without a main book cannot enter the main flow")
     auth = authorize_fate(rec, store, policy)
     cand = registry.get(rec.candidate_id)
-    if cand.status != "backtested" or not cand.report_path:
+    promoted = cand.after("integrate")
+    if promoted is None or not cand.report_path:
         raise PermissionError(f"candidate {cand.id} has no evaluated report")
     report_sha = file_sha256(cand.report_path)
     if cand.report_sha256 and report_sha != cand.report_sha256:
@@ -206,6 +207,6 @@ def integrate_into_main(
         "fate": auth.fate.value,
     }
     cand.case_id = auth.case_id
-    cand.status = "promoted"
+    cand.status = promoted
     registry.save(cand)
     return cand

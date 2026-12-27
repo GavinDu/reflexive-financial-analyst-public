@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 from rfa_core import CORE_VERSION
+from rfa_core import native as _native
 
 from ..model_training import model_exposure
 from ..registry import Candidate, Registry, module_source_sha256
@@ -237,5 +238,6 @@ def _write(registry: Registry, cand: Candidate, rec: FateRecommendation, extra: 
         **extra,
     }
     registry.write_report(cand, report)
-    cand.status = "backtested" if rec.fate != Fate.DISCARD else "rejected"
+    cand.status = _native.next_status(
+        cand.status, "discard" if rec.fate == Fate.DISCARD else "backtest")
     registry.save(cand)

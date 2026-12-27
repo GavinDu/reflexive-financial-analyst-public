@@ -69,7 +69,6 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.risk",
         "reflexive.research.baselines",
         "reflexive.research.winloss",
-        "reflexive.research.rust_core",
     ),
     "paper_pipeline": ("reflexive.research.papers",),
     "paper_evaluators": (
@@ -118,6 +117,8 @@ ALLOWED: dict[str, set[str] | None] = {
 
 # Individual edges that cross a rule on purpose.
 EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("data_loader.providers.contract", "rfa_core"):
+        "which snapshots a decision could have used is a rule of the contract itself",
     ("reflexive.research.hypothesis_registry", "reflexive.research.approvals"):
         "freezing a cohort records the independent reviewer's approval",
     ("reflexive.research.papers.approval", "reflexive.research.approvals"):

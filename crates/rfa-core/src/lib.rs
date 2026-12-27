@@ -157,11 +157,13 @@ impl Status {
     }
 }
 
-/// Advance a candidate status according to the registry transition rules.
+/// Advance a candidate status. `discard` and `integrate` are the paper pipeline's.
 pub fn next_status(status: Status, event: &str) -> Result<Status, CoreError> {
     match (status, event) {
         (Status::Candidate | Status::Backtested, "backtest") => Ok(Status::Backtested),
+        (Status::Candidate, "discard") => Ok(Status::Rejected),
         (Status::Backtested, "request_approval") => Ok(Status::InReview),
+        (Status::Backtested, "integrate") => Ok(Status::Promoted),
         (Status::InReview, "reject") => Ok(Status::Rejected),
         (Status::InReview, "promote") => Ok(Status::Promoted),
         _ => Err(CoreError("invalid status transition")),
@@ -195,47 +197,60 @@ pub struct SnapshotRef<'a> {
     pub snapshot_id: &'a str,
     pub supersedes: &'a [String],
     pub window: Option<(i64, i64)>,
+    /// Who collected it. Snapshots that name no producer count as one source.
+    pub producer: Option<&'a str>,
+}
+
+/// Each replaced snapshot id with the id of the first later snapshot that replaces it.
+///
+/// Takes the snapshots oldest first. A later one replaces those it names, and the last
+/// one of exactly the same window: from the same producer, or from any when
+/// `by_producer` is false.
+pub fn replaced_snapshots<'a>(
+    known: impl IntoIterator<Item = &'a SnapshotRef<'a>>,
+    by_producer: bool,
+) -> Vec<(&'a str, &'a str)> {
+    use std::collections::{HashMap, HashSet};
+
+    let mut replaced = Vec::new();
+    let mut seen = HashSet::new();
+    let mut latest = HashMap::new();
+    for snap in known {
+        let mut replace = |old: &'a str| {
+            if seen.insert(old) {
+                replaced.push((old, snap.snapshot_id));
+            }
+        };
+        for old in snap.supersedes {
+            replace(old);
+        }
+        if let Some(window) = snap.window {
+            let producer = snap.producer.filter(|_| by_producer);
+            if let Some(previous) = latest.insert((producer, window), snap.snapshot_id) {
+                replace(previous);
+            }
+        }
+    }
+    replaced
 }
 
 /// Select snapshot indices visible as of `cutoff` (microseconds since Unix epoch).
-pub fn select_snapshots_asof(snapshots: &[SnapshotRef<'_>], cutoff: Option<i64>) -> Vec<usize> {
-    use std::collections::{HashMap, HashSet};
-
-    let mut kept_indices: Vec<usize> = snapshots
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, s)| match cutoff {
-            Some(c) if s.generated_at > c => None,
-            _ => Some(idx),
-        })
+pub fn select_snapshots_asof(
+    snapshots: &[SnapshotRef<'_>],
+    cutoff: Option<i64>,
+    by_producer: bool,
+) -> Vec<usize> {
+    let mut known: Vec<usize> = (0..snapshots.len())
+        .filter(|&i| cutoff.is_none_or(|cutoff| snapshots[i].generated_at <= cutoff))
         .collect();
-
-    kept_indices.sort_by(|&a, &b| {
-        let sa = &snapshots[a];
-        let sb = &snapshots[b];
-        (sa.generated_at, sa.snapshot_id).cmp(&(sb.generated_at, sb.snapshot_id))
-    });
-
-    let mut superseded: HashSet<&str> = HashSet::new();
-    let mut latest_for_window: HashMap<(i64, i64), &str> = HashMap::new();
-
-    for &idx in &kept_indices {
-        let snap = &snapshots[idx];
-        for id in snap.supersedes {
-            superseded.insert(id.as_str());
-        }
-        if let Some(window) = snap.window {
-            if let Some(&prev_id) = latest_for_window.get(&window) {
-                superseded.insert(prev_id);
-            }
-            latest_for_window.insert(window, snap.snapshot_id);
-        }
-    }
-
-    kept_indices
-        .into_iter()
-        .filter(|&idx| !superseded.contains(snapshots[idx].snapshot_id))
-        .collect()
+    known.sort_by_key(|&i| (snapshots[i].generated_at, snapshots[i].snapshot_id));
+    let replaced: std::collections::HashSet<&str> =
+        replaced_snapshots(known.iter().map(|&i| &snapshots[i]), by_producer)
+            .into_iter()
+            .map(|(old, _)| old)
+            .collect();
+    known.retain(|&i| !replaced.contains(snapshots[i].snapshot_id));
+    known
 }
 
 /// Maximum peak-to-trough drawdown of a value path, including initial value 1.
@@ -1048,11 +1063,20 @@ mod tests {
             Status::Promoted,
             Status::Rejected,
         ];
-        let events = ["backtest", "request_approval", "reject", "promote"];
+        let events = [
+            "backtest",
+            "discard",
+            "request_approval",
+            "integrate",
+            "reject",
+            "promote",
+        ];
         let allowed = [
             (Status::Candidate, "backtest", Status::Backtested),
             (Status::Backtested, "backtest", Status::Backtested),
+            (Status::Candidate, "discard", Status::Rejected),
             (Status::Backtested, "request_approval", Status::InReview),
+            (Status::Backtested, "integrate", Status::Promoted),
             (Status::InReview, "reject", Status::Rejected),
             (Status::InReview, "promote", Status::Promoted),
         ];
@@ -1094,32 +1118,36 @@ mod tests {
                 snapshot_id: "a",
                 supersedes: &s_a,
                 window: Some((0, 5)),
+                producer: None,
             },
             SnapshotRef {
                 generated_at: 20,
                 snapshot_id: "b",
                 supersedes: &s_b,
                 window: Some((0, 5)),
+                producer: None,
             },
             SnapshotRef {
                 generated_at: 30,
                 snapshot_id: "c",
                 supersedes: &s_c,
                 window: None,
+                producer: None,
             },
             SnapshotRef {
                 generated_at: 40,
                 snapshot_id: "d",
                 supersedes: &s_d,
                 window: None,
+                producer: None,
             },
         ];
 
         // Cutoff excludes later snapshots.
-        assert_eq!(select_snapshots_asof(&snapshots, Some(20)), vec![1]);
+        assert_eq!(select_snapshots_asof(&snapshots, Some(20), true), vec![1]);
 
         // Same-window re-collection drops earlier one; supersedes drops named one without window.
-        assert_eq!(select_snapshots_asof(&snapshots, None), vec![2, 3]);
+        assert_eq!(select_snapshots_asof(&snapshots, None, true), vec![2, 3]);
 
         // Superseding snapshot after cutoff does not drop anything.
         let s_late = vec!["x".to_string()];
@@ -1129,15 +1157,20 @@ mod tests {
                 snapshot_id: "x",
                 supersedes: &s_a,
                 window: None,
+                producer: None,
             },
             SnapshotRef {
                 generated_at: 50,
                 snapshot_id: "y",
                 supersedes: &s_late,
                 window: None,
+                producer: None,
             },
         ];
-        assert_eq!(select_snapshots_asof(&late_snapshots, Some(20)), vec![0]);
+        assert_eq!(
+            select_snapshots_asof(&late_snapshots, Some(20), true),
+            vec![0]
+        );
 
         // Ties on generated_at are ordered by snapshot_id.
         let tie_snapshots = [
@@ -1146,15 +1179,45 @@ mod tests {
                 snapshot_id: "s2",
                 supersedes: &s_a,
                 window: None,
+                producer: None,
             },
             SnapshotRef {
                 generated_at: 10,
                 snapshot_id: "s1",
                 supersedes: &s_a,
                 window: None,
+                producer: None,
             },
         ];
-        assert_eq!(select_snapshots_asof(&tie_snapshots, None), vec![1, 0]);
+        assert_eq!(
+            select_snapshots_asof(&tie_snapshots, None, true),
+            vec![1, 0]
+        );
+    }
+
+    #[test]
+    fn a_window_is_replaced_by_its_own_producer_only() {
+        let none: Vec<String> = vec![];
+        let snap = |generated_at, snapshot_id, producer| SnapshotRef {
+            generated_at,
+            snapshot_id,
+            supersedes: &none,
+            window: Some((0, 5)),
+            producer,
+        };
+        let day = [
+            snap(10, "a1", Some("a")),
+            snap(20, "b1", Some("b")),
+            snap(30, "a2", Some("a")),
+            snap(40, "x1", None),
+            snap(50, "x2", None),
+        ];
+        assert_eq!(
+            replaced_snapshots(&day, true),
+            vec![("a1", "a2"), ("x1", "x2")]
+        );
+        assert_eq!(select_snapshots_asof(&day, None, true), vec![1, 2, 4]);
+        assert_eq!(select_snapshots_asof(&day, None, false), vec![4]);
     }
 
     #[test]
