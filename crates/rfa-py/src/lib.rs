@@ -465,6 +465,56 @@ fn bayes_update(priors: Vec<f64>, observations: Vec<PyObservation>) -> PyResult<
 }
 
 #[pyfunction]
+#[pyo3(signature = (acquired, sold))]
+fn is_long_term(acquired: Option<rfa_core::Day>, sold: rfa_core::Day) -> bool {
+    rfa_core::is_long_term(acquired, sold)
+}
+
+#[pyfunction]
+fn is_wash_sale(loss: f64, days_apart: Vec<i64>) -> bool {
+    rfa_core::is_wash_sale(loss, &days_apart)
+}
+
+/// Lots are (value, basis, acquired); the answer is (lot, amount, gain, long-term) rows and
+/// what is still missing.
+#[pyfunction]
+#[pyo3(signature = (lots, dollars, sold_on, method, short_rate, long_rate))]
+#[allow(clippy::type_complexity)]
+fn plan_sale(
+    lots: Vec<(f64, Option<f64>, Option<rfa_core::Day>)>,
+    dollars: f64,
+    sold_on: rfa_core::Day,
+    method: &str,
+    short_rate: f64,
+    long_rate: f64,
+) -> PyResult<(Vec<(usize, f64, f64, bool)>, f64)> {
+    let method = match method {
+        "min_tax" => rfa_core::LotMethod::MinTax {
+            short: short_rate,
+            long: long_rate,
+        },
+        "fifo" => rfa_core::LotMethod::Fifo,
+        "hifo" => rfa_core::LotMethod::Hifo,
+        _ => return Err(PyValueError::new_err("unknown lot method")),
+    };
+    let lots: Vec<rfa_core::Lot> = lots
+        .into_iter()
+        .map(|(value, basis, acquired)| rfa_core::Lot {
+            value,
+            basis,
+            acquired,
+        })
+        .collect();
+    let (sold, missing) = rfa_core::plan_sale(&lots, dollars, sold_on, method).map_err(err)?;
+    Ok((
+        sold.iter()
+            .map(|x| (x.lot, x.amount, x.gain, x.long_term))
+            .collect(),
+        missing,
+    ))
+}
+
+#[pyfunction]
 fn holm_adjust(p: Vec<f64>) -> PyResult<Vec<f64>> {
     rfa_core::holm_adjust(&p).map_err(err)
 }
@@ -525,6 +575,9 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fate, m)?)?;
     m.add_function(wrap_pyfunction!(explore_decision, m)?)?;
     m.add_function(wrap_pyfunction!(bayes_update, m)?)?;
+    m.add_function(wrap_pyfunction!(is_long_term, m)?)?;
+    m.add_function(wrap_pyfunction!(is_wash_sale, m)?)?;
+    m.add_function(wrap_pyfunction!(plan_sale, m)?)?;
     m.add_function(wrap_pyfunction!(holm_adjust, m)?)?;
     m.add_function(wrap_pyfunction!(cost_stress, m)?)?;
     m.add_function(wrap_pyfunction!(least_trading, m)?)?;

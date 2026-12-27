@@ -14,7 +14,7 @@ This package imports nothing else from the project, reads no data and writes non
 from __future__ import annotations
 
 # The version in crates/*/Cargo.toml. Raise both when a result or a signature changes.
-CORE_VERSION = "0.8.0"
+CORE_VERSION = "0.9.0"
 _REBUILD = "python -m pip install -e . (needs Rust, see https://rustup.rs)"
 
 try:
