@@ -72,6 +72,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
+from rfa_core import native as _native
+
 from ..research.model_training import ModelExposure, NewsScoring
 from ..research.papers.fates import Fate, FateRecommendation
 from ..research.papers.skill import reasons_after_checks
@@ -90,16 +92,6 @@ Decision = Literal[
     "insufficient_evidence",
 ]
 Basis = Literal["tested", "paper_declared", "structural"]
-
-_HARD_REJECT = {
-    "UNGROUNDED_DIGEST",
-    "SANDBOX_VIOLATION",
-    "LOOKAHEAD_DETECTED",
-    "EVALUATED_ON_DISCOVERY_DATA",
-    "IN_SAMPLE_EVIDENCE",
-    "RETURNS_DO_NOT_MATCH_SPEC",
-    "OVERLAY_COMPARATOR_MISMATCH",
-}
 
 
 class VerdictCondition(BaseModel):
@@ -218,32 +210,15 @@ def _decide(
     early: Sequence[str],
     exposure: ModelExposure | None = None,
 ) -> tuple[Decision, list[str]]:
-    reasons = list(dict.fromkeys([*early, *fate.reason_codes]))
-    if _HARD_REJECT & set(reasons):
-        return "reject", reasons
-    unclean = exposure.reason_code if exposure is not None else None
-    if unclean or "MODEL_CUTOFF_UNKNOWN" in reasons:
-        return "insufficient_evidence", list(dict.fromkeys(
-            [unclean or "MODEL_CUTOFF_UNKNOWN", *reasons]))
-    if "NEWS_SCORED_AFTER_THE_FACT" in reasons:  # the fate rule read it (paper-fate/5)
-        return "insufficient_evidence", reasons
-    if grade == "synthetic":
-        return "insufficient_evidence", ["SYNTHETIC_EVIDENCE", *reasons]
-    if "INSUFFICIENT_HOLDOUT" in reasons:
-        return "insufficient_evidence", reasons
-    if "REPLICATION_FAILED" in reasons:
-        return "reject", reasons
-    if fate.fate in (Fate.INTEGRATE, Fate.KEEP_INDEPENDENT):
-        if grade != "post_publication_oos":
-            return "keep_watching", ["REPLICATION_ONLY", *reasons]
-        return "candidate_for_approval", reasons
-    if any(b.status == "supports" for b in buckets):
-        return "evolve_and_retest", ["CONDITIONAL_EDGE_ONLY", *reasons]
-    if any(c.relation == "complement" for c in production):
-        return "evolve_and_retest", ["COMPLEMENTS_PRODUCTION", *reasons]
-    if {"COST_FRAGILE", "BAD_PERFORMANCE", "REDUNDANT_WITH_MAIN"} & set(reasons):
-        return "reject", reasons
-    return "keep_watching", reasons
+    """The rule itself is ``explore_decision`` in the Rust core."""
+    return _native.explore_decision(
+        [*early, *fate.reason_codes],
+        unclean=(exposure.reason_code or None) if exposure is not None else None,
+        grade=grade,
+        kept=fate.fate in (Fate.INTEGRATE, Fate.KEEP_INDEPENDENT),
+        some_condition_supports=any(b.status == "supports" for b in buckets),
+        some_production_gains=any(c.relation == "complement" for c in production),
+    )
 
 
 _HEADLINES = {

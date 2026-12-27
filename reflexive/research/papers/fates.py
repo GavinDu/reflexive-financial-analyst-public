@@ -532,30 +532,6 @@ def assess(
     )
 
 
-def _overlay_fate(a: Assessment, reasons: list[str], p_overlay_adj: float,
-                  policy: FatePolicy) -> Fate:
-    if reasons:
-        return Fate.DISCARD
-    om = a.metrics.get("overlay") or {}
-    dd_gain = om.get("drawdown_gain_matched")
-    dd_ok = dd_gain is not None and dd_gain >= 0
-    if p_overlay_adj < policy.alpha and dd_ok:
-        reasons.append("RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH")
-        return Fate.INTEGRATE
-    reasons.append("NO_USABLE_EDGE")
-    p_risk = (om.get("downside_test") or {}).get("p_value", 1.0)
-    p_growth = (om.get("growth_noninferiority_test") or {}).get("p_value", 1.0)
-    if p_risk >= policy.alpha:
-        reasons.append("OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL")
-    if p_growth >= policy.alpha:
-        reasons.append("OVERLAY_GROWTH_SHORTFALL_NOT_RULED_OUT")
-    if p_risk < policy.alpha and p_growth < policy.alpha and p_overlay_adj >= policy.alpha:
-        reasons.append("NOT_SIGNIFICANT_AFTER_HOLM")
-    if not dd_ok:
-        reasons.append("OVERLAY_DRAWDOWN_DEEPER_AT_MATCHED_VOL")
-    return Fate.DISCARD
-
-
 def decide(
     a: Assessment,
     *,
@@ -567,49 +543,41 @@ def decide(
 ) -> FateRecommendation:
     """Apply the fate rule to one assessment with family-adjusted p-values.
 
-    From ``paper-fate/3`` on this is the fate before the fake-skill checks; put it
+    The rule itself is ``fate`` in the Rust core. From ``paper-fate/3`` on this is the fate before the fake-skill checks; put it
     through ``papers.skill.apply_checks``.
     """
     policy = policy or FatePolicy()
     if a.policy_version and a.policy_version != policy.version:
         raise ValueError(
             f"assessment made under {a.policy_version}, decided under {policy.version}")
-    reasons: list[str] = list(a.hard_fail)
-    dsr = (a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0
-    no_book = a.main_is_absent and policy.absent_book_decides_nothing
-    standalone = (
-        not reasons and dsr >= policy.dsr_min and p_standalone_adj < policy.alpha
-    )
+    absent_book = a.main_is_absent and policy.absent_book_decides_nothing
+    overlay = None
     if a.p_overlay is not None:
         if p_overlay_adj is None:
             raise ValueError("a risk overlay needs its family-adjusted overlay p-value")
-        fate = _overlay_fate(a, reasons, p_overlay_adj, policy)
-    elif reasons:
-        fate = Fate.DISCARD
-    elif not standalone:
-        fate = Fate.DISCARD
-        sr = a.metrics.get("net_sharpe_annualized")
-        reasons.append("BAD_PERFORMANCE" if sr is not None and sr < 0 else "NO_USABLE_EDGE")
-        if dsr < policy.dsr_min:
-            reasons.append("DEFLATED_SHARPE_BELOW_BAR")
-        if p_standalone_adj >= policy.alpha:
-            reasons.append("NOT_BETTER_THAN_B1_BASELINE")
-    elif a.main_is_synthetic or no_book:  # nothing to compare it with
-        fate = Fate.KEEP_INDEPENDENT
-        reasons.append("STANDALONE_EDGE")
-    elif (
-        p_incremental_adj < policy.alpha
-        and a.drawdown_worsening is not None
-        and a.drawdown_worsening <= policy.max_drawdown_worsening
-    ):
-        fate = Fate.INTEGRATE
-        reasons.append("IMPROVES_MAIN_FLOW")
-    elif a.corr_with_main is not None and abs(a.corr_with_main) <= policy.max_corr_independent:
-        fate = Fate.KEEP_INDEPENDENT
-        reasons.append("STANDALONE_EDGE_LOW_CORRELATION")
-    else:
-        fate = Fate.DISCARD
-        reasons.append("REDUNDANT_WITH_MAIN")
+        om = a.metrics.get("overlay") or {}
+        overlay = (
+            p_overlay_adj,
+            (om.get("downside_test") or {}).get("p_value", 1.0),
+            (om.get("growth_noninferiority_test") or {}).get("p_value", 1.0),
+            om.get("drawdown_gain_matched"),
+        )
+    fate, reasons = _native.fate(
+        list(a.hard_fail),
+        dsr=(a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0,
+        net_sharpe=a.metrics.get("net_sharpe_annualized"),
+        p_standalone=p_standalone_adj,
+        p_incremental=p_incremental_adj,
+        drawdown_worsening=a.drawdown_worsening,
+        correlation=a.corr_with_main,
+        synthetic_book=a.main_is_synthetic,
+        absent_book=absent_book,
+        overlay=overlay,
+        dsr_min=policy.dsr_min,
+        alpha=policy.alpha,
+        max_drawdown_worsening=policy.max_drawdown_worsening,
+        max_correlation=policy.max_corr_independent,
+    )
     metrics = {
         **a.metrics,
         "p_standalone_raw": a.p_standalone,
@@ -622,16 +590,12 @@ def decide(
         metrics["p_overlay_holm"] = p_overlay_adj
     if a.main_is_synthetic:
         metrics["main_is_synthetic"] = True
-        if fate != Fate.DISCARD:
-            reasons.append("SYNTHETIC_MAIN_BOOK")
-    if no_book:
+    if absent_book:
         metrics["main_is_absent"] = True
-        if fate != Fate.DISCARD:
-            reasons.append("NO_MAIN_BOOK")
     return FateRecommendation(
         candidate_id=a.candidate_id,
         paper_key=a.paper_key,
-        fate=fate,
+        fate=Fate(fate),
         reason_codes=tuple(reasons),
         metrics=metrics,
         policy_version=policy.version,
