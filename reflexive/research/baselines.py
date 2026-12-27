@@ -28,6 +28,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from rfa_core import native as _native
+
+from .selection_bias import block_starts
+
 TRADING_DAYS_YEAR = 252
 
 
@@ -182,13 +186,9 @@ def paired_block_bootstrap(
     # quant evaluation into unbounded O(n_folds * n_boot) sample work.
     if block > n or n * n_boot > 20_000_000:
         raise ValueError("paired bootstrap exceeds bounded fold/work budget")
-    rng = np.random.default_rng(seed)
-    nb = int(np.ceil(n / block))
-    means = np.empty(n_boot)
-    for i in range(n_boot):
-        starts = rng.integers(0, n - block + 1, nb)
-        sample = np.concatenate([d[s : s + block] for s in starts])[:n]
-        means[i] = sample.mean()
+    means = np.concatenate([
+        _native.block_bootstrap_means(d, starts, block)
+        for starts in block_starts(n, block, n_boot, np.random.default_rng(seed))])
     lo, hi = np.percentile(means, [2.5, 97.5])
     verdict = "BETTER" if lo > 0 else "WORSE" if hi < 0 else "INCONCLUSIVE"
     return {

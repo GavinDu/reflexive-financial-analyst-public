@@ -89,7 +89,9 @@ crates/
 
 **Status (2026-12-26): one door, and the same floats.** With the extension installed, every daily news record got another evidence fingerprint than without it, because three Rust functions added up or divided in another order than Python (differences near 1e-16; no decision changed). Plain Python had the same problem: pandas 3.1.2, which the project pins, adds up in another order than the 3.0.5 behind the stored runs. The order is now written out in both languages, it is the one behind the fingerprints on file, and `tests/test_core_exact.py` compares every bit. All callers take the extension from `rfa_core`, which refuses a build of another version.
 
-**Status (2026-12-26, later): Rust is required.** The Python copies of the value path, the news weights, the status steps and the snapshot choice inside the wrappers are gone from the package. Tax brackets, luck tests, drawdown and the simulator still run in Python where they are used; they move next. The Rust linear program for the allocator is removed: nothing used it, it gave slightly different weights than SciPy, and it brought in most of the outside Rust code.
+**Status (2026-12-26, later): Rust is required.** The Python copies of the value path, the news weights, the status steps and the snapshot choice inside the wrappers are gone from the package. The other rules that Rust already holds move next. The Rust linear program for the allocator is removed: nothing used it, it gave slightly different weights than SciPy, and it brought in most of the outside Rust code.
+
+**Status (2026-12-26, luck tests).** The block bootstrap, the overlay's downside test, the volatility match and the drawdown run in Rust, and every stored verdict keeps its fingerprint. Python draws the random block starts, so a seed keeps its p-value. The overlay's growth test stays in Python for now: Rust's `log1p` gives another last digit than NumPy's, which would change the metrics on file.
 
 **Order.**
 

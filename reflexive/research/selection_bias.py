@@ -16,8 +16,12 @@ N. These helpers make the bar rise with the number of trials:
   positive mean difference, keeping serial dependence within blocks.
 * ``paired_block_bootstrap_pvalue``: the same for any statistic of two
   aligned series (e.g. a drawdown difference), resampling both together.
+* ``max_drawdown``: the deepest fall of a compounded path from its peak.
 * ``cost_stress``: net performance at multiples of the assumed cost and the
   break-even cost.
+
+The Rust core resamples and measures; the random block starts are drawn here, with
+NumPy's generator, so a seed keeps giving the same p-value.
 
 All Sharpe ratios here are PER PERIOD (not annualized), because that is the
 scale the PSR formula uses.
@@ -26,10 +30,12 @@ scale the PSR formula uses.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
 from statistics import NormalDist
 
 import numpy as np
+
+from rfa_core import native as _native
 
 EULER_GAMMA = 0.5772156649015329
 _N = NormalDist()
@@ -141,32 +147,16 @@ def holm_adjust(pvalues: Sequence[float]) -> list[float]:
 _MAX_DRAWS = 1_000_000  # block starts held at once, so memory stays small
 
 
-def _resampled_means_at_least(
-    x: np.ndarray, level: float, block: int, n_boot: int, rng: np.random.Generator
-) -> int:
-    """How many moving-block resamples of ``x`` have a mean of at least ``level``.
+def block_starts(n: int, block: int, n_boot: int, rng: np.random.Generator
+                 ) -> Iterator[np.ndarray]:
+    """The first day of every block, a row per resample, in batches.
 
-    Running totals give each block's sum by one subtraction, for all resamples
-    at once. The starts are the ones that drawing resample by resample gives. A
-    mean that rounding could put on the wrong side of ``level`` is computed again
-    from its own days, so the count is the one adding up every resample gives.
+    The starts are the ones that drawing resample by resample gives.
     """
-    n = len(x)
     nb = math.ceil(n / block)
-    tail = n - (nb - 1) * block  # the last block is cut so a resample has n days
-    total = np.concatenate([[0.0], np.cumsum(x)])
-    rounding = 4 * nb * n * np.finfo(float).eps * float(np.abs(x).max())
     rows = max(_MAX_DRAWS // nb, 1)
-    count = 0
     for done in range(0, n_boot, rows):
-        starts = rng.integers(0, n - block + 1, (min(rows, n_boot - done), nb))
-        full, last = starts[:, :-1], starts[:, -1]
-        means = ((total[full + block] - total[full]).sum(axis=1)
-                 + total[last + tail] - total[last]) / n
-        for i in np.flatnonzero(np.abs(means - level) <= rounding):
-            means[i] = np.concatenate([x[s : s + block] for s in starts[i]])[:n].mean()
-        count += int((means >= level).sum())
-    return count
+        yield rng.integers(0, n - block + 1, (min(rows, n_boot - done), nb))
 
 
 def block_bootstrap_pvalue(
@@ -188,8 +178,10 @@ def block_bootstrap_pvalue(
     if n * n_boot > 50_000_000:
         raise ValueError("bootstrap exceeds bounded work budget")
     observed = float(d.mean())
-    count = _resampled_means_at_least(
-        d - d.mean(), observed, block, n_boot, np.random.default_rng(seed))
+    centred = d - d.mean()
+    count = sum(
+        int((_native.block_bootstrap_means(centred, starts, block) >= observed).sum())
+        for starts in block_starts(n, block, n_boot, np.random.default_rng(seed)))
     p = (1 + count) / (n_boot + 1)
     return {"mean": observed, "p_value": float(p), "n": n, "block": block}
 
@@ -197,7 +189,7 @@ def block_bootstrap_pvalue(
 def paired_block_bootstrap_pvalue(
     x: Sequence[float],
     y: Sequence[float],
-    statistic,
+    statistic: str | Callable[[np.ndarray, np.ndarray], float],
     block: int = 21,
     n_boot: int = 2000,
     seed: int = 0,
@@ -211,6 +203,8 @@ def paired_block_bootstrap_pvalue(
     re-centred form used for a mean, it stays sensible for skewed path
     statistics such as a drawdown difference. A resample whose statistic is
     not finite counts against the claim.
+
+    ``statistic`` is ``"downside_gain"``, which the core computes, or a function.
     """
     a = _finite_array(x, "x")
     b = _finite_array(y, "y")
@@ -219,33 +213,32 @@ def paired_block_bootstrap_pvalue(
         raise ValueError("paired series must be aligned")
     if type(block) is not int or block < 1 or type(n_boot) is not int or n_boot < 99:
         raise ValueError("invalid bootstrap controls")
-    observed = float(statistic(a, b)) if n else math.nan
+    in_core = statistic == "downside_gain"
+    measure = _native.overlay_downside_gain if in_core else statistic
+    observed = float(measure(a, b)) if n else math.nan
     if n < 2 * block or not math.isfinite(observed):
         return {"statistic": observed if math.isfinite(observed) else None,
                 "p_value": 1.0, "n": n, "block": block,
                 "note": "too few observations" if n < 2 * block else "statistic not finite"}
     if n * n_boot > 50_000_000:
         raise ValueError("bootstrap exceeds bounded work budget")
-    rng = np.random.default_rng(seed)
-    nb = math.ceil(n / block)
     exceed = 0
-    for _ in range(n_boot):
-        starts = rng.integers(0, n - block + 1, nb)
-        idx = (starts[:, None] + np.arange(block)[None, :]).ravel()[:n]
-        s = float(statistic(a[idx], b[idx]))
-        if not math.isfinite(s) or s <= tol:
-            exceed += 1
+    for starts in block_starts(n, block, n_boot, np.random.default_rng(seed)):
+        if in_core:
+            exceed += _native.paired_bootstrap_exceed(a, b, starts, block, statistic, 0.0, tol)
+            continue
+        for row in starts:
+            idx = (row[:, None] + np.arange(block)[None, :]).ravel()[:n]
+            s = float(measure(a[idx], b[idx]))
+            if not math.isfinite(s) or s <= tol:
+                exceed += 1
     p = (1 + exceed) / (n_boot + 1)
     return {"statistic": observed, "p_value": float(p), "n": n, "block": block}
 
 
 def max_drawdown(returns: Sequence[float]) -> float:
     r = _finite_array(returns, "returns")
-    if len(r) == 0:
-        return 0.0
-    eq = np.cumprod(1.0 + r)
-    peak = np.maximum.accumulate(np.concatenate([[1.0], eq]))[1:]
-    return float((eq / peak - 1.0).min())
+    return _native.max_drawdown(_native.value_path(r))
 
 
 def cost_stress(

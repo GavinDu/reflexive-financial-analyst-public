@@ -9,9 +9,9 @@ import pandas as pd
 import pytest
 import python_reference as reference
 
-from reflexive.research import registry, rust_core, selection_bias
+from reflexive.research import registry, rust_core
 from reflexive.research.papers import fates, simulation
-from reflexive.research.selection_bias import max_drawdown as python_max_drawdown
+from rfa_core import native as _native
 
 
 def _panel(seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -67,9 +67,6 @@ def _assert_panel_parity(weights: pd.DataFrame, close: pd.DataFrame) -> None:
             atol=1e-12, rtol=0
         )
 
-    expected_drawdown = python_max_drawdown(expected_gross.to_numpy())
-    actual_drawdown = rust_core.max_drawdown(expected_gross.to_numpy())
-    assert actual_drawdown == pytest.approx(expected_drawdown, abs=1e-12, rel=0)
 
 
 def test_three_session_weights_earn_next_session_only() -> None:
@@ -186,76 +183,17 @@ def test_backtest_from_returns_invalid_rebalance_at_matches():
     assert str(native_error.value) == str(python_error.value)
 
 
-def test_block_bootstrap_pvalue_parity():
-    for seed in range(20):
-        rng = np.random.default_rng(seed)
-        diffs = rng.normal(0.0002, 0.01, 300)
-        actual = rust_core.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=seed)
-        expected = selection_bias.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=seed)
-        assert actual["p_value"] == expected["p_value"]
-        assert actual["n"] == expected["n"]
-        assert actual["block"] == expected["block"]
-        assert abs(actual["mean"] - expected["mean"]) <= 1e-12
-
-
-def test_block_bootstrap_short_series_parity():
-    rng = np.random.default_rng(0)
-    diffs = rng.normal(0.0002, 0.01, 30)
-    actual = rust_core.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=0)
-    expected = selection_bias.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=0)
-    assert actual == expected
-
-
-def test_paired_block_bootstrap_pvalue_parity():
-    margin = 0.02 / 252
+def test_growth_gap_in_rust_counts_like_the_python_version_in_use():
+    """Its last digit differs (another ``log1p``), so Python still runs it."""
+    margin, block = 0.02 / 252, 21
     for seed in range(10):
         rng = np.random.default_rng(seed)
-        x = rng.normal(0.0003, 0.01, 260)
-        y = rng.normal(0.0003, 0.01, 260)
-
-        actual_dg = rust_core.paired_block_bootstrap_pvalue(
-            x,
-            y,
-            statistic=fates._overlay_downside_gain,
-            kernel="downside_gain",
-            block=21,
-            n_boot=199,
-            seed=seed,
-        )
-        expected_dg = selection_bias.paired_block_bootstrap_pvalue(
-            x,
-            y,
-            statistic=fates._overlay_downside_gain,
-            block=21,
-            n_boot=199,
-            seed=seed,
-        )
-        assert actual_dg["p_value"] == expected_dg["p_value"]
-        assert actual_dg["n"] == expected_dg["n"]
-        assert actual_dg["block"] == expected_dg["block"]
-
-        stat_gg = lambda a, c: fates._overlay_growth_gap(a, c, margin)
-        actual_gg = rust_core.paired_block_bootstrap_pvalue(
-            x,
-            y,
-            statistic=stat_gg,
-            kernel="growth_gap",
-            margin_daily=margin,
-            block=21,
-            n_boot=199,
-            seed=seed,
-        )
-        expected_gg = selection_bias.paired_block_bootstrap_pvalue(
-            x,
-            y,
-            statistic=stat_gg,
-            block=21,
-            n_boot=199,
-            seed=seed,
-        )
-        assert actual_gg["p_value"] == expected_gg["p_value"]
-        assert actual_gg["n"] == expected_gg["n"]
-        assert actual_gg["block"] == expected_gg["block"]
+        x, y = rng.normal(0.0003, 0.01, (2, 260))
+        starts = rng.integers(0, 260 - block + 1, (199, 13))
+        assert _native.paired_bootstrap_exceed(
+            x, y, starts, block, "growth_gap", margin, 1e-12,
+        ) == reference.paired_at_most(
+            x, y, lambda a, c: fates._overlay_growth_gap(a, c, margin), starts, block, 1e-12)
 
 
 def test_next_status_native_parity():
