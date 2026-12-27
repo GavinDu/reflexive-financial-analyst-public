@@ -617,6 +617,161 @@ pub fn paired_bootstrap_exceed(
     Ok(exceed)
 }
 
+/// Holm step-down adjusted p-values, in the input order.
+pub fn holm_adjust(p: &[f64]) -> Result<Vec<f64>, CoreError> {
+    if p.iter().any(|v| !(0.0..=1.0).contains(v)) {
+        return Err(CoreError("p-values must lie in [0, 1]"));
+    }
+    let mut order: Vec<usize> = (0..p.len()).collect();
+    order.sort_by(|&a, &b| p[a].total_cmp(&p[b]));
+    let mut adjusted = vec![0.0; p.len()];
+    let mut running: f64 = 0.0;
+    for (rank, &i) in order.iter().enumerate() {
+        running = running.max(((p.len() - rank) as f64 * p[i]).min(1.0));
+        adjusted[i] = running;
+    }
+    Ok(adjusted)
+}
+
+/// Net mean and Sharpe a year at each multiple of the cost, and the break-even cost in
+/// basis points (infinite without trading).
+pub fn cost_stress(
+    gross: &[f64],
+    turnover: &[f64],
+    cost_bps: f64,
+    multipliers: &[f64],
+    periods: f64,
+) -> Result<(Vec<(f64, f64)>, f64), CoreError> {
+    if gross.len() != turnover.len() || turnover.iter().any(|t| *t < 0.0) {
+        return Err(CoreError(
+            "turnover must be non-negative and aligned to returns",
+        ));
+    }
+    let stressed = multipliers
+        .iter()
+        .map(|m| {
+            let net: Vec<f64> = gross
+                .iter()
+                .zip(turnover)
+                .map(|(g, t)| g - t * cost_bps * m / 1e4)
+                .collect();
+            let (mean, sd) = (np_mean(&net), sample_std(&net));
+            let sharpe = if sd > 0.0 {
+                mean / sd * periods.sqrt()
+            } else {
+                f64::NAN
+            };
+            (mean * periods, sharpe)
+        })
+        .collect();
+    let traded = np_mean(turnover);
+    let breakeven = if traded > 0.0 {
+        np_mean(gross) / traded * 1e4
+    } else {
+        f64::INFINITY
+    };
+    Ok((stressed, breakeven))
+}
+
+/// Least share of capital traded to reach each day's positions. See `least_trading` in
+/// `skill_checks.py` for the reading; here `instrument[j]` numbers the instrument of
+/// column `j` from 0, and `follows[t]` says that day `t + 1` is the session after day `t`.
+pub fn least_trading(
+    weights: &[f64],
+    returns: &[f64],
+    instrument: &[usize],
+    follows: &[bool],
+) -> Result<Vec<f64>, CoreError> {
+    let m = instrument.len();
+    let n = follows.len() + 1;
+    if m == 0 || weights.len() != n * m || returns.len() != n * m {
+        return Err(CoreError("dates and instruments must match the positions"));
+    }
+    let mut columns: Vec<Vec<usize>> = Vec::new();
+    for (j, &name) in instrument.iter().enumerate() {
+        if name > columns.len() {
+            return Err(CoreError("instruments must be numbered as they come"));
+        }
+        if name == columns.len() {
+            columns.push(Vec::new());
+        }
+        columns[name].push(j);
+    }
+    let mut out = vec![0.0; n];
+    for t in (1..n).filter(|t| follows[t - 1]) {
+        let held = &weights[(t - 1) * m..t * m];
+        let moved = &returns[(t - 1) * m..t * m];
+        let now = &weights[t * m..(t + 1) * m];
+        let gains: Vec<f64> = held.iter().zip(moved).map(|(w, r)| w * r).collect();
+        let grown = (1.0 + np_sum(&gains)).max(1e-9);
+        for js in &columns {
+            let mut least = f64::INFINITY;
+            for &i in js {
+                let drifted = held[i] * (1.0 + moved[i]) / grown;
+                for &j in js {
+                    least = least
+                        .min((now[j] - held[i]).abs())
+                        .min((now[j] - drifted).abs());
+                }
+            }
+            out[t] += least;
+        }
+    }
+    Ok(out)
+}
+
+fn mean_over_std(x: &[f64]) -> f64 {
+    let sd = sample_std(x);
+    if sd > 0.0 { np_mean(x) / sd } else { 0.0 }
+}
+
+/// The signal part's mean over its standard deviation, and how many of the slides of the
+/// positions by `offsets` days do at least as well. See `slide_pvalue` in `skill_checks.py`.
+pub fn slides(
+    weights: &[f64],
+    returns: &[f64],
+    m: usize,
+    offsets: &[usize],
+) -> Result<(f64, usize), CoreError> {
+    if m == 0 || weights.len() != returns.len() || !weights.len().is_multiple_of(m) {
+        return Err(CoreError(
+            "positions and returns must be aligned day by instrument panels",
+        ));
+    }
+    let n = weights.len() / m;
+    if offsets.iter().any(|k| *k > n) {
+        return Err(CoreError("a slide is longer than the panel"));
+    }
+    let mut average = vec![0.0; m];
+    for day in weights.chunks_exact(m) {
+        for (sum, w) in average.iter_mut().zip(day) {
+            *sum += w;
+        }
+    }
+    let moving: Vec<f64> = weights
+        .chunks_exact(m)
+        .flat_map(|day| day.iter().zip(&average).map(|(w, sum)| w - sum / n as f64))
+        .collect();
+    let slid = |k: usize| {
+        let mut gains = vec![0.0; m];
+        let days: Vec<f64> = (0..n)
+            .map(|t| {
+                let from = (t + k) % n * m;
+                let positions = &moving[from..from + m];
+                for ((gain, w), r) in gains.iter_mut().zip(positions).zip(&returns[t * m..]) {
+                    *gain = w * r;
+                }
+                np_sum(&gains)
+            })
+            .collect();
+        mean_over_std(&days)
+    };
+    let observed = if n > 2 { slid(0) } else { 0.0 };
+    let level = observed - 1e-12;
+    let count = offsets.iter().filter(|k| slid(**k) >= level).count();
+    Ok((observed, count))
+}
+
 pub fn bracket_tax(brackets: &[(f64, f64)], income: f64) -> f64 {
     if income <= 0.0 {
         return 0.0;
@@ -1261,6 +1416,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn holm_steps_down_in_the_input_order() {
+        let adjusted = holm_adjust(&[0.04, 0.01, 0.03]).unwrap();
+        assert_eq!(adjusted, vec![0.06, 0.03, 0.06]);
+        assert!(holm_adjust(&[f64::NAN]).is_err());
+        assert!(holm_adjust(&[1.1]).is_err());
+        assert!(holm_adjust(&[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cost_stress_without_trading_never_breaks_even() {
+        let (rows, breakeven) = cost_stress(&[0.01, 0.03], &[0.0, 0.0], 5.0, &[1.0], 1.0).unwrap();
+        assert_eq!(rows[0].0, 0.02);
+        assert!(breakeven.is_infinite());
+        assert!(cost_stress(&[0.01], &[-1.0], 5.0, &[1.0], 1.0).is_err());
+    }
+
+    #[test]
+    fn least_trading_skips_gaps_and_moves_within_an_instrument() {
+        // Two columns of instrument 0, one of instrument 1; no price moves.
+        let weights = [0.5, 0.0, 0.5, 0.0, 0.5, 0.2, 0.0, 0.5, 0.0];
+        let returns = [0.0; 9];
+        let all = least_trading(&weights, &returns, &[0, 0, 1], &[true, true]).unwrap();
+        assert_eq!(all, vec![0.0, 0.3, 0.2]);
+        let gap = least_trading(&weights, &returns, &[0, 0, 1], &[false, true]).unwrap();
+        assert_eq!(gap, vec![0.0, 0.0, 0.2]);
+        assert!(least_trading(&weights, &returns, &[0, 2, 1], &[true, true]).is_err());
+    }
+
+    #[test]
+    fn a_perfectly_timed_signal_beats_its_slides() {
+        let returns = [0.01, -0.02, 0.03, -0.01, 0.02, -0.03];
+        let weights = [1.0, -1.0, 1.0, -1.0, 1.0, -1.0];
+        let (observed, count) = slides(&weights, &returns, 1, &[1, 3, 5]).unwrap();
+        assert!(observed > 0.0);
+        assert_eq!(count, 0);
+        // A slide by an even number of days gives the same positions back.
+        assert_eq!(slides(&weights, &returns, 1, &[2, 4]).unwrap().1, 2);
     }
 
     #[test]

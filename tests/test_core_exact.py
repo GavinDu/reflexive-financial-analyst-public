@@ -22,7 +22,7 @@ import pytest
 import python_reference as reference
 
 import rfa_core
-from reflexive.research import backtest, selection_bias, stand_ins
+from reflexive.research import backtest, selection_bias, skill_checks, stand_ins
 from reflexive.research.papers import simulation
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.sandbox_candidates import news_sentiment
@@ -117,6 +117,41 @@ def test_overlay_measures_and_their_resamples(n):
         # A function takes the Python path, resample by resample.
         assert got == selection_bias.paired_block_bootstrap_pvalue(
             x, c, reference.overlay_downside_gain, block=block, n_boot=99, seed=seed)
+
+
+@pytest.mark.parametrize("width", WIDTHS)
+def test_fake_skill_statistics(width):
+    for seed in range(4):
+        rng = np.random.default_rng([seed, width])
+        n = (280, 280, 60, 45)[seed]
+        close, weights, _ = panel(seed, width, gaps=False)
+        # Day after day in memory, as the evidence panel gives them.
+        returns, weights = (np.ascontiguousarray(f.to_numpy()[:n]) for f in (
+            close.pct_change().fillna(0.0), weights))
+        if seed == 1:
+            weights = np.repeat(weights[::20], 20, axis=0)  # a slow book has many near ties
+        # Some instruments have two columns, and some days are missing.
+        names = [f"T{i // 2}@{i % 2}" if i % 3 else f"T{i // 2}" for i in range(width)]
+        dates = [str(d.date()) for d in close.index[:n + 9].delete(rng.choice(n, 9, False))]
+        same(skill_checks.least_trading(weights, returns, dates=dates, instruments=names),
+             reference.least_trading(weights, returns, dates=dates, instruments=names))
+        for limit in (50, 1000):
+            assert skill_checks.slide_pvalue(
+                weights, returns, max_shifts=limit) == reference.slide_pvalue(
+                weights, returns, max_shifts=limit)
+
+
+@pytest.mark.parametrize("n", [1, 2, 7, 129, 757])
+def test_cost_stress_and_holm(n):
+    rng = np.random.default_rng(n)
+    gross, turnover = rng.normal(0, 0.01, n), rng.choice([0.0, 0.3, 1.1], n)
+    for traded in (turnover, np.zeros(n)):
+        assert repr(selection_bias.cost_stress(gross, traded, 5.0, (1.0, 2.5))) == repr(
+            reference.cost_stress(gross, traded, 5.0, (1.0, 2.5)))
+    p = [*rng.random(n), 0.0, 1.0, 0.5, 0.5]
+    assert selection_bias.holm_adjust(p) == reference.holm_adjust(p)
+    with pytest.raises(ValueError, match="p-values must lie"):
+        selection_bias.holm_adjust([0.5, float("nan")])
 
 
 @pytest.mark.parametrize("clock", ["interval_start", "interval_end"])

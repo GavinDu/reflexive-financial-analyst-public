@@ -131,17 +131,7 @@ def deflated_sharpe_ratio(
 
 def holm_adjust(pvalues: Sequence[float]) -> list[float]:
     """Holm step-down adjusted p-values, in the input order."""
-    p = [float(v) for v in pvalues]
-    if any(not (0.0 <= v <= 1.0) for v in p):
-        raise ValueError("p-values must lie in [0, 1]")
-    m = len(p)
-    order = sorted(range(m), key=lambda i: p[i])
-    adjusted = [0.0] * m
-    running = 0.0
-    for rank, i in enumerate(order):
-        running = max(running, min(1.0, (m - rank) * p[i]))
-        adjusted[i] = running
-    return adjusted
+    return _native.holm_adjust([float(v) for v in pvalues])
 
 
 _MAX_DRAWS = 1_000_000  # block starts held at once, so memory stays small
@@ -255,20 +245,12 @@ def cost_stress(
     """
     g = _finite_array(gross, "gross returns")
     t = _finite_array(turnover, "turnover")
-    if len(g) != len(t) or (t < 0).any():
-        raise ValueError("turnover must be non-negative and aligned to returns")
     if not math.isfinite(cost_bps) or cost_bps < 0:
         raise ValueError("cost_bps must be finite and non-negative")
-    out = {}
-    for m in multipliers:
-        net = g - t * cost_bps * m / 1e4
-        sd = float(net.std(ddof=1)) if len(net) > 1 else 0.0
-        out[f"x{m:g}"] = {
-            "annualized_mean": float(net.mean() * freq) if len(net) else math.nan,
-            "annualized_sharpe": (
-                float(net.mean() / sd * math.sqrt(freq)) if sd > 0 else math.nan
-            ),
-        }
-    mean_turn = float(t.mean()) if len(t) else 0.0
-    breakeven = float(g.mean() / mean_turn * 1e4) if mean_turn > 0 else math.inf
-    return {"by_multiplier": out, "breakeven_cost_bps": breakeven}
+    rows, breakeven = _native.cost_stress(g, t, cost_bps, list(multipliers), freq)
+    return {
+        "by_multiplier": {
+            f"x{m:g}": {"annualized_mean": mean, "annualized_sharpe": sharpe}
+            for m, (mean, sharpe) in zip(multipliers, rows, strict=True)},
+        "breakeven_cost_bps": breakeven,
+    }

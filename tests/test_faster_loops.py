@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pandas as pd
 import pytest
+import python_reference as reference
 
 from data_loader.news import NewsEvent
 from reflexive.research import selection_bias as sb
@@ -72,9 +73,9 @@ def test_slide_p_value_is_the_plain_loops(n, names, kind):
     if len(offsets) > 300:
         offsets = np.unique(np.linspace(21, n - 21, 300).round().astype(int))
     twice = np.concatenate([moving, moving])
-    old = np.array([sc._t((twice[k : k + n] * r).sum(axis=1)) for k in offsets])
+    old = np.array([reference._t((twice[k : k + n] * r).sum(axis=1)) for k in offsets])
     at_least = int((old >= got["statistic"] - 1e-12).sum())
-    assert got["statistic"] == sc._t((moving * r).sum(axis=1))
+    assert got["statistic"] == reference._t((moving * r).sum(axis=1))
     assert got["n_slides"] == len(offsets)
     assert got["p_value"] == (1 + at_least) / (len(offsets) + 1)
 

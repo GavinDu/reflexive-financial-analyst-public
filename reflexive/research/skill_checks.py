@@ -32,6 +32,8 @@ from statistics import NormalDist
 
 import numpy as np
 
+from rfa_core import native as _native
+
 from .selection_bias import expected_max_sharpe, sharpe_moments
 
 _N = NormalDist()
@@ -91,26 +93,13 @@ def least_trading(
     w, r = _panel(positions, returns)
     if not (len(dates) == len(w) and len(instruments) == w.shape[1]):
         raise ValueError("dates and instruments must match the positions")
-    out = np.zeros(len(w))
     if len(w) < 2:
-        return out
-    grown = np.maximum(1 + (w[:-1] * r[:-1]).sum(axis=1, keepdims=True), 1e-9)
-    drifted = w[:-1] * (1 + r[:-1]) / grown
-    columns: dict[str, list[int]] = {}
-    for j, name in enumerate(instruments):
-        columns.setdefault(name.partition("@")[0], []).append(j)
-    for js in columns.values():
-        moves = [np.abs(w[1:, j] - before[:, i])
-                 for before in (w[:-1], drifted) for i in js for j in js]
-        out[1:] += np.min(moves, axis=0)
-    follows = [_next_session(a, b) for a, b in pairwise(dates)]
-    out[1:][~np.array(follows, dtype=bool)] = 0.0
-    return out
-
-
-def _t(x: np.ndarray) -> float:
-    sd = float(x.std(ddof=1))
-    return float(x.mean()) / sd if sd > 0 else 0.0
+        return np.zeros(len(w))
+    numbers: dict[str, int] = {}
+    instrument = [numbers.setdefault(name.partition("@")[0], len(numbers))
+                  for name in instruments]
+    return _native.least_trading(
+        w, r, instrument, [_next_session(a, b) for a, b in pairwise(dates)])
 
 
 def slide_pvalue(positions, returns, *, min_shift: int = 21, max_shifts: int = 1000) -> dict:
@@ -126,23 +115,14 @@ def slide_pvalue(positions, returns, *, min_shift: int = 21, max_shifts: int = 1
         raise ValueError("invalid slide controls")
     w, r = _panel(positions, returns)
     n = len(w)
-    moving = w - w.mean(axis=0)
-    observed = _t((moving * r).sum(axis=1)) if n > 2 else 0.0
     offsets = np.arange(min_shift, n - min_shift + 1)
     if len(offsets) < 19:
-        return {"statistic": observed, "p_value": 1.0, "n_slides": 0}
-    if len(offsets) > max_shifts:
+        offsets = offsets[:0]
+    elif len(offsets) > max_shifts:
         offsets = np.unique(np.linspace(offsets[0], offsets[-1], max_shifts).round().astype(int))
-    twice = np.concatenate([moving, moving])
-    level = observed - 1e-12
-    slid = np.empty(len(offsets))
-    for i, k in enumerate(offsets):
-        slid[i] = _t(np.einsum("tj,tj->t", twice[k : k + n], r))
-        # Too close to call: add up in the plain order.
-        if abs(slid[i] - level) <= 1e-9 * max(1.0, abs(level)):
-            slid[i] = _t((twice[k : k + n] * r).sum(axis=1))
-    p = (1 + int((slid >= level).sum())) / (len(offsets) + 1)
-    return {"statistic": observed, "p_value": float(p), "n_slides": len(offsets)}
+    observed, count = _native.slides(w, r, offsets.tolist())
+    p = (1 + count) / (len(offsets) + 1)
+    return {"statistic": observed, "p_value": p, "n_slides": len(offsets)}
 
 
 def volatility_scale(x, other) -> float:

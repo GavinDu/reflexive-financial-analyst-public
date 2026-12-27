@@ -7,9 +7,12 @@ change in Rust that moves even the last digit of a result shows up here.
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
+
+from reflexive.research.skill_checks import _next_session
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
@@ -364,3 +367,122 @@ def net_capital(
         "carry_lt_out": lt_loss - use_lt,
         "net_gain": net_st + x + y - deduction,
     }
+
+
+def holm_adjust(pvalues: np.ndarray) -> list:
+    """Holm step-down adjusted p-values, in the input order."""
+    p = [float(v) for v in pvalues]
+    if any(not (0.0 <= v <= 1.0) for v in p):
+        raise ValueError("p-values must lie in [0, 1]")
+    m = len(p)
+    order = sorted(range(m), key=lambda i: p[i])
+    adjusted = [0.0] * m
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * p[i]))
+        adjusted[i] = running
+    return adjusted
+
+
+def cost_stress(
+    gross: np.ndarray,
+    turnover: np.ndarray,
+    cost_bps: float,
+    multipliers: np.ndarray = (1.0, 2.0, 3.0),
+    freq: int = 252,
+) -> dict:
+    """Net mean and Sharpe at cost multiples, plus the break-even cost in bps.
+
+    ``turnover`` is the traded fraction of capital per period (one-way sum of
+    absolute weight changes). Cost per period = turnover * cost_bps / 1e4.
+    """
+    g = np.asarray(gross, dtype=float)
+    t = np.asarray(turnover, dtype=float)
+    if len(g) != len(t) or (t < 0).any():
+        raise ValueError("turnover must be non-negative and aligned to returns")
+    if not math.isfinite(cost_bps) or cost_bps < 0:
+        raise ValueError("cost_bps must be finite and non-negative")
+    out = {}
+    for m in multipliers:
+        net = g - t * cost_bps * m / 1e4
+        sd = float(net.std(ddof=1)) if len(net) > 1 else 0.0
+        out[f"x{m:g}"] = {
+            "annualized_mean": float(net.mean() * freq) if len(net) else math.nan,
+            "annualized_sharpe": (
+                float(net.mean() / sd * math.sqrt(freq)) if sd > 0 else math.nan
+            ),
+        }
+    mean_turn = float(t.mean()) if len(t) else 0.0
+    breakeven = float(g.mean() / mean_turn * 1e4) if mean_turn > 0 else math.inf
+    return {"by_multiplier": out, "breakeven_cost_bps": breakeven}
+
+
+def least_trading(
+    positions, returns, *, dates: list[str], instruments: list[str]
+) -> np.ndarray:
+    """Least share of capital, buys plus sells, traded to reach each day's positions.
+
+    Always on the low side, so an honest flow passes however it counts its trades:
+
+    * per instrument the smaller of two readings counts: the change of the weight,
+      and the change after yesterday's price moves have shifted the weights;
+    * the first day, and a day after a gap in the calendar, count as no trading,
+      since what was held just before is not in the panel;
+    * an instrument with several columns ("AAPL" and "AAPL@open") may move between
+      them without a trade, so its closest pair of columns counts.
+    """
+    w, r = np.asarray(positions, dtype=float), np.asarray(returns, dtype=float)
+    if not (len(dates) == len(w) and len(instruments) == w.shape[1]):
+        raise ValueError("dates and instruments must match the positions")
+    out = np.zeros(len(w))
+    if len(w) < 2:
+        return out
+    grown = np.maximum(1 + (w[:-1] * r[:-1]).sum(axis=1, keepdims=True), 1e-9)
+    drifted = w[:-1] * (1 + r[:-1]) / grown
+    columns: dict[str, list[int]] = {}
+    for j, name in enumerate(instruments):
+        columns.setdefault(name.partition("@")[0], []).append(j)
+    for js in columns.values():
+        moves = [np.abs(w[1:, j] - before[:, i])
+                 for before in (w[:-1], drifted) for i in js for j in js]
+        out[1:] += np.min(moves, axis=0)
+    follows = [_next_session(a, b) for a, b in pairwise(dates)]
+    out[1:][~np.array(follows, dtype=bool)] = 0.0
+    return out
+
+
+def _t(x: np.ndarray) -> float:
+    sd = float(x.std(ddof=1))
+    return float(x.mean()) / sd if sd > 0 else 0.0
+
+
+def slide_pvalue(positions, returns, *, min_shift: int = 21, max_shifts: int = 1000) -> dict:
+    """Share of calendar slides that do at least as well as the real order.
+
+    The statistic is mean over standard deviation of the signal part, so a book
+    that is large on volatile days is not credited or punished for that alone.
+    Slides shorter than ``min_shift`` days either way are left out, because they
+    still overlap the real signal. With more than ``max_shifts`` allowed offsets
+    an evenly spaced set is used; nothing here is random.
+    """
+    if min_shift < 1 or max_shifts < 19:
+        raise ValueError("invalid slide controls")
+    w, r = np.asarray(positions, dtype=float), np.asarray(returns, dtype=float)
+    n = len(w)
+    moving = w - w.mean(axis=0)
+    observed = _t((moving * r).sum(axis=1)) if n > 2 else 0.0
+    offsets = np.arange(min_shift, n - min_shift + 1)
+    if len(offsets) < 19:
+        return {"statistic": observed, "p_value": 1.0, "n_slides": 0}
+    if len(offsets) > max_shifts:
+        offsets = np.unique(np.linspace(offsets[0], offsets[-1], max_shifts).round().astype(int))
+    twice = np.concatenate([moving, moving])
+    level = observed - 1e-12
+    slid = np.empty(len(offsets))
+    for i, k in enumerate(offsets):
+        slid[i] = _t(np.einsum("tj,tj->t", twice[k : k + n], r))
+        # Too close to call: add up in the plain order.
+        if abs(slid[i] - level) <= 1e-9 * max(1.0, abs(level)):
+            slid[i] = _t((twice[k : k + n] * r).sum(axis=1))
+    p = (1 + int((slid >= level).sum())) / (len(offsets) + 1)
+    return {"statistic": observed, "p_value": float(p), "n_slides": len(offsets)}

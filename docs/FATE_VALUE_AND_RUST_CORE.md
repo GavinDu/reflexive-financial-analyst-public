@@ -97,6 +97,8 @@ crates/
 
 **Status (2026-12-26, tax, snapshots and status steps).** Tax brackets, the netting of gains, the choice of snapshots, the axiom steps and the candidate's status steps run in Rust, and the wrapper module `rust_core.py` is gone. Rust's copy of the snapshot choice was still at `snapshot-selection/1`; it now knows the producer, as `/2` does. The two steps of the paper pipeline (`discard`, `integrate`) were missing from the status rule and are in it now.
 
+**Status (2026-12-26, fake-skill statistics).** The calendar slides, the least trading, Holm and the cost stress run in Rust, with every stored fingerprint unchanged. Still in Python, because moving them would change last digits on file: skew and kurtosis (NumPy's power), log growth and the overlay's growth test (NumPy's `log1p`), the deflated Sharpe built on them, and the scenario CVaR (a BLAS product). NumPy already gives those digits by chip.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.
