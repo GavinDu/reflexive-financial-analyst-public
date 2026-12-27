@@ -347,6 +347,47 @@ fn paired_bootstrap_exceed(
         .map_err(err)
 }
 
+#[pyfunction]
+fn holm_adjust(p: Vec<f64>) -> PyResult<Vec<f64>> {
+    rfa_core::holm_adjust(&p).map_err(err)
+}
+
+#[pyfunction]
+fn cost_stress(
+    gross: PyReadonlyArray1<f64>,
+    turnover: PyReadonlyArray1<f64>,
+    cost_bps: f64,
+    multipliers: Vec<f64>,
+    periods: f64,
+) -> PyResult<(Vec<(f64, f64)>, f64)> {
+    let (gross, turnover) = (to_vec_1d(&gross), to_vec_1d(&turnover));
+    rfa_core::cost_stress(&gross, &turnover, cost_bps, &multipliers, periods).map_err(err)
+}
+
+#[pyfunction]
+fn least_trading<'py>(
+    py: Python<'py>,
+    weights: PyReadonlyArray2<f64>,
+    returns: PyReadonlyArray2<f64>,
+    instrument: Vec<usize>,
+    follows: Vec<bool>,
+) -> PyResult<Bound<'py, PyArray1<f64>>> {
+    let (weights, returns) = (to_vec_2d(&weights), to_vec_2d(&returns));
+    rfa_core::least_trading(&weights, &returns, &instrument, &follows)
+        .map(|out| out.into_pyarray(py))
+        .map_err(err)
+}
+
+#[pyfunction]
+fn slides(
+    weights: PyReadonlyArray2<f64>,
+    returns: PyReadonlyArray2<f64>,
+    offsets: Vec<usize>,
+) -> PyResult<(f64, usize)> {
+    let m = weights.as_array().ncols();
+    rfa_core::slides(&to_vec_2d(&weights), &to_vec_2d(&returns), m, &offsets).map_err(err)
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -364,6 +405,10 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vol_match, m)?)?;
     m.add_function(wrap_pyfunction!(matched, m)?)?;
     m.add_function(wrap_pyfunction!(overlay_downside_gain, m)?)?;
+    m.add_function(wrap_pyfunction!(holm_adjust, m)?)?;
+    m.add_function(wrap_pyfunction!(cost_stress, m)?)?;
+    m.add_function(wrap_pyfunction!(least_trading, m)?)?;
+    m.add_function(wrap_pyfunction!(slides, m)?)?;
     m.add_function(wrap_pyfunction!(next_status, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_transition_allowed, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_is_promotion, m)?)?;
