@@ -7,11 +7,24 @@ change in Rust that moves even the last digit of a result shows up here.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from itertools import pairwise
 
 import numpy as np
 import pandas as pd
 
+from reflexive.exploration.compare import ProductionComparison
+from reflexive.exploration.conditions import ConditionBucket
+from reflexive.exploration.contracts import EvidenceKind
+from reflexive.exploration.verdict import Decision
+from reflexive.research.model_training import ModelExposure
+from reflexive.research.papers.fates import (
+    Assessment,
+    Fate,
+    FatePolicy,
+    FateRecommendation,
+)
 from reflexive.research.skill_checks import _next_session
 
 
@@ -486,3 +499,159 @@ def slide_pvalue(positions, returns, *, min_shift: int = 21, max_shifts: int = 1
             slid[i] = _t((twice[k : k + n] * r).sum(axis=1))
     p = (1 + int((slid >= level).sum())) / (len(offsets) + 1)
     return {"statistic": observed, "p_value": float(p), "n_slides": len(offsets)}
+
+
+def _overlay_fate(a: Assessment, reasons: list[str], p_overlay_adj: float,
+                  policy: FatePolicy) -> Fate:
+    if reasons:
+        return Fate.DISCARD
+    om = a.metrics.get("overlay") or {}
+    dd_gain = om.get("drawdown_gain_matched")
+    dd_ok = dd_gain is not None and dd_gain >= 0
+    if p_overlay_adj < policy.alpha and dd_ok:
+        reasons.append("RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH")
+        return Fate.INTEGRATE
+    reasons.append("NO_USABLE_EDGE")
+    p_risk = (om.get("downside_test") or {}).get("p_value", 1.0)
+    p_growth = (om.get("growth_noninferiority_test") or {}).get("p_value", 1.0)
+    if p_risk >= policy.alpha:
+        reasons.append("OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL")
+    if p_growth >= policy.alpha:
+        reasons.append("OVERLAY_GROWTH_SHORTFALL_NOT_RULED_OUT")
+    if p_risk < policy.alpha and p_growth < policy.alpha and p_overlay_adj >= policy.alpha:
+        reasons.append("NOT_SIGNIFICANT_AFTER_HOLM")
+    if not dd_ok:
+        reasons.append("OVERLAY_DRAWDOWN_DEEPER_AT_MATCHED_VOL")
+    return Fate.DISCARD
+
+
+def decide(
+    a: Assessment,
+    *,
+    p_standalone_adj: float,
+    p_incremental_adj: float,
+    p_overlay_adj: float | None = None,
+    policy: FatePolicy | None = None,
+    now: str | None = None,
+) -> FateRecommendation:
+    """Apply the fate rule to one assessment with family-adjusted p-values.
+
+    From ``paper-fate/3`` on this is the fate before the fake-skill checks; put it
+    through ``papers.skill.apply_checks``.
+    """
+    policy = policy or FatePolicy()
+    if a.policy_version and a.policy_version != policy.version:
+        raise ValueError(
+            f"assessment made under {a.policy_version}, decided under {policy.version}")
+    reasons: list[str] = list(a.hard_fail)
+    dsr = (a.metrics.get("deflated_sharpe") or {}).get("dsr") or 0.0
+    no_book = a.main_is_absent and policy.absent_book_decides_nothing
+    standalone = (
+        not reasons and dsr >= policy.dsr_min and p_standalone_adj < policy.alpha
+    )
+    if a.p_overlay is not None:
+        if p_overlay_adj is None:
+            raise ValueError("a risk overlay needs its family-adjusted overlay p-value")
+        fate = _overlay_fate(a, reasons, p_overlay_adj, policy)
+    elif reasons:
+        fate = Fate.DISCARD
+    elif not standalone:
+        fate = Fate.DISCARD
+        sr = a.metrics.get("net_sharpe_annualized")
+        reasons.append("BAD_PERFORMANCE" if sr is not None and sr < 0 else "NO_USABLE_EDGE")
+        if dsr < policy.dsr_min:
+            reasons.append("DEFLATED_SHARPE_BELOW_BAR")
+        if p_standalone_adj >= policy.alpha:
+            reasons.append("NOT_BETTER_THAN_B1_BASELINE")
+    elif a.main_is_synthetic or no_book:  # nothing to compare it with
+        fate = Fate.KEEP_INDEPENDENT
+        reasons.append("STANDALONE_EDGE")
+    elif (
+        p_incremental_adj < policy.alpha
+        and a.drawdown_worsening is not None
+        and a.drawdown_worsening <= policy.max_drawdown_worsening
+    ):
+        fate = Fate.INTEGRATE
+        reasons.append("IMPROVES_MAIN_FLOW")
+    elif a.corr_with_main is not None and abs(a.corr_with_main) <= policy.max_corr_independent:
+        fate = Fate.KEEP_INDEPENDENT
+        reasons.append("STANDALONE_EDGE_LOW_CORRELATION")
+    else:
+        fate = Fate.DISCARD
+        reasons.append("REDUNDANT_WITH_MAIN")
+    metrics = {
+        **a.metrics,
+        "p_standalone_raw": a.p_standalone,
+        "p_standalone_holm": p_standalone_adj,
+        "p_incremental_raw": a.p_incremental,
+        "p_incremental_holm": p_incremental_adj,
+    }
+    if a.p_overlay is not None:
+        metrics["p_overlay_raw"] = a.p_overlay
+        metrics["p_overlay_holm"] = p_overlay_adj
+    if a.main_is_synthetic:
+        metrics["main_is_synthetic"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("SYNTHETIC_MAIN_BOOK")
+    if no_book:
+        metrics["main_is_absent"] = True
+        if fate != Fate.DISCARD:
+            reasons.append("NO_MAIN_BOOK")
+    return FateRecommendation(
+        candidate_id=a.candidate_id,
+        paper_key=a.paper_key,
+        fate=fate,
+        reason_codes=tuple(reasons),
+        metrics=metrics,
+        policy_version=policy.version,
+        evidence_sha256=a.evidence_sha256,
+        recommended_at=now or datetime.now(UTC).isoformat(),
+        requires_human_approval=fate != Fate.DISCARD,
+    )
+
+
+_HARD_REJECT = {
+    "UNGROUNDED_DIGEST",
+    "SANDBOX_VIOLATION",
+    "LOOKAHEAD_DETECTED",
+    "EVALUATED_ON_DISCOVERY_DATA",
+    "IN_SAMPLE_EVIDENCE",
+    "RETURNS_DO_NOT_MATCH_SPEC",
+    "OVERLAY_COMPARATOR_MISMATCH",
+}
+
+
+def explore_decision(
+    fate: FateRecommendation,
+    grade: EvidenceKind,
+    buckets: Sequence[ConditionBucket],
+    production: Sequence[ProductionComparison],
+    early: Sequence[str],
+    exposure: ModelExposure | None = None,
+) -> tuple[Decision, list[str]]:
+    reasons = list(dict.fromkeys([*early, *fate.reason_codes]))
+    if _HARD_REJECT & set(reasons):
+        return "reject", reasons
+    unclean = exposure.reason_code if exposure is not None else None
+    if unclean or "MODEL_CUTOFF_UNKNOWN" in reasons:
+        return "insufficient_evidence", list(dict.fromkeys(
+            [unclean or "MODEL_CUTOFF_UNKNOWN", *reasons]))
+    if "NEWS_SCORED_AFTER_THE_FACT" in reasons:  # the fate rule read it (paper-fate/5)
+        return "insufficient_evidence", reasons
+    if grade == "synthetic":
+        return "insufficient_evidence", ["SYNTHETIC_EVIDENCE", *reasons]
+    if "INSUFFICIENT_HOLDOUT" in reasons:
+        return "insufficient_evidence", reasons
+    if "REPLICATION_FAILED" in reasons:
+        return "reject", reasons
+    if fate.fate in (Fate.INTEGRATE, Fate.KEEP_INDEPENDENT):
+        if grade != "post_publication_oos":
+            return "keep_watching", ["REPLICATION_ONLY", *reasons]
+        return "candidate_for_approval", reasons
+    if any(b.status == "supports" for b in buckets):
+        return "evolve_and_retest", ["CONDITIONAL_EDGE_ONLY", *reasons]
+    if any(c.relation == "complement" for c in production):
+        return "evolve_and_retest", ["COMPLEMENTS_PRODUCTION", *reasons]
+    if {"COST_FRAGILE", "BAD_PERFORMANCE", "REDUNDANT_WITH_MAIN"} & set(reasons):
+        return "reject", reasons
+    return "keep_watching", reasons

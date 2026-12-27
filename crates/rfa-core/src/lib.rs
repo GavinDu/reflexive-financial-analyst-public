@@ -170,6 +170,184 @@ pub fn next_status(status: Status, event: &str) -> Result<Status, CoreError> {
     }
 }
 
+/// The bars of a fate policy.
+#[derive(Debug, Clone, Copy)]
+pub struct FateBars {
+    pub dsr_min: f64,
+    pub alpha: f64,
+    pub max_drawdown_worsening: f64,
+    pub max_correlation: f64,
+}
+
+/// What the fate rule reads about a strategy. P-values are already family-adjusted.
+#[derive(Debug, Clone, Copy)]
+pub struct Judged {
+    pub dsr: f64,
+    pub net_sharpe: Option<f64>,
+    pub p_standalone: f64,
+    pub p_incremental: f64,
+    pub drawdown_worsening: Option<f64>,
+    pub correlation: Option<f64>,
+    pub synthetic_book: bool,
+    /// No main book, under a policy where that decides nothing.
+    pub absent_book: bool,
+    pub overlay: Option<JudgedOverlay>,
+}
+
+/// The same for a risk overlay, against its comparator at matched volatility.
+#[derive(Debug, Clone, Copy)]
+pub struct JudgedOverlay {
+    pub p: f64,
+    pub p_downside: f64,
+    pub p_growth: f64,
+    pub drawdown_gain: Option<f64>,
+}
+
+/// The fate of a strategy, before the fake-skill checks: `integrate`,
+/// `keep_independent` or `discard`, with its reasons after the hard failures.
+pub fn fate(hard_fail: &[String], x: &Judged, bars: &FateBars) -> (&'static str, Vec<String>) {
+    let mut reasons = hard_fail.to_vec();
+    let mut because = |code: &str| reasons.push(code.to_string());
+    let failed = !hard_fail.is_empty();
+    let standalone = x.dsr >= bars.dsr_min && x.p_standalone < bars.alpha;
+    let fate = if failed {
+        "discard"
+    } else if let Some(o) = x.overlay {
+        let shallower = o.drawdown_gain.is_some_and(|gain| gain >= 0.0);
+        if o.p < bars.alpha && shallower {
+            because("RISK_OVERLAY_LESS_DOWNSIDE_SAME_GROWTH");
+            "integrate"
+        } else {
+            because("NO_USABLE_EDGE");
+            if o.p_downside >= bars.alpha {
+                because("OVERLAY_DOWNSIDE_NOT_LOWER_AT_MATCHED_VOL");
+            }
+            if o.p_growth >= bars.alpha {
+                because("OVERLAY_GROWTH_SHORTFALL_NOT_RULED_OUT");
+            }
+            if o.p_downside < bars.alpha && o.p_growth < bars.alpha && o.p >= bars.alpha {
+                because("NOT_SIGNIFICANT_AFTER_HOLM");
+            }
+            if !shallower {
+                because("OVERLAY_DRAWDOWN_DEEPER_AT_MATCHED_VOL");
+            }
+            "discard"
+        }
+    } else if !standalone {
+        because(if x.net_sharpe.is_some_and(|sharpe| sharpe < 0.0) {
+            "BAD_PERFORMANCE"
+        } else {
+            "NO_USABLE_EDGE"
+        });
+        if x.dsr < bars.dsr_min {
+            because("DEFLATED_SHARPE_BELOW_BAR");
+        }
+        if x.p_standalone >= bars.alpha {
+            because("NOT_BETTER_THAN_B1_BASELINE");
+        }
+        "discard"
+    } else if x.synthetic_book || x.absent_book {
+        because("STANDALONE_EDGE"); // nothing to compare it with
+        "keep_independent"
+    } else if x.p_incremental < bars.alpha
+        && x.drawdown_worsening
+            .is_some_and(|worse| worse <= bars.max_drawdown_worsening)
+    {
+        because("IMPROVES_MAIN_FLOW");
+        "integrate"
+    } else if x
+        .correlation
+        .is_some_and(|corr| corr.abs() <= bars.max_correlation)
+    {
+        because("STANDALONE_EDGE_LOW_CORRELATION");
+        "keep_independent"
+    } else {
+        because("REDUNDANT_WITH_MAIN");
+        "discard"
+    };
+    if fate != "discard" {
+        if x.synthetic_book {
+            because("SYNTHETIC_MAIN_BOOK");
+        }
+        if x.absent_book {
+            because("NO_MAIN_BOOK");
+        }
+    }
+    (fate, reasons)
+}
+
+/// Reasons that end an exploration, whatever else speaks for the strategy.
+const HARD_REJECT: [&str; 7] = [
+    "UNGROUNDED_DIGEST",
+    "SANDBOX_VIOLATION",
+    "LOOKAHEAD_DETECTED",
+    "EVALUATED_ON_DISCOVERY_DATA",
+    "IN_SAMPLE_EVIDENCE",
+    "RETURNS_DO_NOT_MATCH_SPEC",
+    "OVERLAY_COMPARATOR_MISMATCH",
+];
+
+/// The decision of an exploration, with its reasons. `lean/PassRule.lean` proves
+/// theorems about this rule, and `scripts/ci/lean_rules.py` compares the two.
+///
+/// `unclean` is the reason a model behind the signal may have seen the test days;
+/// `kept` says that the fate rule kept the strategy.
+pub fn explore_decision(
+    reasons: &[String],
+    unclean: Option<&str>,
+    grade: &str,
+    kept: bool,
+    some_condition_supports: bool,
+    some_production_gains: bool,
+) -> (&'static str, Vec<String>) {
+    let once = |codes: &mut dyn Iterator<Item = &str>| {
+        let mut out: Vec<String> = Vec::new();
+        for code in codes {
+            if !out.iter().any(|seen| seen == code) {
+                out.push(code.to_string());
+            }
+        }
+        out
+    };
+    let reasons = once(&mut reasons.iter().map(String::as_str));
+    let has = |codes: &[&str]| reasons.iter().any(|r| codes.contains(&r.as_str()));
+    let first = |code: &str| {
+        let mut out = vec![code.to_string()];
+        out.extend(reasons.iter().cloned());
+        out
+    };
+    let cutoff = "MODEL_CUTOFF_UNKNOWN";
+    if has(&HARD_REJECT) {
+        ("reject", reasons)
+    } else if unclean.is_some() || has(&[cutoff]) {
+        let first = first(unclean.unwrap_or(cutoff));
+        (
+            "insufficient_evidence",
+            once(&mut first.iter().map(String::as_str)),
+        )
+    } else if has(&["NEWS_SCORED_AFTER_THE_FACT"]) {
+        ("insufficient_evidence", reasons)
+    } else if grade == "synthetic" {
+        ("insufficient_evidence", first("SYNTHETIC_EVIDENCE"))
+    } else if has(&["INSUFFICIENT_HOLDOUT"]) {
+        ("insufficient_evidence", reasons)
+    } else if has(&["REPLICATION_FAILED"]) {
+        ("reject", reasons)
+    } else if kept && grade != "post_publication_oos" {
+        ("keep_watching", first("REPLICATION_ONLY"))
+    } else if kept {
+        ("candidate_for_approval", reasons)
+    } else if some_condition_supports {
+        ("evolve_and_retest", first("CONDITIONAL_EDGE_ONLY"))
+    } else if some_production_gains {
+        ("evolve_and_retest", first("COMPLEMENTS_PRODUCTION"))
+    } else if has(&["COST_FRAGILE", "BAD_PERFORMANCE", "REDUNDANT_WITH_MAIN"]) {
+        ("reject", reasons)
+    } else {
+        ("keep_watching", reasons)
+    }
+}
+
 /// Check whether an axiom status transition `(prev, to)` is permitted.
 pub fn axiom_transition_allowed(prev: Option<&str>, to: &str) -> bool {
     matches!(
@@ -1416,6 +1594,73 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fate_covers_edge_overlay_and_missing_book() {
+        let bars = FateBars {
+            dsr_min: 0.95,
+            alpha: 0.05,
+            max_drawdown_worsening: 0.02,
+            max_correlation: 0.5,
+        };
+        let good = Judged {
+            dsr: 0.99,
+            net_sharpe: Some(1.5),
+            p_standalone: 0.01,
+            p_incremental: 0.01,
+            drawdown_worsening: Some(0.0),
+            correlation: Some(0.9),
+            synthetic_book: false,
+            absent_book: false,
+            overlay: None,
+        };
+        assert_eq!(fate(&[], &good, &bars).0, "integrate");
+        assert_eq!(fate(&["X".to_string()], &good, &bars).0, "discard");
+        let redundant = Judged {
+            p_incremental: 0.05,
+            ..good
+        };
+        assert_eq!(fate(&[], &redundant, &bars).1, vec!["REDUNDANT_WITH_MAIN"]);
+        let alone = Judged {
+            absent_book: true,
+            ..good
+        };
+        assert_eq!(
+            fate(&[], &alone, &bars),
+            (
+                "keep_independent",
+                vec!["STANDALONE_EDGE".to_string(), "NO_MAIN_BOOK".to_string()]
+            )
+        );
+        let overlay = Judged {
+            overlay: Some(JudgedOverlay {
+                p: 0.01,
+                p_downside: 0.01,
+                p_growth: 0.01,
+                drawdown_gain: None,
+            }),
+            ..good
+        };
+        assert_eq!(fate(&[], &overlay, &bars).0, "discard");
+    }
+
+    #[test]
+    fn an_exploration_names_each_reason_once() {
+        let reasons = ["A".to_string(), "B".to_string(), "A".to_string()];
+        let got = explore_decision(&reasons, Some("B"), "synthetic", true, true, true);
+        assert_eq!(
+            got,
+            (
+                "insufficient_evidence",
+                vec!["B".to_string(), "A".to_string()]
+            )
+        );
+        let lookahead = ["LOOKAHEAD_DETECTED".to_string()];
+        assert_eq!(
+            explore_decision(&lookahead, Some("B"), "synthetic", true, true, true).0,
+            "reject"
+        );
     }
 
     #[test]

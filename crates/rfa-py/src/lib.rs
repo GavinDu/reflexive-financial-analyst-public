@@ -348,6 +348,74 @@ fn paired_bootstrap_exceed(
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (hard_fail, *, dsr, net_sharpe, p_standalone, p_incremental, drawdown_worsening,
+    correlation, synthetic_book, absent_book, overlay, dsr_min, alpha, max_drawdown_worsening,
+    max_correlation))]
+fn fate(
+    hard_fail: Vec<String>,
+    dsr: f64,
+    net_sharpe: Option<f64>,
+    p_standalone: f64,
+    p_incremental: f64,
+    drawdown_worsening: Option<f64>,
+    correlation: Option<f64>,
+    synthetic_book: bool,
+    absent_book: bool,
+    overlay: Option<(f64, f64, f64, Option<f64>)>,
+    dsr_min: f64,
+    alpha: f64,
+    max_drawdown_worsening: f64,
+    max_correlation: f64,
+) -> (&'static str, Vec<String>) {
+    let judged = rfa_core::Judged {
+        dsr,
+        net_sharpe,
+        p_standalone,
+        p_incremental,
+        drawdown_worsening,
+        correlation,
+        synthetic_book,
+        absent_book,
+        overlay: overlay.map(
+            |(p, p_downside, p_growth, drawdown_gain)| rfa_core::JudgedOverlay {
+                p,
+                p_downside,
+                p_growth,
+                drawdown_gain,
+            },
+        ),
+    };
+    let bars = rfa_core::FateBars {
+        dsr_min,
+        alpha,
+        max_drawdown_worsening,
+        max_correlation,
+    };
+    rfa_core::fate(&hard_fail, &judged, &bars)
+}
+
+#[pyfunction]
+#[pyo3(signature = (reasons, *, unclean, grade, kept, some_condition_supports, some_production_gains))]
+fn explore_decision(
+    reasons: Vec<String>,
+    unclean: Option<&str>,
+    grade: &str,
+    kept: bool,
+    some_condition_supports: bool,
+    some_production_gains: bool,
+) -> (&'static str, Vec<String>) {
+    rfa_core::explore_decision(
+        &reasons,
+        unclean,
+        grade,
+        kept,
+        some_condition_supports,
+        some_production_gains,
+    )
+}
+
+#[pyfunction]
 fn holm_adjust(p: Vec<f64>) -> PyResult<Vec<f64>> {
     rfa_core::holm_adjust(&p).map_err(err)
 }
@@ -405,6 +473,8 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vol_match, m)?)?;
     m.add_function(wrap_pyfunction!(matched, m)?)?;
     m.add_function(wrap_pyfunction!(overlay_downside_gain, m)?)?;
+    m.add_function(wrap_pyfunction!(fate, m)?)?;
+    m.add_function(wrap_pyfunction!(explore_decision, m)?)?;
     m.add_function(wrap_pyfunction!(holm_adjust, m)?)?;
     m.add_function(wrap_pyfunction!(cost_stress, m)?)?;
     m.add_function(wrap_pyfunction!(least_trading, m)?)?;
