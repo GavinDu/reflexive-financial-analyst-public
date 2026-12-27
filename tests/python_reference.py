@@ -10,6 +10,7 @@ import math
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import pairwise
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -26,6 +27,7 @@ from reflexive.research.papers.fates import (
     FateRecommendation,
 )
 from reflexive.research.skill_checks import _next_session
+from rfa.bayes import _numeric, _source_family
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
@@ -655,3 +657,162 @@ def explore_decision(
     if {"COST_FRAGILE", "BAD_PERFORMANCE", "REDUNDANT_WITH_MAIN"} & set(reasons):
         return "reject", reasons
     return "keep_watching", reasons
+
+
+def _clip(value: float, lo: float, hi: float) -> float:
+    return min(max(float(value), lo), hi)
+
+
+def _effective_lr(raw: float, reliability: float) -> float:
+    if raw <= 0:
+        raise ValueError("likelihood_ratio must be positive")
+    # Reliability shrinks an asserted LR toward no information (1.0).
+    return math.exp(_clip(reliability, 0.0, 1.0) * math.log(raw))
+
+
+def _single_use_log_factors(
+    log_lr: float, supported: float, contradicted: float
+) -> tuple[float, float]:
+    """Log weights of one observation for the sides it supports and contradicts.
+
+    The spec defines LR = P(O | H) / P(O | not H), and "not H" contains the
+    other side. Multiplying one side by LR and dividing the other by it
+    therefore uses the same observation twice: 3 to 1 becomes 9 to 1 between
+    two rivals. These weights are the only ones, relative to hypotheses the
+    observation says nothing about, that move the odds of the supported side
+    against everything else by exactly LR and the odds of the contradicted
+    side by exactly 1/LR. ``supported`` and ``contradicted`` are the prior
+    shares of the two sides. With only one side present the weight is LR (or
+    1/LR) itself.
+    """
+    if not supported or not contradicted:
+        return log_lr, -log_lr
+    ratio = math.exp(log_lr)
+    return (
+        math.log(ratio * (1.0 - contradicted) + contradicted),
+        math.log((1.0 - supported) / ratio + supported),
+    )
+
+
+def bayes_score(
+    hypotheses: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
+    excluded_family: str | None = None,
+) -> tuple[
+    dict[str, float],
+    dict[str, list[dict[str, Any]]],
+    dict[str, list[dict[str, Any]]],
+]:
+    # One strongest observation per evidence family prevents price, close,
+    # persistence, and benchmark-adjusted return from counting as independent
+    # proof of the same market move.
+    by_hyp: dict[str, dict[str, list[dict[str, Any]]]] = {
+        h["id"]: {} for h in hypotheses
+    }
+    details: dict[str, list[dict[str, Any]]] = {h["id"]: [] for h in hypotheses}
+    contested: dict[str, list[dict[str, Any]]] = {h["id"]: [] for h in hypotheses}
+    for item in evidence:
+        # False is a research request, not a historical observation.
+        if item["observed"] is not True:
+            continue
+        family = _source_family(item)
+        if family == excluded_family:
+            continue
+        raw_lr = float(item.get("likelihood_ratio", 2.0))
+        reliability = float(item.get("reliability", 0.5))
+        result_map = item.get("hypothesis_results", {})
+        for hid, result in result_map.items():
+            if result == "unknown":
+                continue
+            lr = _effective_lr(
+                raw_lr if result == "support" else 1.0 / raw_lr, reliability
+            )
+            log_lr = math.log(lr)
+            by_hyp[hid].setdefault(family, []).append(
+                {
+                    "id": item["id"],
+                    "family": family,
+                    "result": result,
+                    "likelihood_ratio": round(lr, 6),
+                    "log_likelihood_ratio": log_lr,
+                    "reliability": reliability,
+                    "source_priority": 0 if (
+                        item.get("source_family") == "news_unverified_single_family"
+                        or any(
+                            token in str(item.get("source_family", item.get("family", ""))).casefold()
+                            for token in ("copy", "syndication", "aggregator", "repost")
+                        )
+                    ) else 1,
+                }
+            )
+    # Numeric log-sum-exp avoids overflow from many otherwise valid
+    # hypothesis evidence families, without clipping an optimistic result.
+    priors = {
+        h["id"]: _numeric(h["prior"], "hypothesis_prior", 1e-15, 1.0)
+        for h in hypotheses
+    }
+    log_mass = {hid: math.log(prior) for hid, prior in priors.items()}
+    # Observation id -> the hypotheses that use it, so that one observation
+    # is weighed once across all of them.
+    used: dict[str, dict[str, dict[str, Any]]] = {}
+    for h in hypotheses:
+        hid = h["id"]
+        for family in sorted(by_hyp[hid]):
+            candidates = by_hyp[hid][family]
+            strength = max(abs(item["log_likelihood_ratio"]) for item in candidates)
+            strongest = [
+                item for item in candidates
+                if math.isclose(
+                    abs(item["log_likelihood_ratio"]),
+                    strength,
+                    rel_tol=1e-12,
+                    abs_tol=1e-12,
+                )
+            ]
+            directions = {
+                1 if item["log_likelihood_ratio"] > 0 else -1
+                if item["log_likelihood_ratio"] < 0 else 0
+                for item in strongest
+            }
+            if 1 in directions and -1 in directions:
+                contested[hid].append(
+                    {
+                        "family": family,
+                        "observation_ids": sorted(item["id"] for item in strongest),
+                    }
+                )
+                continue
+            detail = min(
+                strongest,
+                key=lambda item: (-item["reliability"], -item["source_priority"], item["id"]),
+            )
+            used.setdefault(detail["id"], {})[hid] = detail
+            details[hid].append(detail)
+    prior_total = math.fsum(priors.values())
+    for obs_id in sorted(used):
+        users = used[obs_id]
+        share = {
+            side: math.fsum(
+                priors[hid] for hid, x in users.items() if x["result"] == side
+            )
+            / prior_total
+            for side in ("support", "contradict")
+        }
+        # Both sides carry the same asserted ratio, with opposite signs.
+        first = next(iter(users.values()))
+        log_lr = first["log_likelihood_ratio"]
+        if first["result"] == "contradict":
+            log_lr = -log_lr
+        support, contradict = _single_use_log_factors(
+            log_lr, share["support"], share["contradict"]
+        )
+        for hid, x in users.items():
+            log_mass[hid] += support if x["result"] == "support" else contradict
+    highest = max(log_mass.values())
+    scaled = {hid: math.exp(x - highest) for hid, x in log_mass.items()}
+    total = math.fsum(scaled.values())
+    if not math.isfinite(total) or total <= 0:
+        raise ValueError("evidence produced no valid posterior mass")
+    for rows in contested.values():
+        rows.sort(key=lambda item: item["family"])
+    return {hid: value / total for hid, value in scaled.items()}, details, contested

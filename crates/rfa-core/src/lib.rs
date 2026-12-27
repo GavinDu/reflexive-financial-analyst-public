@@ -795,6 +795,209 @@ pub fn paired_bootstrap_exceed(
     Ok(exceed)
 }
 
+/// The exact sum, rounded once, as Python's `math.fsum`. Finite numbers only.
+pub fn exact_sum(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut partials: Vec<f64> = Vec::new();
+    for mut x in values {
+        let mut kept = 0;
+        for i in 0..partials.len() {
+            let mut y = partials[i];
+            if x.abs() < y.abs() {
+                std::mem::swap(&mut x, &mut y);
+            }
+            let hi = x + y;
+            let lo = y - (hi - x);
+            if lo != 0.0 {
+                partials[kept] = lo;
+                kept += 1;
+            }
+            x = hi;
+        }
+        partials.truncate(kept);
+        partials.push(x);
+    }
+    let Some(mut hi) = partials.pop() else {
+        return 0.0;
+    };
+    let mut lo = 0.0;
+    while let Some(y) = partials.pop() {
+        let x = hi;
+        hi = x + y;
+        lo = y - (hi - x);
+        if lo != 0.0 {
+            break;
+        }
+    }
+    // Half a unit in the last place: round to even by the sign of what is left.
+    if let Some(next) = partials.last()
+        && ((lo < 0.0 && *next < 0.0) || (lo > 0.0 && *next > 0.0))
+    {
+        let y = lo * 2.0;
+        let x = hi + y;
+        if y == x - hi {
+            hi = x;
+        }
+    }
+    hi
+}
+
+/// One historical observation, with what it says about each hypothesis it names.
+#[derive(Debug, Clone)]
+pub struct Observation {
+    /// Its place among all observation ids in alphabetical order.
+    pub id_rank: usize,
+    /// Its evidence family, numbered in alphabetical order.
+    pub family: usize,
+    /// P(it | hypothesis) / P(it | not that hypothesis), for a side it supports.
+    pub ratio: f64,
+    /// 0 to 1; shrinks the ratio toward no information.
+    pub reliability: f64,
+    /// A copy of another source gives way to an original one.
+    pub copied: bool,
+    /// Hypothesis, and whether it supports it (true) or contradicts it.
+    pub says: Vec<(usize, bool)>,
+}
+
+/// An observation as one hypothesis uses it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Used {
+    pub hypothesis: usize,
+    pub observation: usize,
+    pub supports: bool,
+    pub ratio: f64,
+    pub log_ratio: f64,
+}
+
+/// A family whose strongest observations point both ways, so that it counts for nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Contested {
+    pub hypothesis: usize,
+    pub family: usize,
+    pub observations: Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Belief {
+    pub posterior: Vec<f64>,
+    pub used: Vec<Used>,
+    pub contested: Vec<Contested>,
+}
+
+/// Log weights of one observation for the sides it supports and contradicts.
+///
+/// The spec defines the ratio as P(O | H) / P(O | not H), and "not H" contains the other
+/// side. Multiplying one side by the ratio and dividing the other by it would use the
+/// observation twice: 3 to 1 becomes 9 to 1 between two rivals. These weights are the only
+/// ones, relative to hypotheses it says nothing about, that move the odds of the supported
+/// side against everything else by exactly the ratio, and those of the contradicted side by
+/// exactly its inverse. `supported` and `contradicted` are the prior shares of the sides.
+fn single_use_log_weights(log_ratio: f64, supported: f64, contradicted: f64) -> (f64, f64) {
+    if supported == 0.0 || contradicted == 0.0 {
+        return (log_ratio, -log_ratio);
+    }
+    let ratio = log_ratio.exp();
+    (
+        (ratio * (1.0 - contradicted) + contradicted).ln(),
+        ((1.0 - supported) / ratio + supported).ln(),
+    )
+}
+
+/// Bayes update of the hypotheses' `priors`. Each hypothesis uses the strongest
+/// observation of each family, and each observation counts once.
+pub fn bayes_update(priors: &[f64], observations: &[Observation]) -> Result<Belief, CoreError> {
+    let mut used: Vec<Used> = Vec::new();
+    let mut contested = Vec::new();
+    for hypothesis in 0..priors.len() {
+        let mut families: std::collections::BTreeMap<usize, Vec<Used>> = Default::default();
+        for (observation, o) in observations.iter().enumerate() {
+            for &(_, supports) in o.says.iter().filter(|(h, _)| *h == hypothesis) {
+                let raw = if supports { o.ratio } else { 1.0 / o.ratio };
+                if raw <= 0.0 {
+                    return Err(CoreError("likelihood_ratio must be positive"));
+                }
+                let ratio = (o.reliability.clamp(0.0, 1.0) * raw.ln()).exp();
+                families.entry(o.family).or_default().push(Used {
+                    hypothesis,
+                    observation,
+                    supports,
+                    ratio,
+                    log_ratio: ratio.ln(),
+                });
+            }
+        }
+        for (family, candidates) in families {
+            let strength = candidates
+                .iter()
+                .fold(0.0, |most: f64, x| most.max(x.log_ratio.abs()));
+            let strongest: Vec<Used> = candidates
+                .into_iter()
+                .filter(|x| {
+                    let size = x.log_ratio.abs();
+                    (size - strength).abs() <= (1e-12 * strength.max(size)).max(1e-12)
+                })
+                .collect();
+            if strongest.iter().any(|x| x.log_ratio > 0.0)
+                && strongest.iter().any(|x| x.log_ratio < 0.0)
+            {
+                contested.push(Contested {
+                    hypothesis,
+                    family,
+                    observations: strongest.iter().map(|x| x.observation).collect(),
+                });
+                continue;
+            }
+            used.extend(strongest.into_iter().min_by(|a, b| {
+                let (x, y) = (&observations[a.observation], &observations[b.observation]);
+                y.reliability
+                    .total_cmp(&x.reliability)
+                    .then(x.copied.cmp(&y.copied))
+                    .then(x.id_rank.cmp(&y.id_rank))
+            }));
+        }
+    }
+
+    let mut mass: Vec<f64> = priors.iter().map(|p| p.ln()).collect();
+    let total = exact_sum(priors.iter().copied());
+    let mut order: Vec<usize> = (0..observations.len()).collect();
+    order.sort_by_key(|&i| observations[i].id_rank);
+    for i in order {
+        let users: Vec<&Used> = used.iter().filter(|x| x.observation == i).collect();
+        let Some(first) = users.first() else {
+            continue;
+        };
+        let share = |side: bool| {
+            exact_sum(
+                users
+                    .iter()
+                    .filter(|x| x.supports == side)
+                    .map(|x| priors[x.hypothesis]),
+            ) / total
+        };
+        // Both sides carry the same stated ratio, with opposite signs.
+        let log_ratio = if first.supports {
+            first.log_ratio
+        } else {
+            -first.log_ratio
+        };
+        let (support, contradict) = single_use_log_weights(log_ratio, share(true), share(false));
+        for x in users {
+            mass[x.hypothesis] += if x.supports { support } else { contradict };
+        }
+    }
+    // Relative to the largest, so that many families can't overflow.
+    let highest = mass.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let scaled: Vec<f64> = mass.iter().map(|x| (x - highest).exp()).collect();
+    let total = exact_sum(scaled.iter().copied());
+    if !total.is_finite() || total <= 0.0 {
+        return Err(CoreError("evidence produced no valid posterior mass"));
+    }
+    Ok(Belief {
+        posterior: scaled.iter().map(|x| x / total).collect(),
+        used,
+        contested,
+    })
+}
+
 /// Holm step-down adjusted p-values, in the input order.
 pub fn holm_adjust(p: &[f64]) -> Result<Vec<f64>, CoreError> {
     if p.iter().any(|v| !(0.0..=1.0).contains(v)) {
@@ -1661,6 +1864,37 @@ mod tests {
             explore_decision(&lookahead, Some("B"), "synthetic", true, true, true).0,
             "reject"
         );
+    }
+
+    #[test]
+    fn an_exact_sum_keeps_what_plain_addition_loses() {
+        assert_eq!(exact_sum([1e100, 1.0, -1e100]), 1.0);
+        assert_eq!(exact_sum([0.1; 10]), 1.0);
+        assert_eq!(exact_sum([]), 0.0);
+        // Exactly half a unit, then a little more: rounds up, not to even.
+        let unit = f64::EPSILON;
+        assert_eq!(exact_sum([1.0, unit / 2.0, 1e-30]), 1.0 + unit);
+        assert_eq!(exact_sum([1.0, unit / 2.0]), 1.0);
+    }
+
+    #[test]
+    fn an_observation_that_names_both_rivals_counts_once() {
+        let says = |says: Vec<(usize, bool)>| Observation {
+            id_rank: 0,
+            family: 0,
+            ratio: 3.0,
+            reliability: 1.0,
+            copied: false,
+            says,
+        };
+        let belief = bayes_update(&[0.5, 0.5], &[says(vec![(0, true), (1, false)])]).unwrap();
+        assert!((belief.posterior[0] - 0.75).abs() < 1e-12);
+        let mut other = says(vec![(0, false)]);
+        other.id_rank = 1;
+        let belief = bayes_update(&[0.5, 0.5], &[says(vec![(0, true)]), other]).unwrap();
+        assert_eq!(belief.posterior, vec![0.5, 0.5]);
+        assert_eq!(belief.contested[0].observations, vec![0, 1]);
+        assert!(bayes_update(&[1.0], &[says(vec![(3, true)])]).is_ok());
     }
 
     #[test]

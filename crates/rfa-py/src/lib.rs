@@ -415,6 +415,55 @@ fn explore_decision(
     )
 }
 
+/// Id rank, family, ratio, reliability, copied, [(hypothesis, supports)].
+type PyObservation = (usize, usize, f64, f64, bool, Vec<(usize, bool)>);
+/// Posterior; (hypothesis, observation, supports, ratio, log ratio) of each observation
+/// used; (hypothesis, family, observations) of each contested family.
+type PyBelief = (
+    Vec<f64>,
+    Vec<(usize, usize, bool, f64, f64)>,
+    Vec<(usize, usize, Vec<usize>)>,
+);
+
+#[pyfunction]
+fn bayes_update(priors: Vec<f64>, observations: Vec<PyObservation>) -> PyResult<PyBelief> {
+    let observations: Vec<rfa_core::Observation> = observations
+        .into_iter()
+        .map(
+            |(id_rank, family, ratio, reliability, copied, says)| rfa_core::Observation {
+                id_rank,
+                family,
+                ratio,
+                reliability,
+                copied,
+                says,
+            },
+        )
+        .collect();
+    let belief = rfa_core::bayes_update(&priors, &observations).map_err(err)?;
+    Ok((
+        belief.posterior,
+        belief
+            .used
+            .iter()
+            .map(|x| {
+                (
+                    x.hypothesis,
+                    x.observation,
+                    x.supports,
+                    x.ratio,
+                    x.log_ratio,
+                )
+            })
+            .collect(),
+        belief
+            .contested
+            .into_iter()
+            .map(|x| (x.hypothesis, x.family, x.observations))
+            .collect(),
+    ))
+}
+
 #[pyfunction]
 fn holm_adjust(p: Vec<f64>) -> PyResult<Vec<f64>> {
     rfa_core::holm_adjust(&p).map_err(err)
@@ -475,6 +524,7 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(overlay_downside_gain, m)?)?;
     m.add_function(wrap_pyfunction!(fate, m)?)?;
     m.add_function(wrap_pyfunction!(explore_decision, m)?)?;
+    m.add_function(wrap_pyfunction!(bayes_update, m)?)?;
     m.add_function(wrap_pyfunction!(holm_adjust, m)?)?;
     m.add_function(wrap_pyfunction!(cost_stress, m)?)?;
     m.add_function(wrap_pyfunction!(least_trading, m)?)?;
