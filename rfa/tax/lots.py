@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-WASH_SALE_DAYS = 30
+from rfa_core import native as _native
 
 
 @dataclass
@@ -26,25 +26,13 @@ class Lot:
     account: str | None = None
 
 
-def _add_year(d: date) -> date:
-    try:
-        return d.replace(year=d.year + 1)
-    except ValueError:  # Feb 29
-        return d.replace(year=d.year + 1, day=28)
+def _day(d: date | None) -> tuple[int, int, int] | None:
+    return None if d is None else (d.year, d.month, d.day)
 
 
 def holding_term(acquired: date | None, sold: date) -> str:
     """'long' only if held more than one year; unknown dates are 'short'."""
-    if acquired is None:
-        return "short"
-    return "long" if sold > _add_year(acquired) else "short"
-
-
-def days_to_long_term(acquired: date | None, today: date) -> int | None:
-    if acquired is None:
-        return None
-    boundary = _add_year(acquired) + timedelta(days=1)
-    return max(0, (boundary - today).days)
+    return "long" if _native.is_long_term(_day(acquired), _day(sold)) else "short"
 
 
 def read_lots_csv(path: str | Path) -> list[dict[str, Any]]:
@@ -134,29 +122,10 @@ def plan_sale(
     """
     if method not in ("min_tax", "fifo", "hifo"):
         raise ValueError(f"unknown lot method {method!r}")
-    items = []
-    for lot in lots:
-        term = holding_term(lot.acquired, sold_on)
-        basis = lot.basis if lot.basis is not None else 0.0  # unknown basis: worst case
-        frac_gain = (lot.value - basis) / lot.value if lot.value else 0.0
-        items.append(
-            {
-                "lot": lot,
-                "term": term,
-                "frac_gain": frac_gain,
-                "basis_unknown": lot.basis is None,
-                "date_unknown": lot.acquired is None,
-            }
-        )
-    if method == "min_tax":
-        items.sort(key=lambda i: rates[i["term"]] * i["frac_gain"])
-    elif method == "hifo":
-        items.sort(key=lambda i: i["frac_gain"])
-    else:
-        items.sort(
-            key=lambda i: (i["lot"].acquired is None, i["lot"].acquired or date.max)
-        )
-    remaining = max(0.0, dollars)
+    picked, shortfall = _native.plan_sale(
+        [(lot.value, lot.basis, _day(lot.acquired)) for lot in lots],
+        dollars, _day(sold_on), method, rates["short"], rates["long"],
+    )
     out = {
         "short_gain": 0.0,
         "long_gain": 0.0,
@@ -164,29 +133,23 @@ def plan_sale(
         "lots": [],
         "basis_unknown": False,
         "date_unknown": False,
-        "shortfall": 0.0,
+        "shortfall": shortfall,
     }
-    for i in items:
-        if remaining <= 1e-9:
-            break
-        take = min(remaining, i["lot"].value)
-        gain = take * i["frac_gain"]
-        out["short_gain" if i["term"] == "short" else "long_gain"] += gain
-        out["sold"] += take
-        out["basis_unknown"] |= i["basis_unknown"]
-        out["date_unknown"] |= i["date_unknown"]
-        out["lots"].append(
-            {
-                "ticker": i["lot"].ticker,
-                "sold": take,
-                "term": i["term"],
-                "gain": gain,
-                "basis_unknown": i["basis_unknown"],
-                "date_unknown": i["date_unknown"],
-            }
-        )
-        remaining -= take
-    out["shortfall"] = remaining
+    for index, amount, gain, long_term in picked:
+        lot, term = lots[index], "long" if long_term else "short"
+        row = {
+            "ticker": lot.ticker,
+            "sold": amount,
+            "term": term,
+            "gain": gain,
+            "basis_unknown": lot.basis is None,
+            "date_unknown": lot.acquired is None,
+        }
+        out[f"{term}_gain"] += gain
+        out["sold"] += amount
+        out["basis_unknown"] |= row["basis_unknown"]
+        out["date_unknown"] |= row["date_unknown"]
+        out["lots"].append(row)
     return out
 
 
@@ -198,13 +161,11 @@ def wash_sale_flag(
     applies: bool,
 ) -> bool:
     """True if a loss sale falls inside the 30-day window of a purchase."""
-    if not applies or loss >= 0:
+    if not applies:
         return False
-    for p in recent_purchases or []:
-        if str(p.get("ticker", "")).upper() != ticker:
-            continue
-        d = p.get("date")
-        d = date.fromisoformat(d) if isinstance(d, str) else d
-        if d and abs((asof - d).days) <= WASH_SALE_DAYS:
-            return True
-    return False
+    days = [
+        date.fromisoformat(d) if isinstance(d, str) else d
+        for d in (p.get("date") for p in recent_purchases or []
+                  if str(p.get("ticker", "")).upper() == ticker)
+    ]
+    return _native.is_wash_sale(loss, [(asof - d).days for d in days if d])

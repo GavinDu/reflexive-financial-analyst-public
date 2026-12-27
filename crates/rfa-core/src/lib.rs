@@ -1275,6 +1275,109 @@ pub fn net_capital(
     }
 }
 
+/// Year, month, day.
+pub type Day = (i32, u32, u32);
+
+/// Held for more than one year, so taxed as long-term. A lot of unknown age is not.
+pub fn is_long_term(acquired: Option<Day>, sold: Day) -> bool {
+    acquired.is_some_and(|(year, month, day)| {
+        let day = if (month, day) == (2, 29) { 28 } else { day };
+        sold > (year + 1, month, day)
+    })
+}
+
+/// One tax lot. `basis` is the total cost.
+#[derive(Debug, Clone, Copy)]
+pub struct Lot {
+    pub value: f64,
+    pub basis: Option<f64>,
+    pub acquired: Option<Day>,
+}
+
+/// Which lots to sell first.
+#[derive(Debug, Clone, Copy)]
+pub enum LotMethod {
+    /// The least tax per dollar sold, at these rates on a gain.
+    MinTax { short: f64, long: f64 },
+    /// The oldest; lots of unknown age last.
+    Fifo,
+    /// The least gain per dollar sold.
+    Hifo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SoldLot {
+    pub lot: usize,
+    pub amount: f64,
+    pub gain: f64,
+    pub long_term: bool,
+}
+
+/// The lots that raise `dollars`, in the order they are sold, and what is still missing.
+/// An unknown basis counts as zero, so the whole sale is gain.
+pub fn plan_sale(
+    lots: &[Lot],
+    dollars: f64,
+    sold_on: Day,
+    method: LotMethod,
+) -> Result<(Vec<SoldLot>, f64), CoreError> {
+    if lots
+        .iter()
+        .any(|lot| !lot.value.is_finite() || !lot.basis.unwrap_or(0.0).is_finite())
+    {
+        return Err(CoreError("lot values and costs must be finite"));
+    }
+    let gains: Vec<(f64, bool)> = lots
+        .iter()
+        .map(|lot| {
+            let gain = if lot.value == 0.0 {
+                0.0
+            } else {
+                (lot.value - lot.basis.unwrap_or(0.0)) / lot.value
+            };
+            (gain, is_long_term(lot.acquired, sold_on))
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..lots.len()).collect();
+    let by = |key: &dyn Fn(usize) -> f64, a: &usize, b: &usize| {
+        key(*a)
+            .partial_cmp(&key(*b))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    };
+    match method {
+        LotMethod::MinTax { short, long } => {
+            let tax = |i: usize| (if gains[i].1 { long } else { short }) * gains[i].0;
+            order.sort_by(|a, b| by(&tax, a, b));
+        }
+        LotMethod::Hifo => order.sort_by(|a, b| by(&|i| gains[i].0, a, b)),
+        LotMethod::Fifo => {
+            order.sort_by_key(|&i| (lots[i].acquired.is_none(), lots[i].acquired));
+        }
+    }
+    let mut remaining = dollars.max(0.0);
+    let mut sold = Vec::new();
+    for lot in order {
+        if remaining <= 1e-9 {
+            break;
+        }
+        let amount = remaining.min(lots[lot].value);
+        sold.push(SoldLot {
+            lot,
+            amount,
+            gain: amount * gains[lot].0,
+            long_term: gains[lot].1,
+        });
+        remaining -= amount;
+    }
+    Ok((sold, remaining))
+}
+
+/// A loss is a wash sale when the same thing was bought within 30 days, before or after.
+/// `days_apart` are the days between the sale and each purchase.
+pub fn is_wash_sale(loss: f64, days_apart: &[i64]) -> bool {
+    loss < 0.0 && days_apart.iter().any(|days| days.abs() <= 30)
+}
+
 /// Cross-sectional signal weights, row-major.
 ///
 /// Per row: NaN or |x| < threshold becomes 0; if long_only, negatives
@@ -1895,6 +1998,44 @@ mod tests {
         assert_eq!(belief.posterior, vec![0.5, 0.5]);
         assert_eq!(belief.contested[0].observations, vec![0, 1]);
         assert!(bayes_update(&[1.0], &[says(vec![(3, true)])]).is_ok());
+    }
+
+    #[test]
+    fn a_lot_is_long_term_the_day_after_its_first_year() {
+        assert!(!is_long_term(Some((2025, 11, 8)), (2026, 11, 8)));
+        assert!(is_long_term(Some((2025, 11, 8)), (2026, 11, 9)));
+        assert!(!is_long_term(Some((2024, 2, 29)), (2025, 2, 28)));
+        assert!(is_long_term(Some((2024, 2, 29)), (2025, 3, 1)));
+        assert!(!is_long_term(None, (2026, 11, 9)));
+    }
+
+    #[test]
+    fn a_sale_picks_lots_by_method_and_reports_what_is_missing() {
+        let lot = |value, basis, acquired| Lot {
+            value,
+            basis,
+            acquired,
+        };
+        let lots = [
+            lot(100.0, Some(50.0), None),
+            lot(100.0, Some(120.0), Some((2026, 1, 1))),
+            lot(100.0, None, Some((2020, 1, 1))),
+        ];
+        let picks = |method| {
+            let (sold, missing) = plan_sale(&lots, 1000.0, (2026, 11, 8), method).unwrap();
+            assert_eq!(missing, 700.0);
+            sold.iter().map(|x| x.lot).collect::<Vec<_>>()
+        };
+        assert_eq!(picks(LotMethod::Fifo), vec![2, 1, 0]);
+        assert_eq!(picks(LotMethod::Hifo), vec![1, 0, 2]);
+        let rates = LotMethod::MinTax {
+            short: 0.4,
+            long: 0.1,
+        };
+        assert_eq!(picks(rates), vec![1, 2, 0]);
+        assert!(plan_sale(&[lot(f64::NAN, None, None)], 1.0, (2026, 1, 1), rates).is_err());
+        assert!(is_wash_sale(-1.0, &[-30]) && !is_wash_sale(-1.0, &[31]));
+        assert!(!is_wash_sale(0.0, &[0]));
     }
 
     #[test]

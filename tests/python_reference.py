@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from itertools import pairwise
 from typing import Any
 
@@ -28,6 +28,7 @@ from reflexive.research.papers.fates import (
 )
 from reflexive.research.skill_checks import _next_session
 from rfa.bayes import _numeric, _source_family
+from rfa.tax.lots import Lot
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
@@ -816,3 +817,110 @@ def bayes_score(
     for rows in contested.values():
         rows.sort(key=lambda item: item["family"])
     return {hid: value / total for hid, value in scaled.items()}, details, contested
+
+
+WASH_SALE_DAYS = 30
+
+
+def _add_year(d: date) -> date:
+    try:
+        return d.replace(year=d.year + 1)
+    except ValueError:  # Feb 29
+        return d.replace(year=d.year + 1, day=28)
+
+
+def holding_term(acquired: date | None, sold: date) -> str:
+    """'long' only if held more than one year; unknown dates are 'short'."""
+    if acquired is None:
+        return "short"
+    return "long" if sold > _add_year(acquired) else "short"
+
+
+def plan_sale(
+    lots: list[Lot],
+    dollars: float,
+    sold_on: date,
+    rates: dict[str, float],
+    method: str = "min_tax",
+) -> dict[str, Any]:
+    """Select lots to sell ``dollars`` of a position and report realized gains.
+
+    ``rates`` maps 'short' and 'long' to the marginal tax rate on a gain of that
+    term (used only to rank lots for method ``min_tax``).
+    """
+    if method not in ("min_tax", "fifo", "hifo"):
+        raise ValueError(f"unknown lot method {method!r}")
+    items = []
+    for lot in lots:
+        term = holding_term(lot.acquired, sold_on)
+        basis = lot.basis if lot.basis is not None else 0.0  # unknown basis: worst case
+        frac_gain = (lot.value - basis) / lot.value if lot.value else 0.0
+        items.append(
+            {
+                "lot": lot,
+                "term": term,
+                "frac_gain": frac_gain,
+                "basis_unknown": lot.basis is None,
+                "date_unknown": lot.acquired is None,
+            }
+        )
+    if method == "min_tax":
+        items.sort(key=lambda i: rates[i["term"]] * i["frac_gain"])
+    elif method == "hifo":
+        items.sort(key=lambda i: i["frac_gain"])
+    else:
+        items.sort(
+            key=lambda i: (i["lot"].acquired is None, i["lot"].acquired or date.max)
+        )
+    remaining = max(0.0, dollars)
+    out = {
+        "short_gain": 0.0,
+        "long_gain": 0.0,
+        "sold": 0.0,
+        "lots": [],
+        "basis_unknown": False,
+        "date_unknown": False,
+        "shortfall": 0.0,
+    }
+    for i in items:
+        if remaining <= 1e-9:
+            break
+        take = min(remaining, i["lot"].value)
+        gain = take * i["frac_gain"]
+        out["short_gain" if i["term"] == "short" else "long_gain"] += gain
+        out["sold"] += take
+        out["basis_unknown"] |= i["basis_unknown"]
+        out["date_unknown"] |= i["date_unknown"]
+        out["lots"].append(
+            {
+                "ticker": i["lot"].ticker,
+                "sold": take,
+                "term": i["term"],
+                "gain": gain,
+                "basis_unknown": i["basis_unknown"],
+                "date_unknown": i["date_unknown"],
+            }
+        )
+        remaining -= take
+    out["shortfall"] = remaining
+    return out
+
+
+def wash_sale_flag(
+    ticker: str,
+    loss: float,
+    asof: date,
+    recent_purchases: list[dict[str, Any]],
+    applies: bool,
+) -> bool:
+    """True if a loss sale falls inside the 30-day window of a purchase."""
+    if not applies or loss >= 0:
+        return False
+    for p in recent_purchases or []:
+        if str(p.get("ticker", "")).upper() != ticker:
+            continue
+        d = p.get("date")
+        d = date.fromisoformat(d) if isinstance(d, str) else d
+        if d and abs((asof - d).days) <= WASH_SALE_DAYS:
+            return True
+    return False

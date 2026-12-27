@@ -99,6 +99,8 @@ crates/
 
 **Status (2026-12-26, fake-skill statistics).** The calendar slides, the least trading, Holm and the cost stress run in Rust, with every stored fingerprint unchanged. Still in Python, because moving them would change last digits on file: skew and kurtosis (NumPy's power), log growth and the overlay's growth test (NumPy's `log1p`), the deflated Sharpe built on them, and the scenario CVaR (a BLAS product). NumPy already gives those digits by chip.
 
+**Status (2026-12-26, rules).** The fate rule, the exploration decision, the Bayes update of `rfa.bayes`, and the tax lots (holding period, which lots to sell, wash sales) run in Rust. The Lean check compares its proofs with the exploration decision as the project runs it, so now with Rust. `resolve()`, which settles hypotheses, stays in Python until the last frozen row is settled in July 2027: the locked scoring rules call it. The allocation solver stays with SciPy.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.

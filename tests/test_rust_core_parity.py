@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -13,7 +13,7 @@ import python_reference as reference
 from data_loader.providers import SnapshotManifest, contract
 from reflexive.research import registry
 from reflexive.research.papers import fates, simulation
-from rfa.tax import engine, law
+from rfa.tax import engine, law, lots
 from rfa_core import native as _native
 
 
@@ -258,6 +258,35 @@ def test_tax_brackets():
             for rule in ("bracket_tax", "marginal_bracket_rate"):
                 assert getattr(law, rule)(brackets, income) == getattr(
                     reference, rule)(brackets, income)
+
+
+def test_lots_sold_and_wash_sales():
+    rng = random.Random(1)
+    days = [None, date(2020, 1, 1), date(2024, 2, 29), date(2025, 2, 28), date(2025, 3, 1)]
+    for _ in range(1500):
+        held = [lots.Lot("T", rng.choice([0.0, 100.0, rng.uniform(1, 5000)]),
+                         rng.choice([None, 0.0, 100.0, rng.uniform(1, 5000)]), rng.choice(days))
+                for _ in range(rng.randint(0, 6))]
+        args = (held, rng.choice([-5.0, 0.0, 250.0, 1e5, rng.uniform(1, 9000)]),
+                rng.choice([date(2025, 2, 28), date(2025, 3, 1), date(2026, 3, 2)]),
+                {"short": 0.45, "long": 0.25}, rng.choice(["min_tax", "fifo", "hifo"]))
+        assert lots.plan_sale(*args) == reference.plan_sale(*args)
+        assert [lots.holding_term(d, args[2]) for d in days] == [
+            reference.holding_term(d, args[2]) for d in days]
+    asof = date(2026, 11, 8)
+    for gap in (-31, -30, 0, 30, 31):
+        bought = [{"ticker": "iau", "date": (asof + timedelta(days=gap)).isoformat()},
+                  {"ticker": "GLD", "date": asof}, {"ticker": "IAU"}]
+        for loss in (-1.0, 0.0, 5):
+            for applies in (False, True):
+                args = ("IAU", loss, asof, bought, applies)
+                assert lots.wash_sale_flag(*args) == reference.wash_sale_flag(*args)
+
+
+def test_a_lot_without_a_number_is_an_error():
+    with pytest.raises(ValueError, match="finite"):
+        lots.plan_sale([lots.Lot("T", float("nan"))], 1.0, date(2026, 1, 1),
+                       {"short": 0.4, "long": 0.2})
 
 
 def test_gains_netting():
