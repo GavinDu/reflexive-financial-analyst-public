@@ -23,3 +23,4 @@ providers.local.yml
 
 # Rust build artifacts
 /crates/target/
+/rfa_core/_native.*

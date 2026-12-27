@@ -316,52 +316,8 @@ fn paired_bootstrap_exceed(
         .map_err(err)
 }
 
-#[pyfunction]
-#[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (r, mu, w_prev, cost, es_budget, w_max, w_min, alpha, turnover_cap, sell_cost, sell_allowed))]
-fn cvar_lp<'py>(
-    py: Python<'py>,
-    r: PyReadonlyArray2<f64>,
-    mu: PyReadonlyArray1<f64>,
-    w_prev: PyReadonlyArray1<f64>,
-    cost: PyReadonlyArray1<f64>,
-    es_budget: f64,
-    w_max: PyReadonlyArray1<f64>,
-    w_min: PyReadonlyArray1<f64>,
-    alpha: f64,
-    turnover_cap: Option<f64>,
-    sell_cost: PyReadonlyArray1<f64>,
-    sell_allowed: Vec<bool>,
-) -> PyResult<Option<Bound<'py, PyArray1<f64>>>> {
-    let (s, n) = r.as_array().dim();
-    let r_vec = to_vec_2d(&r);
-    let mu_vec = to_vec_1d(&mu);
-    let w_prev_vec = to_vec_1d(&w_prev);
-    let cost_vec = to_vec_1d(&cost);
-    let w_max_vec = to_vec_1d(&w_max);
-    let w_min_vec = to_vec_1d(&w_min);
-    let sell_cost_vec = to_vec_1d(&sell_cost);
-    let inp = rfa_core::CvarInputs {
-        r: &r_vec,
-        s,
-        n,
-        mu: &mu_vec,
-        w_prev: &w_prev_vec,
-        cost: &cost_vec,
-        es_budget,
-        w_max: &w_max_vec,
-        w_min: &w_min_vec,
-        alpha,
-        turnover_cap,
-        sell_cost: &sell_cost_vec,
-        sell_allowed: &sell_allowed,
-    };
-    Ok(rfa_core::cvar_lp(&inp)
-        .map_err(err)?
-        .map(|x| x.into_pyarray(py)))
-}
-
 #[pymodule]
+#[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // rfa_core/__init__.py refuses a build of another version.
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
@@ -374,7 +330,6 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(simulate, m)?)?;
     m.add_function(wrap_pyfunction!(block_bootstrap_means, m)?)?;
     m.add_function(wrap_pyfunction!(paired_bootstrap_exceed, m)?)?;
-    m.add_function(wrap_pyfunction!(cvar_lp, m)?)?;
     m.add_function(wrap_pyfunction!(next_status, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_transition_allowed, m)?)?;
     m.add_function(wrap_pyfunction!(axiom_is_promotion, m)?)?;

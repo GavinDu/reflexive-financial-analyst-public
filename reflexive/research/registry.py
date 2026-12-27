@@ -37,6 +37,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from rfa_core import CORE_VERSION
+
 from ..bayes.investigate.engine import review_hypothesis
 from ..bayes.investigate.models import Case, Evidence, Node, NodeType, ReviewDecision
 from ..bayes.investigate.store import Store
@@ -88,6 +90,7 @@ class Candidate:
     # Provenance bound at evaluation time.
     report_sha256: str = ""
     code_sha256: str = ""
+    core_version: str = ""  # of rfa_core, which the code above calls into
     params_sha256: str = ""
     # Paper pipeline lineage (empty for hand-registered candidates).
     paper_key: str = ""
@@ -314,6 +317,8 @@ def live_binding_problems(cand: Candidate, store: Store | None = None) -> list[s
                 problems.append("code_changed_since_approval")
         except (ValueError, OSError, ImportError):
             problems.append("code_missing")
+    if b.get("core_version") and b["core_version"] != CORE_VERSION:
+        problems.append("core_changed_since_approval")
     if store is not None:
         last = latest_review(store.list_reviews(b["case_id"]))
         if last is None or last.id != b["review_id"]:
@@ -481,6 +486,7 @@ def run_promotion_protocol(
     registry.write_report(cand, report)
     cand.status = "backtested"
     cand.code_sha256 = code_sha
+    cand.core_version = CORE_VERSION
     registry.save(cand)
     sharpe = selection.get("sharpe")
     registry.append_trial_event(
@@ -638,6 +644,7 @@ def finalize_promotion(
     cand.approval = {
         "report_sha256": file_sha256(cand.report_path),
         "code_sha256": cand.code_sha256 or module_source_sha256(cand.target),
+        "core_version": cand.core_version or CORE_VERSION,
         "reviewer": last.reviewer,
         "review_id": last.id,
         "case_id": cand.case_id,

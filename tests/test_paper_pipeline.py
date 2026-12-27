@@ -12,8 +12,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import rfa_core
 from reflexive.bayes.investigate.store import Store
 from reflexive.core.state import build_state_from_frames, make_synthetic_bars
+from reflexive.research import registry
 from reflexive.research.approvals import ApproverPolicy
 from reflexive.research.papers import approval as fate_approval
 from reflexive.research.papers.fates import EvidenceBundle, Fate, FatePolicy
@@ -204,7 +206,7 @@ def test_candidate_outside_sandbox_is_never_run(tmp_path):
     assert rec.fate == Fate.DISCARD and "SANDBOX_VIOLATION" in rec.reason_codes
 
 
-def test_integrate_requires_human_approval(tmp_path):
+def test_integrate_requires_human_approval(tmp_path, monkeypatch):
     reg, res = _run(tmp_path)
     rec = next(r for r in res.recommendations if r.fate == Fate.INTEGRATE)
     store = Store(":memory:")
@@ -220,6 +222,11 @@ def test_integrate_requires_human_approval(tmp_path):
         cand = fate_approval.integrate_into_main(rec, reg, store, POLICY)
         assert cand.status == "promoted"
         assert [c.id for c in reg.promoted_features(store)] == [cand.id]
+        # The approval holds for the core it was judged with, and no other.
+        assert cand.approval["core_version"] == rfa_core.CORE_VERSION
+        with monkeypatch.context() as other:
+            other.setattr(registry, "CORE_VERSION", "0.0.1")
+            assert registry.live_binding_problems(cand, store) == ["core_changed_since_approval"]
         # A later rejection revokes the live status.
         fate_approval.record_fate_review(rec, store, "reject", "Gavin", POLICY)
         assert reg.promoted_features(store) == []

@@ -18,7 +18,7 @@ The package metadata supports CPython `>=3.14,<3.15`; CI pins the exact interpre
 
 ## Clean local installation
 
-From a clean CPython 3.14.10 environment:
+Installing compiles the Rust core, so install Rust first ([rustup.rs](https://rustup.rs)). Then, from a clean CPython 3.14.10 environment:
 
 ```bash
 python -m venv .venv

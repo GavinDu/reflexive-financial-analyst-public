@@ -136,8 +136,6 @@ def net_capital_native(
     carry_st: float = 0.0,
     carry_lt: float = 0.0,
 ) -> dict[str, float]:
-    if _native is None:
-        return net_capital(st, lt28, ltg, limit, carry_st=carry_st, carry_lt=carry_lt)
     vals = _native.net_capital(
         float(st),
         float(lt28),

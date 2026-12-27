@@ -1,4 +1,4 @@
-"""Parity tests for the optional Rust research core."""
+"""The Rust core against the Python versions still in use, and those kept for tests."""
 
 from __future__ import annotations
 
@@ -7,25 +7,11 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 import pytest
+import python_reference as reference
 
-from reflexive.research import allocator, registry, rust_core, selection_bias
-from reflexive.research.papers import fates
-from reflexive.research.papers.simulation import (
-    _python_holding_value as python_holding_value,
-)
-from reflexive.research.papers.simulation import (
-    _python_portfolio_series as python_portfolio_series,
-)
-from reflexive.research.papers.simulation import (
-    reallocation_log as python_reallocation_log,
-)
+from reflexive.research import registry, rust_core, selection_bias
+from reflexive.research.papers import fates, simulation
 from reflexive.research.selection_bias import max_drawdown as python_max_drawdown
-
-
-@pytest.fixture(scope="module")
-def native_extension():
-    """Skip native parity tests when the optional extension is unavailable."""
-    return pytest.importorskip("rfa_core_native")
 
 
 def _panel(seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -54,8 +40,8 @@ def _panel(seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def _assert_panel_parity(weights: pd.DataFrame, close: pd.DataFrame) -> None:
-    expected_gross, expected_turnover = python_portfolio_series(weights, close)
-    actual_gross, actual_turnover = rust_core.portfolio_series(weights, close)
+    expected_gross, expected_turnover = reference.portfolio_series(weights, close)
+    actual_gross, actual_turnover = simulation.portfolio_series(weights, close)
     pd.testing.assert_series_equal(
         actual_gross, expected_gross, check_exact=False, atol=1e-12, rtol=0
     )
@@ -64,18 +50,18 @@ def _assert_panel_parity(weights: pd.DataFrame, close: pd.DataFrame) -> None:
     )
 
     for cost_bps in (0, 5, 25):
-        expected_value = python_holding_value(
+        expected_value = reference.holding_value(
             expected_gross, expected_turnover, cost_bps
         )
-        actual_value = rust_core.holding_value(
+        actual_value = simulation.holding_value(
             actual_gross, actual_turnover, cost_bps
         )
         pd.testing.assert_series_equal(
             actual_value, expected_value, check_exact=False, atol=1e-12, rtol=0
         )
 
-        expected_log = python_reallocation_log(expected_value, expected_turnover)
-        actual_log = rust_core.reallocation_log(actual_value, actual_turnover)
+        expected_log = reference.reallocation_log(expected_value, expected_turnover)
+        actual_log = simulation.reallocation_log(actual_value, actual_turnover)
         pd.testing.assert_frame_equal(
             actual_log, expected_log, check_exact=False, check_freq=False,
             atol=1e-12, rtol=0
@@ -86,46 +72,29 @@ def _assert_panel_parity(weights: pd.DataFrame, close: pd.DataFrame) -> None:
     assert actual_drawdown == pytest.approx(expected_drawdown, abs=1e-12, rel=0)
 
 
-def test_three_session_weights_earn_next_session_only(native_extension) -> None:
+def test_three_session_weights_earn_next_session_only() -> None:
     dates = pd.bdate_range("2024-01-01", periods=3)
     close = pd.DataFrame({"AAA": [100.0, 110.0, 99.0]}, index=dates)
     weights = pd.DataFrame({"AAA": [1.0, 0.0, 0.0]}, index=dates)
 
     _assert_panel_parity(weights, close)
-    gross, turnover = rust_core.portfolio_series(weights, close)
+    gross, turnover = simulation.portfolio_series(weights, close)
     assert gross.tolist() == pytest.approx([0.0, 0.10, 0.0])
     assert turnover.tolist() == pytest.approx([0.0, 1.0, 1.0])
 
 
 @pytest.mark.parametrize("seed", range(50))
-def test_random_panels_match_python(seed: int, native_extension) -> None:
+def test_random_panels_match_python(seed: int) -> None:
     weights, close = _panel(seed)
     _assert_panel_parity(weights, close)
 
 
-def test_reallocation_log_rejects_different_lengths(native_extension) -> None:
+def test_reallocation_log_rejects_different_lengths() -> None:
     index = pd.bdate_range("2024-01-01", periods=3)
     value = pd.Series([1.0, 1.01, 1.02], index=index)
     turnover = pd.Series([0.0, 0.1], index=index[:2])
     with pytest.raises(ValueError):
-        rust_core.reallocation_log(value, turnover)
-
-
-def test_python_fallback_matches_references(monkeypatch: pytest.MonkeyPatch) -> None:
-    weights, close = _panel(17)
-    monkeypatch.setattr(rust_core, "_native", None)
-    _assert_panel_parity(weights, close)
-
-    gross, turnover = python_portfolio_series(weights, close)
-    value = python_holding_value(gross, turnover, 5)
-    pd.testing.assert_series_equal(rust_core.holding_value(gross, turnover, 5), value)
-    pd.testing.assert_frame_equal(
-        rust_core.reallocation_log(value, turnover),
-        python_reallocation_log(value, turnover),
-    )
-    assert rust_core.max_drawdown(gross.to_numpy()) == pytest.approx(
-        python_max_drawdown(gross.to_numpy()), abs=1e-12, rel=0
-    )
+        simulation.reallocation_log(value, turnover)
 
 
 def _assert_backtest_parity(native_result, python_result):
@@ -154,7 +123,7 @@ def _assert_backtest_parity(native_result, python_result):
             assert actual == expected
 
 
-def test_backtest_from_returns_native_parity(native_extension):
+def test_backtest_from_returns_native_parity():
     from reflexive.research.backtest import backtest_from_returns
 
     for seed in range(50):
@@ -204,7 +173,7 @@ def test_backtest_from_returns_native_parity(native_extension):
             _assert_backtest_parity(actual, expected)
 
 
-def test_backtest_from_returns_invalid_rebalance_at_matches(native_extension):
+def test_backtest_from_returns_invalid_rebalance_at_matches():
     from reflexive.research.backtest import backtest_from_returns
 
     index = pd.date_range("2020-01-01", periods=3, freq="B")
@@ -217,26 +186,7 @@ def test_backtest_from_returns_invalid_rebalance_at_matches(native_extension):
     assert str(native_error.value) == str(python_error.value)
 
 
-def test_backtest_from_returns_python_fallback(monkeypatch):
-    from reflexive.research.backtest import backtest_from_returns
-
-    index = pd.date_range("2020-01-01", periods=5, freq="B")
-    returns = pd.DataFrame(
-        {"A": [0.01, -0.02, 0.03, 0.01, -0.01],
-         "B": [-0.01, 0.02, 0.01, -0.02, 0.03]}, index=index)
-    positions = pd.DataFrame(
-        {"A": [0.4, 0.3, 0.5, 0.2, 0.4],
-         "B": [0.3, 0.4, 0.2, 0.5, 0.3]}, index=index)
-    monkeypatch.setattr(rust_core, "_native", None)
-    expected = backtest_from_returns(
-        returns, positions, cost_bps=5, rebalance_at="interval_end")
-    actual = rust_core.backtest_from_returns(
-        returns, positions, cost_bps=5, rebalance_at="interval_end")
-    _assert_backtest_parity(actual, expected)
-
-
-def test_block_bootstrap_pvalue_parity(native_extension):
-    _ = native_extension
+def test_block_bootstrap_pvalue_parity():
     for seed in range(20):
         rng = np.random.default_rng(seed)
         diffs = rng.normal(0.0002, 0.01, 300)
@@ -248,8 +198,7 @@ def test_block_bootstrap_pvalue_parity(native_extension):
         assert abs(actual["mean"] - expected["mean"]) <= 1e-12
 
 
-def test_block_bootstrap_short_series_parity(native_extension):
-    _ = native_extension
+def test_block_bootstrap_short_series_parity():
     rng = np.random.default_rng(0)
     diffs = rng.normal(0.0002, 0.01, 30)
     actual = rust_core.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=0)
@@ -257,8 +206,7 @@ def test_block_bootstrap_short_series_parity(native_extension):
     assert actual == expected
 
 
-def test_paired_block_bootstrap_pvalue_parity(native_extension):
-    _ = native_extension
+def test_paired_block_bootstrap_pvalue_parity():
     margin = 0.02 / 252
     for seed in range(10):
         rng = np.random.default_rng(seed)
@@ -310,62 +258,28 @@ def test_paired_block_bootstrap_pvalue_parity(native_extension):
         assert actual_gg["block"] == expected_gg["block"]
 
 
-def test_bootstrap_fallback_when_native_none(monkeypatch):
-    rng = np.random.default_rng(42)
-    diffs = rng.normal(0.0002, 0.01, 120)
-    x = rng.normal(0.0003, 0.01, 120)
-    y = rng.normal(0.0003, 0.01, 120)
-    expected_block = selection_bias.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=42)
-    expected_paired = selection_bias.paired_block_bootstrap_pvalue(
-        x, y, statistic=fates._overlay_downside_gain, block=21, n_boot=199, seed=42
-    )
-    monkeypatch.setattr(rust_core, "_native", None)
-    actual_block = rust_core.block_bootstrap_pvalue(diffs, block=21, n_boot=199, seed=42)
-    actual_paired = rust_core.paired_block_bootstrap_pvalue(
-        x,
-        y,
-        statistic=fates._overlay_downside_gain,
-        kernel="downside_gain",
-        block=21,
-        n_boot=199,
-        seed=42,
-    )
-    assert actual_block == expected_block
-    assert actual_paired == expected_paired
-
-
-def test_next_status_native_parity(native_extension):
-    assert native_extension is not None
-    if not rust_core.available():
-        pytest.skip("rfa_core_native unavailable")
-    statuses = [*rust_core._STATUSES, "x"]
-    events = [*rust_core._STATUS_RULES.keys(), "y"]
+def test_next_status_native_parity():
+    statuses = [*reference.STATUSES, "x"]
+    events = [*reference.STATUS_RULES.keys(), "y"]
     for status in statuses:
         for event in events:
             try:
-                expected = rust_core._python_next_status(status, event)
+                expected = reference.next_status(status, event)
             except ValueError:
                 with pytest.raises(ValueError):
-                    rust_core._native.next_status(status, event)
+                    rust_core.next_status(status, event)
             else:
-                assert rust_core._native.next_status(status, event) == expected
+                assert rust_core.next_status(status, event) == expected
 
 
 def test_next_status_registry_agreement():
     assert registry.Candidate.__dataclass_fields__["status"].default == "candidate"
-    for status in rust_core._STATUSES:
+    for status in reference.STATUSES:
         if status == "backtested":
             assert rust_core.next_status(status, "request_approval") == "in_review"
         else:
             with pytest.raises(ValueError):
                 rust_core.next_status(status, "request_approval")
-
-
-def test_next_status_fallback_when_native_none(monkeypatch):
-    monkeypatch.setattr(rust_core, "_native", None)
-    assert rust_core.next_status("candidate", "backtest") == "backtested"
-    with pytest.raises(ValueError):
-        rust_core.next_status("rejected", "promote")
 
 
 _AXIOM_PREV_STATES = [None, "shadow", "probation", "active", "retired", "x"]
@@ -386,14 +300,11 @@ def _ledger_path_to(state):
     return [(None, "x")]
 
 
-def test_axiom_transition_native_parity(native_extension):
-    assert native_extension is not None
-    if not rust_core.available():
-        pytest.skip("rfa_core_native unavailable")
+def test_axiom_transition_native_parity():
     for prev in _AXIOM_PREV_STATES:
         for to in _AXIOM_TO_STATES:
-            assert rust_core._native.axiom_transition_allowed(prev, to) == rust_core._python_axiom_transition_allowed(prev, to)
-            assert rust_core._native.axiom_is_promotion(prev, to) == rust_core._python_axiom_is_promotion(prev, to)
+            assert rust_core.axiom_transition_allowed(prev, to) == reference.axiom_transition_allowed(prev, to)
+            assert rust_core.axiom_is_promotion(prev, to) == reference.axiom_is_promotion(prev, to)
 
 
 def test_axiom_transition_validator_agreement():
@@ -428,14 +339,6 @@ def test_axiom_transition_validator_agreement():
             )
 
 
-def test_axiom_transition_fallback_when_native_none(monkeypatch):
-    monkeypatch.setattr(rust_core, "_native", None)
-    assert rust_core.axiom_transition_allowed(None, "shadow") is True
-    assert rust_core.axiom_transition_allowed("active", "probation") is False
-    assert rust_core.axiom_is_promotion("shadow", "probation") is True
-    assert rust_core.axiom_is_promotion("shadow", "retired") is False
-
-
 SHA = "0" * 64
 
 
@@ -467,15 +370,12 @@ def _manifest(snapshot_id="s1", generated_at="2026-12-01T09:00:00+00:00", *, sup
     return SnapshotManifest(**fields)
 
 
-def test_select_snapshots_asof_native_parity(native_extension):
+def test_select_snapshots_asof_native_parity():
     import random
     from datetime import UTC
 
     from data_loader.providers import contract
 
-    assert native_extension is not None
-    if not rust_core.available():
-        pytest.skip("rfa_core_native unavailable")
     t0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
     t1 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
     manifests = [
@@ -524,109 +424,10 @@ def test_select_snapshots_asof_naive_cutoff_raises():
         rust_core.select_snapshots_asof(manifests, naive)
 
 
-def test_select_snapshots_asof_fallback_when_native_none(monkeypatch):
-    from datetime import UTC
-
-    from data_loader.providers import contract
-
-    t0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-    manifests = [_manifest("s1", t0)]
-    monkeypatch.setattr(rust_core, "_native", None)
-    expected = [m.snapshot_id for m in contract.select_snapshots_asof(manifests, t0)]
-    actual = [m.snapshot_id for m in rust_core.select_snapshots_asof(manifests, t0)]
-    assert actual == expected
-
-
-def _assert_cvar_parity(ref, got, es_budget):
-    if ref is None:
-        assert got is None
-        return
-    assert got is not None
-    assert abs(got["net_exp_ret"] - ref["net_exp_ret"]) < 1e-7
-    assert got["cvar"] <= es_budget + 1e-6
-    assert abs(sum(got["w"]) - 1) < 1e-6
-
-
-@pytest.mark.skipif(allocator._native is None, reason="native rust_core unavailable")
-def test_cvar_allocate_parity_seeds():
-    N = 4
-    S = 60
-    w_prev = np.full(N, 0.25)
-    cost = np.full(N, 0.001)
-    w_max = np.full(N, 0.6)
-    es_budget = 0.05
-    for seed in range(30):
-        rng = np.random.default_rng(seed)
-        R = rng.normal(0.002, 0.03, (S, N))
-        mu = rng.normal(0.003, 0.002, N)
-        for turnover_cap in (None, 0.3):
-            ref = allocator.cvar_allocate(
-                R, mu, w_prev, cost, es_budget, w_max, turnover_cap=turnover_cap
-            )
-            got = allocator.cvar_allocate_native(
-                R, mu, w_prev, cost, es_budget, w_max, turnover_cap=turnover_cap
-            )
-            _assert_cvar_parity(ref, got, es_budget)
-
-
-@pytest.mark.skipif(allocator._native is None, reason="native rust_core unavailable")
-def test_cvar_allocate_sell_constraints_and_cost():
-    N = 4
-    S = 60
-    w_prev = np.full(N, 0.25)
-    cost = np.full(N, 0.001)
-    w_max = np.full(N, 0.6)
-    es_budget = 0.05
-    rng = np.random.default_rng(0)
-    R = rng.normal(0.002, 0.03, (S, N))
-    mu = rng.normal(0.003, 0.002, N)
-
-    sell_allowed = [False, True, True, True]
-    ref = allocator.cvar_allocate(
-        R, mu, w_prev, cost, es_budget, w_max, sell_allowed=sell_allowed
-    )
-    got = allocator.cvar_allocate_native(
-        R, mu, w_prev, cost, es_budget, w_max, sell_allowed=sell_allowed
-    )
-    _assert_cvar_parity(ref, got, es_budget)
-
-    sell_cost = np.full(N, 0.002)
-    ref_sc = allocator.cvar_allocate(
-        R, mu, w_prev, cost, es_budget, w_max, sell_cost=sell_cost
-    )
-    got_sc = allocator.cvar_allocate_native(
-        R, mu, w_prev, cost, es_budget, w_max, sell_cost=sell_cost
-    )
-    _assert_cvar_parity(ref_sc, got_sc, es_budget)
-
-
-def test_cvar_allocate_fallback_when_native_none(monkeypatch):
-    N = 4
-    S = 60
-    rng = np.random.default_rng(0)
-    R = rng.normal(0.002, 0.03, (S, N))
-    mu = rng.normal(0.003, 0.002, N)
-    w_prev = np.full(N, 0.25)
-    cost = np.full(N, 0.001)
-    w_max = np.full(N, 0.6)
-    es_budget = 0.05
-
-    ref = allocator.cvar_allocate(R, mu, w_prev, cost, es_budget, w_max)
-    monkeypatch.setattr(allocator, "_native", None)
-    got = allocator.cvar_allocate_native(R, mu, w_prev, cost, es_budget, w_max)
-    assert ref is not None and got is not None
-    assert np.array_equal(got["w"], ref["w"])
-
-
 def test_tax_brackets_parity_seeds():
     import random
 
-    import pytest
-
     from rfa.tax import law
-
-    if law._native is None:
-        pytest.skip("rfa_core_native not available")
 
     for seed in range(100):
         rng = random.Random(seed)
@@ -648,12 +449,7 @@ def test_tax_brackets_parity_seeds():
 def test_net_capital_parity_seeds():
     import random
 
-    import pytest
-
-    from rfa.tax import engine, law
-
-    if law._native is None:
-        pytest.skip("rfa_core_native not available")
+    from rfa.tax import engine
 
     for seed in range(500):
         rng = random.Random(seed)
@@ -669,97 +465,7 @@ def test_net_capital_parity_seeds():
         assert got == ref
 
 
-def test_tax_native_fallback_when_none(monkeypatch):
-    from rfa.tax import engine, law
-
-    brackets = [[0.0, 0.1], [10000.0, 0.2], [50000.0, 0.35]]
-    monkeypatch.setattr(law, "_native", None)
-    monkeypatch.setattr(engine, "_native", None)
-    assert law.bracket_tax_native(brackets, 25000.0) == law.bracket_tax(brackets, 25000.0)
-    assert law.marginal_bracket_rate_native(brackets, 25000.0) == law.marginal_bracket_rate(brackets, 25000.0)
-    assert engine.net_capital_native(-5000.0, 1000.0, 2000.0, 3000.0, carry_st=100.0, carry_lt=200.0) == engine.net_capital(-5000.0, 1000.0, 2000.0, 3000.0, carry_st=100.0, carry_lt=200.0)
-
-
-def _paper_panel_with_edge_cases(seed: int):
-    weights, close = _panel(seed)
-    weights = weights.drop(columns=[weights.columns[-1]])
-    weights["ZERO"] = 0.0
-    return weights, close
-
-
-def test_paper_simulation_portfolio_series_matches_python_reference(native_extension) -> None:
-    from reflexive.research.papers.simulation import portfolio_series
-
-    assert native_extension is not None
-    for seed in range(10):
-        weights, close = _paper_panel_with_edge_cases(seed)
-        expected_gross, expected_turnover = python_portfolio_series(weights, close)
-        actual_gross, actual_turnover = portfolio_series(weights, close)
-        np.testing.assert_allclose(actual_gross.to_numpy(), expected_gross.to_numpy(), rtol=0, atol=1e-12)
-        np.testing.assert_allclose(actual_turnover.to_numpy(), expected_turnover.to_numpy(), rtol=0, atol=1e-12)
-        assert actual_gross.index.equals(expected_gross.index)
-        assert actual_turnover.index.equals(expected_turnover.index)
-
-
-def test_paper_simulation_holding_value_matches_python_reference(native_extension) -> None:
-    from reflexive.research.papers.simulation import holding_value
-
-    assert native_extension is not None
-    for seed in range(10):
-        weights, close = _paper_panel_with_edge_cases(seed)
-        gross, turnover = python_portfolio_series(weights, close)
-        for cost_bps in (0, 5, 25):
-            expected = python_holding_value(gross, turnover, cost_bps)
-            actual = holding_value(gross, turnover, cost_bps)
-            np.testing.assert_allclose(actual.to_numpy(), expected.to_numpy(), rtol=0, atol=1e-12)
-            assert actual.index.equals(expected.index)
-
-
-def _paper_bundle(monkeypatch, use_native: bool, tmp_path):
-    import hashlib
-    from datetime import date
-
-    from reflexive.research.papers import simulation as sim_module
-    from reflexive.research.papers.intake import IdeaSpec, PaperRef
-    from reflexive.research.papers.simulation import SimulatedEvaluator, build_world
-    from reflexive.research.registry import Registry
-
-    if not use_native:
-        monkeypatch.setattr(sim_module, "_native", None)
-    world = build_world([], asof=date(2026, 12, 11), tickers=("AAA", "BBB", "CCC"), mode="replay", seed=1)
-    ref = PaperRef(source="arxiv", paper_id="bundle", version="v1", title="news sentiment", published_at="2023-06-01T00:00:00+00:00", retrieved_at="2026-12-01T00:00:00+00:00", sample_end="2022-12-31", content_sha256=hashlib.sha256(b"bundle").hexdigest())
-    idea = IdeaSpec(paper=ref, idea_summary="news sentiment bundle", method_kind="rule", required_datasets=("prices", "news"), asset_universe=("AAA", "BBB", "CCC"), rebalance_days=1, free_parameters=2)
-    cand = Registry(tmp_path).register(name="n", kind="strategy", target="reflexive.research.sandbox_candidates.news_sentiment.weights", params={"threshold": 0.02})
-    return SimulatedEvaluator(world)(cand, idea)
-
-
-def _assert_bundle_parity(actual, expected) -> None:
-    assert actual.dates == expected.dates
-    assert actual.candidate_id == expected.candidate_id
-    assert actual.paper_key == expected.paper_key
-    assert actual.holdout_start == expected.holdout_start
-    assert actual.cost_bps == expected.cost_bps
-    for field in ("gross", "turnover", "baseline", "main", "replication"):
-        np.testing.assert_allclose(getattr(actual, field), getattr(expected, field), rtol=0, atol=1e-12)
-    assert (actual.skill_panel is None) == (expected.skill_panel is None)
-    if actual.skill_panel is not None:
-        assert actual.skill_panel.dates == expected.skill_panel.dates
-        assert actual.skill_panel.instruments == expected.skill_panel.instruments
-        for field in ("positions", "asset_returns"):
-            for a_row, e_row in zip(getattr(actual.skill_panel, field), getattr(expected.skill_panel, field)):
-                np.testing.assert_allclose(a_row, e_row, rtol=0, atol=1e-12)
-
-
-def test_paper_simulation_evaluator_bundle_matches_python_reference(native_extension, monkeypatch, tmp_path) -> None:
-    assert native_extension is not None
-    native_bundle = _paper_bundle(monkeypatch, True, tmp_path / "native")
-    python_bundle = _paper_bundle(monkeypatch, False, tmp_path / "python")
-    _assert_bundle_parity(native_bundle, python_bundle)
-
-
-def test_news_sentiment_weights_match_python_reference(native_extension) -> None:
-    if native_extension is None:
-        pytest.skip("rfa_core_native extension not built")
+def test_news_sentiment_weights_match_python_reference() -> None:
     from reflexive.research.sandbox_candidates import news_sentiment
 
     rng = np.random.default_rng(42)
@@ -779,7 +485,7 @@ def test_news_sentiment_weights_match_python_reference(native_extension) -> None
                 news.iloc[0, 0] = np.nan
                 news.iloc[2, 1] = np.nan
                 news.iloc[5, :4] = 0.005
-                expected = news_sentiment._python_weights(
+                expected = reference.news_weights(
                     close, news, threshold=threshold, gross=gross, long_only=long_only
                 )
                 actual = news_sentiment.weights(
