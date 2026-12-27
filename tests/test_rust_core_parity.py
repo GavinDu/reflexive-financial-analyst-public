@@ -243,7 +243,7 @@ def test_snapshot_choice(rule):
 
 def test_snapshot_choice_needs_a_time_zone():
     with pytest.raises(ValueError, match="UTC offset"):
-        contract.select_snapshots_asof([_manifest()], datetime(2026, 12, 1, 9, 5))  # noqa: DTZ001
+        contract.select_snapshots_asof([_manifest()], datetime(2026, 12, 1, 9, 5))
 
 
 def test_tax_brackets():
