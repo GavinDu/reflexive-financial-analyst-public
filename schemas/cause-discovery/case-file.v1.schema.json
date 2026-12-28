@@ -1,0 +1,352 @@
+{
+  "$defs": {
+    "BigMove": {
+      "additionalProperties": false,
+      "description": "One instrument, one session, one move beyond its rule.",
+      "properties": {
+        "change": {
+          "title": "Change",
+          "type": "number"
+        },
+        "closed_part": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Closed Part"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "multiple": {
+          "exclusiveMinimum": 0,
+          "title": "Multiple",
+          "type": "number"
+        },
+        "open_part": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open Part"
+        },
+        "previous_session": {
+          "format": "date",
+          "title": "Previous Session",
+          "type": "string"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "starts_move": {
+          "title": "Starts Move",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "instrument",
+        "session",
+        "previous_session",
+        "change",
+        "multiple",
+        "starts_move"
+      ],
+      "title": "BigMove",
+      "type": "object"
+    },
+    "CauseOccurrence": {
+      "additionalProperties": false,
+      "description": "One time a cause happened.\n\n``day`` is its date on the market's own calendar. ``known_at`` is when the\nnews itself was first out; a scheduled date may leave it empty, because the\ndate was known long before.",
+      "properties": {
+        "actual": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actual"
+        },
+        "cause_id": {
+          "title": "Cause Id",
+          "type": "string"
+        },
+        "day": {
+          "format": "date",
+          "title": "Day",
+          "type": "string"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast"
+        },
+        "forecast_known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast Known At"
+        },
+        "knowledge_basis": {
+          "default": "backfill",
+          "enum": [
+            "live",
+            "backfill"
+          ],
+          "title": "Knowledge Basis",
+          "type": "string"
+        },
+        "known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known At"
+        },
+        "reports_price_move": {
+          "default": false,
+          "title": "Reports Price Move",
+          "type": "boolean"
+        },
+        "set_in_advance": {
+          "default": false,
+          "title": "Set In Advance",
+          "type": "boolean"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause_id",
+        "day"
+      ],
+      "title": "CauseOccurrence",
+      "type": "object"
+    },
+    "PriorStory": {
+      "additionalProperties": false,
+      "description": "What the market believed before the move, as last read before it.",
+      "properties": {
+        "asof": {
+          "format": "date-time",
+          "title": "Asof",
+          "type": "string"
+        },
+        "attention": {
+          "minimum": 0,
+          "title": "Attention",
+          "type": "number"
+        },
+        "lean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lean"
+        },
+        "market_odds": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Market Odds"
+        },
+        "subject": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Subject",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "asof",
+        "attention"
+      ],
+      "title": "PriorStory",
+      "type": "object"
+    },
+    "SessionClock": {
+      "additionalProperties": false,
+      "description": "When the session of a big move opened and closed, and the close before it.",
+      "properties": {
+        "close_at": {
+          "format": "date-time",
+          "title": "Close At",
+          "type": "string"
+        },
+        "open_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Open At"
+        },
+        "previous_close_at": {
+          "format": "date-time",
+          "title": "Previous Close At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "previous_close_at",
+        "close_at"
+      ],
+      "title": "SessionClock",
+      "type": "object"
+    },
+    "TracedOccurrence": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "enum": [
+                "confirmed",
+                "not_shown",
+                "not_enough_evidence"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer"
+        },
+        "occurrence": {
+          "$ref": "#/$defs/CauseOccurrence"
+        },
+        "order": {
+          "enum": [
+            "order_known",
+            "order_unknown",
+            "too_late"
+          ],
+          "title": "Order",
+          "type": "string"
+        }
+      },
+      "required": [
+        "occurrence",
+        "order"
+      ],
+      "title": "TracedOccurrence",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/causes/1/case-file.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One big move and what was known before it. Context, not an explanation.",
+  "properties": {
+    "causal_proof_established": {
+      "const": false,
+      "default": false,
+      "title": "Causal Proof Established",
+      "type": "boolean"
+    },
+    "clock": {
+      "$ref": "#/$defs/SessionClock"
+    },
+    "contract_version": {
+      "const": "rfa/causes/1",
+      "default": "rfa/causes/1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "move": {
+      "$ref": "#/$defs/BigMove"
+    },
+    "stories": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/PriorStory"
+      },
+      "title": "Stories",
+      "type": "array"
+    },
+    "traced": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TracedOccurrence"
+      },
+      "title": "Traced",
+      "type": "array"
+    }
+  },
+  "required": [
+    "move",
+    "clock"
+  ],
+  "title": "CaseFile",
+  "type": "object"
+}

@@ -1,0 +1,54 @@
+{
+  "$id": "rfa/causes/1/cause-check-policy.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Every threshold of a check. Set before looking at results.",
+  "properties": {
+    "alpha": {
+      "default": 0.05,
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Alpha",
+      "type": "number"
+    },
+    "late_from": {
+      "default": "2020-01-01",
+      "format": "date",
+      "title": "Late From",
+      "type": "string"
+    },
+    "loud_allow": {
+      "default": 2,
+      "minimum": 0,
+      "title": "Loud Allow",
+      "type": "integer"
+    },
+    "loud_weeks": {
+      "default": 52,
+      "maximum": 520,
+      "minimum": 4,
+      "title": "Loud Weeks",
+      "type": "integer"
+    },
+    "min_cause_days": {
+      "default": 20,
+      "minimum": 1,
+      "title": "Min Cause Days",
+      "type": "integer"
+    },
+    "slide_edge": {
+      "default": 60,
+      "minimum": 1,
+      "title": "Slide Edge",
+      "type": "integer"
+    },
+    "slide_step": {
+      "default": 3,
+      "minimum": 1,
+      "title": "Slide Step",
+      "type": "integer"
+    }
+  },
+  "title": "CauseCheckPolicy",
+  "type": "object"
+}

@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "Cause": {
+      "additionalProperties": false,
+      "description": "One possible cause: a rule for when it happens, not a story about it.",
+      "properties": {
+        "cause_id": {
+          "title": "Cause Id",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "minLength": 10,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "scheduled",
+            "news_topic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause_id",
+        "kind",
+        "description",
+        "source"
+      ],
+      "title": "Cause",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/causes/1/cause-list.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The causes of one check, written down before any of them meets a price.",
+  "properties": {
+    "causes": {
+      "items": {
+        "$ref": "#/$defs/Cause"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Causes",
+      "type": "array"
+    },
+    "list_id": {
+      "title": "List Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "written_at": {
+      "format": "date-time",
+      "title": "Written At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "list_id",
+    "version",
+    "written_at",
+    "causes"
+  ],
+  "title": "CauseList",
+  "type": "object"
+}

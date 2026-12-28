@@ -1,0 +1,384 @@
+{
+  "$defs": {
+    "BigMoveRule": {
+      "additionalProperties": false,
+      "description": "When a daily move is big: ``size`` times the instrument's own normal move.\n\nThe normal move is the standard deviation of the ``window`` returns before\nit, so a calm bond and a wild coin are judged by their own past. A second\nhit within ``gap`` sessions belongs to the first.",
+      "properties": {
+        "gap": {
+          "default": 5,
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Gap",
+          "type": "integer"
+        },
+        "min_history": {
+          "default": 40,
+          "minimum": 2,
+          "title": "Min History",
+          "type": "integer"
+        },
+        "size": {
+          "default": 3.0,
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "title": "Size",
+          "type": "number"
+        },
+        "window": {
+          "default": 60,
+          "maximum": 1000,
+          "minimum": 2,
+          "title": "Window",
+          "type": "integer"
+        }
+      },
+      "title": "BigMoveRule",
+      "type": "object"
+    },
+    "Cause": {
+      "additionalProperties": false,
+      "description": "One possible cause: a rule for when it happens, not a story about it.",
+      "properties": {
+        "cause_id": {
+          "title": "Cause Id",
+          "type": "string"
+        },
+        "description": {
+          "maxLength": 500,
+          "minLength": 10,
+          "title": "Description",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "scheduled",
+            "news_topic"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "source": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause_id",
+        "kind",
+        "description",
+        "source"
+      ],
+      "title": "Cause",
+      "type": "object"
+    },
+    "CauseCheckPolicy": {
+      "additionalProperties": false,
+      "description": "Every threshold of a check. Set before looking at results.",
+      "properties": {
+        "alpha": {
+          "default": 0.05,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "late_from": {
+          "default": "2020-01-01",
+          "format": "date",
+          "title": "Late From",
+          "type": "string"
+        },
+        "loud_allow": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Loud Allow",
+          "type": "integer"
+        },
+        "loud_weeks": {
+          "default": 52,
+          "maximum": 520,
+          "minimum": 4,
+          "title": "Loud Weeks",
+          "type": "integer"
+        },
+        "min_cause_days": {
+          "default": 20,
+          "minimum": 1,
+          "title": "Min Cause Days",
+          "type": "integer"
+        },
+        "slide_edge": {
+          "default": 60,
+          "minimum": 1,
+          "title": "Slide Edge",
+          "type": "integer"
+        },
+        "slide_step": {
+          "default": 3,
+          "minimum": 1,
+          "title": "Slide Step",
+          "type": "integer"
+        }
+      },
+      "title": "CauseCheckPolicy",
+      "type": "object"
+    },
+    "CauseList": {
+      "additionalProperties": false,
+      "description": "The causes of one check, written down before any of them meets a price.",
+      "properties": {
+        "causes": {
+          "items": {
+            "$ref": "#/$defs/Cause"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Causes",
+          "type": "array"
+        },
+        "list_id": {
+          "title": "List Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "written_at": {
+          "format": "date-time",
+          "title": "Written At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "list_id",
+        "version",
+        "written_at",
+        "causes"
+      ],
+      "title": "CauseList",
+      "type": "object"
+    },
+    "CauseResult": {
+      "additionalProperties": false,
+      "properties": {
+        "all_days": {
+          "$ref": "#/$defs/DayCounts"
+        },
+        "answer": {
+          "enum": [
+            "confirmed",
+            "not_shown",
+            "not_enough_evidence"
+          ],
+          "title": "Answer",
+          "type": "string"
+        },
+        "by_market": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MarketCounts"
+          },
+          "title": "By Market",
+          "type": "array"
+        },
+        "cause_id": {
+          "title": "Cause Id",
+          "type": "string"
+        },
+        "days_shared": {
+          "minimum": 0,
+          "title": "Days Shared",
+          "type": "integer"
+        },
+        "late_days": {
+          "$ref": "#/$defs/DayCounts"
+        },
+        "p_adjusted": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Adjusted",
+          "type": "number"
+        },
+        "p_value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cause_id",
+        "answer",
+        "p_value",
+        "p_adjusted",
+        "all_days",
+        "late_days",
+        "days_shared"
+      ],
+      "title": "CauseResult",
+      "type": "object"
+    },
+    "DayCounts": {
+      "additionalProperties": false,
+      "description": "Big moves on the days of a cause, beside what plain days would give.",
+      "properties": {
+        "big_moves": {
+          "minimum": 0,
+          "title": "Big Moves",
+          "type": "integer"
+        },
+        "cause_days": {
+          "minimum": 0,
+          "title": "Cause Days",
+          "type": "integer"
+        },
+        "extra": {
+          "title": "Extra",
+          "type": "number"
+        },
+        "usual": {
+          "minimum": 0,
+          "title": "Usual",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cause_days",
+        "big_moves",
+        "usual",
+        "extra"
+      ],
+      "title": "DayCounts",
+      "type": "object"
+    },
+    "MarketCounts": {
+      "additionalProperties": false,
+      "description": "One instrument's share. Shown, never tested.",
+      "properties": {
+        "counts": {
+          "$ref": "#/$defs/DayCounts"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "up": {
+          "minimum": 0,
+          "title": "Up",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "instrument",
+        "counts",
+        "up"
+      ],
+      "title": "MarketCounts",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/causes/1/cause-report.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The answer for a whole list of causes.",
+  "properties": {
+    "big_move_sessions": {
+      "minimum": 0,
+      "title": "Big Move Sessions",
+      "type": "integer"
+    },
+    "calendar_of": {
+      "title": "Calendar Of",
+      "type": "string"
+    },
+    "causal_proof_established": {
+      "const": false,
+      "default": false,
+      "title": "Causal Proof Established",
+      "type": "boolean"
+    },
+    "cause_list": {
+      "$ref": "#/$defs/CauseList"
+    },
+    "cause_list_sha256": {
+      "title": "Cause List Sha256",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "rfa/causes/1",
+      "default": "rfa/causes/1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "data_kind": {
+      "enum": [
+        "real",
+        "synthetic"
+      ],
+      "title": "Data Kind",
+      "type": "string"
+    },
+    "first_session": {
+      "format": "date",
+      "title": "First Session",
+      "type": "string"
+    },
+    "instruments": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Instruments",
+      "type": "array"
+    },
+    "last_session": {
+      "format": "date",
+      "title": "Last Session",
+      "type": "string"
+    },
+    "live_effect": {
+      "const": false,
+      "default": false,
+      "title": "Live Effect",
+      "type": "boolean"
+    },
+    "policy": {
+      "$ref": "#/$defs/CauseCheckPolicy"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/CauseResult"
+      },
+      "title": "Results",
+      "type": "array"
+    },
+    "rule": {
+      "$ref": "#/$defs/BigMoveRule"
+    },
+    "sessions": {
+      "minimum": 1,
+      "title": "Sessions",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cause_list",
+    "cause_list_sha256",
+    "rule",
+    "policy",
+    "data_kind",
+    "instruments",
+    "calendar_of",
+    "first_session",
+    "last_session",
+    "sessions",
+    "big_move_sessions",
+    "results"
+  ],
+  "title": "CauseReport",
+  "type": "object"
+}

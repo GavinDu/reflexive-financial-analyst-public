@@ -1,0 +1,47 @@
+{
+  "$id": "rfa/causes/1/topic-counts.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How much was written about one subject, one count for each calendar day.\n\nNone marks a missing day. The day is the date of the paper, which tells\nabout the day before it at the latest.",
+  "properties": {
+    "cause_id": {
+      "title": "Cause Id",
+      "type": "string"
+    },
+    "counts": {
+      "items": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maxItems": 100000,
+      "minItems": 1,
+      "title": "Counts",
+      "type": "array"
+    },
+    "first_day": {
+      "format": "date",
+      "title": "First Day",
+      "type": "string"
+    },
+    "source_ref": {
+      "maxLength": 300,
+      "minLength": 1,
+      "title": "Source Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cause_id",
+    "first_day",
+    "counts",
+    "source_ref"
+  ],
+  "title": "TopicCounts",
+  "type": "object"
+}
