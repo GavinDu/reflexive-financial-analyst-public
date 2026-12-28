@@ -13,6 +13,8 @@ import pytest
 from reflexive.core.state import build_state_from_frames, make_synthetic_bars
 from reflexive.platform import daily
 
+SAMPLE = str(Path(__file__).resolve().parents[1] / "examples/portfolio")
+
 
 @pytest.fixture()
 def syn():
@@ -44,6 +46,7 @@ def _fake_prices(syn):
 
 
 def _run(syn, monkeypatch, tmp_path, macro):
+    monkeypatch.setenv("RFA_PORTFOLIO_DIR", SAMPLE)
     monkeypatch.setenv("LEDGER_DB_PATH", str(tmp_path / "ledger.sqlite3"))
     monkeypatch.setattr(daily, "fetch_prices", _fake_prices(syn))
     monkeypatch.setattr(daily, "fetch_macro", lambda: macro)
@@ -111,6 +114,7 @@ def test_daily_provider_snapshot_without_historical_vintages_is_explicitly_unatt
     syn, monkeypatch, tmp_path
 ):
     """Current provider snapshots remain usable but never masquerade as PIT data."""
+    monkeypatch.setenv("RFA_PORTFOLIO_DIR", SAMPLE)
     monkeypatch.setenv("LEDGER_DB_PATH", str(tmp_path / "ledger-provider.sqlite3"))
 
     def provider_prices(tickers, period="2y"):

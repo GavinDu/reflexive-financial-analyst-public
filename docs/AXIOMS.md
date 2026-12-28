@@ -21,6 +21,10 @@ Soft evidence can **trigger a review** of an axiom (that is what a kill conditio
 Limits (es_budget, weight caps, cash floor, turnover cap) are **not** copied into the registry. A check reads them
 from policy, so there is one place to change a number.
 
+The edge-over-cost, costs-priced and tax-law-current checks read `tax_costs`, the section that `rfa-tax` writes. Edge
+over cost uses the same measure as the gate: the improvement over today's holdings, waived for a trade that brings
+the loss budget or the target mix back in line (`rfa/trade_case.py`).
+
 ## Pipeline position
 
 ```

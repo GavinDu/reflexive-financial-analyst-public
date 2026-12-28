@@ -19,6 +19,7 @@ from reflexive.research.final_target_risk import (
 )
 from rfa.constrain import apply as verify_constraints
 from rfa.gate_cost_presence import candidate_cost_receipt_gap
+from rfa.trade_case import improvement, repairs
 
 # Hypothesis or research probabilities are not validated risk-on alpha. A
 # caller-set calibration flag is not enough to treat them as approved.
@@ -217,6 +218,8 @@ def apply(doc: dict) -> dict:
     }
     classification = "unclassified"
     turnover: float | None = None
+    benefit: float | None = None
+    repaired: list[str] = []
     budget = allocation.get("es_budget")
     try:
         bounds = FinalTargetRiskPolicy.model_validate(configured)
@@ -347,17 +350,13 @@ def apply(doc: dict) -> dict:
                     raise ValueError("negative tax or trading cost")
                 if abs(all_in - math.fsum([estimated_tax, trading_cost])) > 0.01:
                     reasons.append("tax_cost_components_do_not_reconcile")
-                if all_in > 0:
-                    benefit = proposal.get(
-                        "expected_benefit", proposal.get("net_expected_return")
-                    )
-                    if benefit is None:
-                        raise ValueError("missing positive-cost economic benefit")
-                    expected = _number(benefit)
-                    if expected < 0:
-                        raise ValueError("negative projected economic benefit")
+                # A trade that puts a broken limit right is needed whatever it earns.
+                # Every other check on it still holds.
+                repaired = repairs(doc)
+                if all_in > 0 and not repaired:
+                    benefit = improvement(doc)
                     total = _number((doc.get("book") or {})["total_market_value"])
-                    benefit_notional = expected * total
+                    benefit_notional = benefit * total
                     required_notional = 2.0 * all_in
                     if not math.isfinite(benefit_notional) or not math.isfinite(
                         required_notional
@@ -395,6 +394,8 @@ def apply(doc: dict) -> dict:
         "reason_codes": sorted(set(reasons)) or ["independent_approval_required"],
         "es_budget": budget,
         "recomputed_turnover": turnover,
+        "expected_improvement": benefit,
+        "cost_hurdle_waived_for": repaired,
         "recomputed_cvar": screen["metrics"].get("empirical_cvar_loss"),
         "final_target_screen": screen,
         "scenario_source_truth_attested": False,

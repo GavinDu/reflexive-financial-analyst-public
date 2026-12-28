@@ -20,9 +20,9 @@ def _market_values(rows):
 
 def test_synthetic_portfolio_yaml_and_holdings_csv_reconcile():
     portfolio = yaml.safe_load(
-        (ROOT / "portfolio/portfolio.yaml").read_text(encoding="utf-8")
+        (ROOT / "examples/portfolio/portfolio.yaml").read_text(encoding="utf-8")
     )
-    with (ROOT / "portfolio/holdings.csv").open(newline="", encoding="utf-8") as source:
+    with (ROOT / "examples/portfolio/holdings.csv").open(newline="", encoding="utf-8") as source:
         holdings = list(csv.DictReader(source))
 
     yaml_rows = [
@@ -38,10 +38,10 @@ def test_synthetic_portfolio_yaml_and_holdings_csv_reconcile():
 
 def test_synthetic_tax_profile_matches_unverified_law_fixture():
     profile = yaml.safe_load(
-        (ROOT / "portfolio/tax_profile.yaml").read_text(encoding="utf-8")
+        (ROOT / "examples/portfolio/tax_profile.yaml").read_text(encoding="utf-8")
     )
     law = yaml.safe_load(
-        (ROOT / f"portfolio/tax_law/{profile['tax_year']}.yaml").read_text(
+        (ROOT / f"examples/portfolio/tax_law/{profile['tax_year']}.yaml").read_text(
             encoding="utf-8"
         )
     )
@@ -52,7 +52,7 @@ def test_synthetic_tax_profile_matches_unverified_law_fixture():
 
 
 def test_retained_question_runs_match_synthetic_liquid_book():
-    with (ROOT / "portfolio/holdings.csv").open(newline="", encoding="utf-8") as source:
+    with (ROOT / "examples/portfolio/holdings.csv").open(newline="", encoding="utf-8") as source:
         holdings = list(csv.DictReader(source))
     values = _market_values(holdings)
     total = sum(values.values())

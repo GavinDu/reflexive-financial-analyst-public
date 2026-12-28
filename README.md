@@ -1,6 +1,6 @@
 # Reflexive Financial Analyst
 
-**Demo data:** Bundled portfolio, tax and holdings files are fictional California examples, not personal records or investment recommendations.
+**Demo data:** The portfolio, tax and holdings files in `examples/portfolio/` are fictional California examples, not personal records or investment recommendations. Your own files go in `portfolio/`, which Git ignores, or in the folder that `RFA_PORTFOLIO_DIR` names.
 
 Soros-style reflexivity modeled as a state-dependent control system:
 
@@ -88,8 +88,8 @@ CVaR research solver without moving it into the daily production loop.
 
 The tax-and-costs layer adds `rfa-tax --mode prepare` before allocation and
 `rfa-tax --mode evaluate` before the gate. It loads versioned law data,
-tax-profile assumptions, and lot basis from `portfolio/`; it charges tax only
-on hypothetical sales, blocks sales with missing lot data, and keeps all
+tax-profile assumptions, and lot basis from your portfolio folder; it charges
+tax only on the gains of hypothetical sales, blocks sales with missing lot data, and keeps all
 outputs paper-only. See `docs/TAX_AND_COSTS.md`.
 
 After installing the project, the tools are available as console commands. In

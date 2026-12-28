@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from rfa import axioms, gate
-from rfa.tax import stage
+from rfa.tax import evaluate, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 REG = str(ROOT / "data/axioms/axioms.yaml")
@@ -168,22 +168,24 @@ def test_unledgered_candidate_makes_registry_invalid(tmp_path):
 
 
 # ---------- tax-linked axioms ----------
-def tax_doc(tmp_path, cost_ok=True):
+def tax_doc(tmp_path, cost_ok=True, year=2026, weights=(0.3, 0.7)):
     d = {"asof": "2026-11-08",
          "book": {"total_market_value": 100000.0, "positions": [
              {"ticker": "IAU", "market_value": 60000.0, "quantity": 600.0, "price": 100.0, "weight": 0.6},
              {"ticker": "CASH", "market_value": 40000.0, "quantity": 40000.0, "price": 1.0, "weight": 0.4}]},
          "policy": {"allocation": {"es_budget": 0.5, "alpha": 0.9}},
-         "strategic": {"assets": ["IAU", "CASH"], "mu": [0.0, 0.002]},
-         "proposal": {"status": "candidate", "assets": ["IAU", "CASH"], "weights": [0.3, 0.7],
-                      "cvar": 0.01, "turnover": 0.6}}
-    prof = tmp_path / "p.yaml"
-    prof.write_text(yaml.safe_dump({"filing_status": "single", "filing_status_confirmed": True,
-                                    "wages": [{"annual": 185000}]}))
+         "strategic": {"assets": ["IAU", "CASH"], "mu": [-0.002, 0.0]},
+         "proposal": {"status": "candidate", "assets": ["IAU", "CASH"], "weights": list(weights),
+                      "cvar": 0.01, "turnover": 0.6, "trading_cost": 0.0001}}
+    law = tmp_path / "law"
+    law.mkdir(exist_ok=True)
+    (law / f"{year}.yaml").write_text(yaml.safe_dump({"year": year, "asset_rates": {
+        "ordinary": 0.4, "long_term": 0.2, "gold_long_term": 0.3}}))
     lots = tmp_path / "l.csv"
-    lots.write_text("ticker,quantity,cost_per_unit,acquired,account\nIAU,600,50,2024-01-01,v\n")
-    d = stage.prepare(d, str(prof), str(lots))
-    return stage.evaluate(d, str(prof), str(lots)) if cost_ok else d
+    lots.write_text("ticker,quantity,cost_basis_per_unit,acquired_at,account,tax_character\n"
+                    "IAU,600,50,2024-01-01,v,long_term\n")
+    d = prepare(d, profile_path=tmp_path / "none.yaml", lots_path=lots, law_dir=law, year=year)
+    return evaluate(d) if cost_ok else d
 
 
 def test_edge_over_cost_axiom_blocks_and_gate_does_not_double_report(tmp_path):
@@ -195,15 +197,23 @@ def test_edge_over_cost_axiom_blocks_and_gate_does_not_double_report(tmp_path):
     assert "axiom_violation:A-EDGE-OVER-COST" in out["reason_codes"]
 
 
+def test_edge_over_cost_axiom_lets_a_needed_risk_cut_through(tmp_path):
+    d = tax_doc(tmp_path)
+    d["policy"]["allocation"]["es_budget"] = 0.05
+    d["scenarios"] = {"assets": ["IAU", "CASH"], "returns": [[-0.1, 0.0]] * 5 + [[0.01, 0.0]] * 15}
+    section = axioms.apply(d, REG, LED)["axioms"]
+    assert "A-EDGE-OVER-COST" not in ids(section)
+    assert "tail_loss_over_budget" in next(
+        c["detail"] for c in section["checked"] if c["id"] == "A-EDGE-OVER-COST")
+
+
 def test_unpriced_trade_is_blocked(tmp_path):
     d = tax_doc(tmp_path, cost_ok=False)
-    d["asof"] = "2026-11-08"
     assert "A-COSTS-PRICED" in ids(axioms.apply(d, REG, LED)["axioms"])
 
 
 def test_stale_tax_law_warns_only(tmp_path):
-    d = tax_doc(tmp_path)
-    d["tax"]["law"]["fallback"] = True
+    d = tax_doc(tmp_path, year=2025)
     s = axioms.apply(d, REG, LED)["axioms"]
     v = {x["id"]: x["severity"] for x in s["violations"]}
     assert v["A-TAX-LAW-CURRENT"] == "warn"

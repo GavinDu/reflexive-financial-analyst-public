@@ -11,6 +11,8 @@ from __future__ import annotations
 import math
 from copy import deepcopy
 
+from reflexive.research.target_mix import outside_band, target_bounds
+
 
 def _fraction(value: object) -> float:
     """Read a finite JSON number in [0, 1]; never text, bool or huge ints."""
@@ -64,6 +66,12 @@ def _reasons(doc: dict, assets: object, weights: object) -> list[str]:
             type(lp_caps) is not list or len(lp_caps) != len(assets)
         ):
             raise ValueError("malformed allocator caps")
+        if isinstance(allocation, dict) and allocation.get("target_weights") is not None:
+            low, high = target_bounds(
+                assets, allocation["target_weights"], allocation.get("target_band")
+            )
+            if outside_band(w, low, high):
+                reasons.append("target_band_breached")
         book = doc.get("book") or {}
         current = {
             p.get("ticker"): p.get("weight")

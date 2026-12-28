@@ -107,7 +107,7 @@ def test_gate_blocks_low_benefit_relative_to_all_in_cost():
             "status": "candidate",
             "cvar": 0.01,
             "turnover": 0.01,
-            "net_expected_return": 0.001,
+            "expected_benefit": 0.001,
         },
         "policy": {"allocation": {"es_budget": 0.05}},
         "tax_costs": {

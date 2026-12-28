@@ -133,7 +133,7 @@ def test_valid_owner_csv_direct_and_actual_cli_match_without_rewriting_input(tmp
     assert json.loads(run.stdout) == result
 
 
-def test_multi_account_same_symbol_is_preserved_for_later_independent_reconciliation(
+def test_multi_account_same_symbol_is_one_position_and_keeps_its_account_rows(
     tmp_path,
 ):
     source = tmp_path / "holdings.csv"
@@ -145,5 +145,13 @@ def test_multi_account_same_symbol_is_preserved_for_later_independent_reconcilia
         encoding="utf-8",
     )
     result = book({"schema": "rfa/1"}, holdings_file=str(source))["book"]
-    assert [r["ticker"] for r in result["positions"]].count("SPY") == 2
+    assert [(r["ticker"], r["market_value"], r["weight"]) for r in result["positions"]] == [
+        ("SPY", 1000.0, 0.5),
+        ("CASH", 1000.0, 0.5),
+    ]
+    assert [(r["ticker"], r["account"]) for r in result["account_positions"]] == [
+        ("SPY", "IRA"),
+        ("SPY", "taxable"),
+        ("CASH", "savings"),
+    ]
     assert result["total_market_value"] == pytest.approx(2000)

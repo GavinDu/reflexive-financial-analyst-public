@@ -147,7 +147,7 @@ def test_underspecified_total_cannot_hide_real_tax_and_trading(all_in):
 
 
 @pytest.mark.parametrize(
-    "benefit", [None, False, True, "", "0.02", -0.01, float("nan"), float("inf")]
+    "benefit", [None, False, True, "", "0.02", float("nan"), float("inf")]
 )
 def test_positive_cost_requires_valid_numeric_economic_benefit(benefit):
     doc = _document()
@@ -157,9 +157,10 @@ def test_positive_cost_requires_valid_numeric_economic_benefit(benefit):
     assert "invalid_tax_or_benefit_evidence" in out["reason_codes"]
 
 
-def test_twice_all_in_cost_compared_to_actual_nav_and_benefit():
+@pytest.mark.parametrize("benefit", [0.005, 0.0, -0.01])
+def test_twice_all_in_cost_compared_to_actual_nav_and_benefit(benefit):
     doc = _document()
-    doc["proposal"]["expected_benefit"] = 0.005
+    doc["proposal"]["expected_benefit"] = benefit
     out = gate(doc)["gate"]
     assert "benefit_less_than_2x_all_in_cost" in out["reason_codes"]
     assert out["research_risk_screen_passed"] is False

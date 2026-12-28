@@ -18,15 +18,59 @@ rfa-book
   -> rfa-brief
 ```
 
-`prepare` loads the versioned law file, tax profile, and tax lots. It adds `tax_costs.asset_rates` and blocks taxable sales when basis or acquisition dates are missing. `evaluate` prices the candidate proposal's hypothetical sales and trading costs before the gate.
+`prepare` loads the tax rates, the tax profile and the tax lots. It works out what selling each holding costs in tax and blocks sales whose lots are incomplete. `evaluate` prices the proposed sales, lot by lot, before the gate.
+
+There is one tax path: `rfa.tax.prepare` and `rfa.tax.evaluate`, which write `tax_costs`. The gate, the axioms and the brief all read that section.
 
 ## Inputs
 
-- `portfolio/tax_profile.yaml`: filing-status, jurisdiction, income, LLC, and other planning assumptions.
-- `portfolio/lots.csv`: one row per tax lot with ticker, quantity, cost basis per unit, acquisition date, and account.
-- `portfolio/tax_law/YYYY.yaml`: versioned rates and source/verification notes. Adding a new year is a new data file, not a code change.
+These files are yours and never belong in this public repository. The tools look in the folder named by `RFA_PORTFOLIO_DIR`, or in `portfolio/` when that is not set. Git ignores `portfolio/`. To start, copy the made-up sample files from `examples/portfolio/` and replace what is in them.
 
-The repository defaults intentionally contain unconfirmed items. The allocator may buy, but it will not sell a ticker in `sell_blocked_tickers` until required lot inputs are completed.
+- `holdings.csv`: one row for each holding in each account.
+- `portfolio.yaml`: the wider balance sheet and, if you want one, the target mix (below).
+- `lots.csv`: one row per tax lot, with the header `ticker,quantity,cost_basis_per_unit,acquired_at,account,tax_character`.
+- `tax_profile.yaml`: filing status, state, income and other planning assumptions.
+- `tax_law/YYYY.yaml`: rates for the year, with source and verification notes. A new year is a new file, not a code change.
+
+`rfa-tax --mode prepare --rates engine` works the rates out from the tax profile instead of reading `tax_law/`. It runs the full tax engine (`rfa/tax/engine.py`, federal and New Jersey, law in `data/tax/law/`) and takes the rate on the next dollar of each kind of gain. It refuses other states and lists every input it had to assume.
+
+## Tax on a sale
+
+Tax falls on the gain, not on the whole sale.
+
+- A lot held for more than a year gets the long-term rate, or the collectibles rate for gold funds. Other lots get the ordinary rate. A `by_ticker` rate in the law file covers both.
+- A sale takes the least-taxed lots first.
+- A loss is reported as `loss_not_counted` and never lowers the bill. Whether it can be used depends on the year's other gains and on purchases within 30 days.
+- Lots with `tax_character` `tax_advantaged` (an IRA or a 401(k)) are sold without tax. The allocator sees one position for each ticker, so it does not plan which account to trade in or whether cash can move between accounts.
+- When a ticker has no complete lots, or its lots don't add up to the shares held, its sales are blocked.
+- When the share count, the value or the decision date is unknown, the full rate is charged on the whole sale, as if the shares had cost nothing. `inputs_to_confirm` says so.
+
+`tax_costs.asset_rates` is the tax on one dollar of sale, averaged over selling the whole holding. Because the least-taxed lots go first, that is never too low for a smaller sale. `evaluate` then prices the exact sale from `tax_costs.sale_lots`.
+
+## One position for each ticker
+
+`rfa-book` adds up the accounts that hold a ticker, so every later stage sees one position. `book.account_positions` keeps the row of each account. If a quantity or value is unknown in one account, the total is unknown.
+
+## Target mix
+
+Without a target mix the strategic prior is only today's holdings, and nothing pulls the portfolio toward a plan. You set the mix and the band in the policy file; neither has a default:
+
+```yaml
+allocation:
+  target_weights: {FUND_A: 0.60, FUND_B: 0.30, CASH: 0.10}
+  target_band: 0.05
+```
+
+- Every held ticker must be listed. A weight of 0 means "sell it".
+- A listed ticker that isn't held yet gets an empty position, so it can be bought. The scenarios need a column for it, after the held tickers.
+- Inside the bands nothing has to trade. Outside them the allocator takes the cheapest trade back to the edge of the band.
+- If the mix can't be reached, the reason is given: `invalid_target_mix`, `target_mix_breaks_hard_limits`, `target_mix_needs_a_blocked_sale` or `target_mix_needs_more_turnover`.
+
+The daily report reads the same two keys from the top level of `portfolio.yaml`.
+
+## Cash interest
+
+Expected returns (`mu`) are measured over the interest that cash earns. So `CASH` is always 0 there, and a fund's figure is what it adds over cash. In the daily forecast of the portfolio's return, cash earns a stated monthly rate; the ledger keeps that rate, and scoring counts the same one.
 
 ## Allocator behavior
 
@@ -40,6 +84,17 @@ Tax costs are charged against `sell_i`, not against purchases. Existing constrai
 
 ## Gate behavior
 
-For a candidate proposal, the evaluation records estimated tax, trading cost, all-in cost, and blocked sales. The gate blocks a trade when expected benefit is below `2 * all_in_cost`. A proposal marked as required to repair a risk-budget violation may be exempt from that benefit hurdle, but it remains subject to ES, turnover, hard constraints, and human review.
+For a candidate proposal, the evaluation records estimated tax, trading cost, all-in cost and blocked sales. The gate blocks a trade whose benefit is below `2 * all_in_cost`.
+
+The benefit is the improvement over today's holdings: expected return times the change in weights (`gate.expected_improvement`). The level of return the portfolio already has is not a benefit of the trade. The gate works the improvement out from the strategic stage and refuses a stated figure that differs.
+
+Two kinds of trade are needed whatever they earn, so this comparison is waived for them (`gate.cost_hurdle_waived_for`):
+
+- `tail_loss_over_budget`: today's holdings lose more in the bad scenarios than `es_budget`, and the proposal is back inside it.
+- `outside_target_mix`: today's holdings are outside the target mix's bands, and the proposal is inside them.
+
+The gate works both out itself. A `risk_budget_repair` flag on the proposal waives nothing. Every other check still holds, including the loss budget, turnover, hard limits and human review.
+
+The final risk check has no tolerance. The allocator therefore solves a hair inside the loss budget and the turnover cap, removes the solver's rounding noise from the weights, and works out every figure from those final weights.
 
 All outputs remain paper-only. Rates and legal classifications must be independently verified before use for a real tax decision.

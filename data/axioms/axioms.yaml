@@ -107,7 +107,7 @@ axioms:
     priority: 3
     severity: block
     check: {name: edge_over_cost}
-    mechanism: Net return = gross return - trading cost - tax. Estimated edge is noisy, so require a multiple of cost (gate.min_benefit_to_cost); risk-reducing trades are exempt.
+    mechanism: Net return = gross return - trading cost - tax. Estimated edge is noisy, so require a multiple of cost (gate.min_benefit_to_cost); a trade that restores the loss budget or the target mix is exempt.
     source: net-return identity; Garleanu & Pedersen (2013) on trading-cost-aware portfolios
     review_by: 2027-11-10
 

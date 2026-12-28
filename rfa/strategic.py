@@ -1,9 +1,16 @@
-"""Generate a conservative strategic prior; this is not a return forecast."""
+"""Generate a conservative strategic prior; this is not a return forecast.
+
+The prior is your long-term target mix (``policy.allocation.target_weights``) when you have
+set one. Without one it is only today's holdings, so nothing pulls the portfolio anywhere;
+``prior_source`` says which it is. Expected returns (``mu``) are measured over cash interest.
+"""
 
 from __future__ import annotations
 
 import math
 from copy import deepcopy
+
+from reflexive.research.target_mix import target_bounds
 
 
 def apply(doc: dict) -> dict:
@@ -43,10 +50,16 @@ def apply(doc: dict) -> dict:
     )
     if len(mu) != len(assets):
         raise ValueError("policy allocation mu must match strategic asset count")
-    prior = {a: 0.0 for a in assets}
+    current = {a: 0.0 for a in assets}
     for p in positions:
-        if p.get("ticker") in prior:
-            prior[p["ticker"]] = float(p.get("weight") or 0.0)
+        if p.get("ticker") in current:
+            # Adds up, should a hand-written book list a fund once for each account.
+            current[p["ticker"]] += float(p.get("weight") or 0.0)
+    prior, source = current, "current_holdings"
+    if allocation.get("target_weights") is not None:
+        target_bounds(assets, allocation["target_weights"], allocation.get("target_band"))
+        target = {k.strip().upper(): v for k, v in allocation["target_weights"].items()}
+        prior, source = {a: float(target[a]) for a in assets}, "target_mix"
     tilt = float(allocation.get("liability_tilt", 0.0) or 0.0)
     reason_codes = []
     if liability_ratio:
@@ -56,6 +69,8 @@ def apply(doc: dict) -> dict:
     out["strategic"] = {
         "assets": assets,
         "prior_weights": prior,
+        "prior_source": source,
+        "current_weights": current,
         "mu": [x * governor for x in mu],
         "governor": governor,
         "liability_ratio": liability_ratio,

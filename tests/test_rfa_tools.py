@@ -66,7 +66,7 @@ def test_end_to_end_json_pipe(tmp_path):
         },
     }
     book = subprocess.run(
-        [sys.executable, "scripts/rfa-book", "--holdings", "portfolio/holdings.csv"],
+        [sys.executable, "scripts/rfa-book", "--holdings", "examples/portfolio/holdings.csv"],
         cwd=ROOT,
         input=json.dumps(doc),
         text=True,

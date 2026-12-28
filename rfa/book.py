@@ -119,6 +119,80 @@ def _read_portfolio(path: str | Path) -> dict[str, Any]:
     return value
 
 
+def _total(values: list[float | None]) -> float | None:
+    """The sum, or None when any part of it is unknown."""
+    if any(value is None for value in values):
+        return None
+    total = math.fsum(values)
+    if not math.isfinite(total):
+        raise ValueError("book position total overflow")
+    return total
+
+
+def combine_accounts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row for each ticker, adding up the accounts that hold it.
+
+    The allocation works on the whole portfolio, so a fund held in two accounts is one
+    position. A quantity or value that is unknown in one account leaves the total unknown.
+    """
+    by_ticker: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_ticker.setdefault(row["ticker"], []).append(row)
+    out = []
+    for held in by_ticker.values():
+        combined = dict(held[0])
+        if len(held) > 1:
+            quantities = [row.get("quantity") for row in held]
+            quantity = _total(quantities)
+            costs = [
+                None if q is None or row.get("cost_basis") is None
+                else q * row["cost_basis"]
+                for q, row in zip(quantities, held)
+            ]
+            cost = _total(costs)
+            accounts = {row.get("account") for row in held}
+            notes = [row["notes"] for row in held if row.get("notes")]
+            combined.update(
+                {
+                    "quantity": quantity,
+                    "cost_basis": cost / quantity if cost is not None and quantity else None,
+                    "market_value": _total([row.get("market_value") for row in held]),
+                    "account": accounts.pop() if len(accounts) == 1 else None,
+                    "notes": "; ".join(dict.fromkeys(notes)) or None,
+                }
+            )
+        out.append(combined)
+    return out
+
+
+def add_targets_not_held(
+    book: dict[str, Any], target_weights: dict[str, Any]
+) -> dict[str, Any]:
+    """Give each target ticker that isn't held an explicit empty position.
+
+    Later stages refuse an asset that the book doesn't list, so buying something new needs
+    a row that says none of it is held today.
+    """
+    positions = list(book["positions"])
+    held = {row.get("ticker") for row in positions if isinstance(row, dict)}
+    for name in target_weights:
+        ticker = _ticker(name)
+        if ticker not in held:
+            positions.append(
+                {
+                    "ticker": ticker,
+                    "quantity": 0.0,
+                    "cost_basis": None,
+                    "market_value": 0.0,
+                    "account": None,
+                    "notes": "in the target mix, not held yet",
+                    "price": None,
+                    "weight": 0.0,
+                }
+            )
+    return {**book, "positions": positions}
+
+
 def apply(
     doc: dict[str, Any],
     holdings_file: str | None = None,
@@ -157,7 +231,7 @@ def apply(
         if not isinstance(prices, dict):
             raise TypeError("prices file must be a mapping of ticker to price")
     total = 0.0
-    positions = []
+    account_rows = []
     for row in holdings:
         ticker = row["ticker"]
         px = _number(prices.get(ticker)) if prices else None
@@ -173,10 +247,11 @@ def apply(
             raise ValueError("book derived position value overflow")
         position = dict(row)
         position.update({"quantity": qty, "market_value": mv, "price": px})
-        positions.append(position)
+        account_rows.append(position)
         total += mv or 0.0
         if not math.isfinite(total):
             raise ValueError("book total market value overflow")
+    positions = combine_accounts(account_rows)
     for position in positions:
         position["weight"] = (
             position["market_value"] / total
@@ -187,6 +262,8 @@ def apply(
     value = {
         "asof": doc.get("asof") or portfolio.get("asof"),
         "positions": positions,
+        # The same holdings with a row for each account.
+        "account_positions": account_rows,
         "liabilities": liabilities,
         "total_market_value": total,
         "source": {
