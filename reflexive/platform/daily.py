@@ -36,7 +36,6 @@ from data_loader.provenance_lineage import (
     check_sources_from_uses,
     summarize_lineage,
 )
-
 from rfa.portfolio_files import portfolio_file
 
 from ..bayes.investigate.store import Store

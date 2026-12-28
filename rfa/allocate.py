@@ -214,6 +214,8 @@ def apply(doc: dict) -> dict:
                 raise ValueError("scenario price return below minus 100 percent")
             if cash_idx is not None and abs(values[cash_idx]) > 1e-14:
                 raise ValueError("fabricated base currency CASH price return")
+            if cash_idx is not None:
+                values[cash_idx] = 0.0  # drops rounding noise, which the check above allows
             scenario_rows.append(values)
     except (ValueError, OverflowError, TypeError):
         out["proposal"] = {

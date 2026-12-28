@@ -122,7 +122,8 @@ def test_csv_inclusive_row_boundary_accepts_finite_book(tmp_path):
         "ticker,quantity,market_value\n" + "SPY,1,1\n" * MAX_HOLDINGS_CSV_ROWS,
     )
     result = book(DOCUMENT, holdings_file=str(path))
-    assert len(result["book"]["positions"]) == MAX_HOLDINGS_CSV_ROWS
+    assert len(result["book"]["account_positions"]) == MAX_HOLDINGS_CSV_ROWS
+    assert [p["quantity"] for p in result["book"]["positions"]] == [MAX_HOLDINGS_CSV_ROWS]
     assert result["book"]["total_market_value"] == pytest.approx(10_000)
 
 

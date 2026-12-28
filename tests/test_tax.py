@@ -15,7 +15,14 @@ from rfa.tax.engine import (
     net_capital,
 )
 from rfa.tax.law import LawError, bracket_tax, load_law
-from rfa.tax.lots import Lot, held_lots, holding_term, plan_sale, sale_tax, wash_sale_flag
+from rfa.tax.lots import (
+    Lot,
+    held_lots,
+    holding_term,
+    plan_sale,
+    sale_tax,
+    wash_sale_flag,
+)
 from rfa.tax.planning import entity_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
