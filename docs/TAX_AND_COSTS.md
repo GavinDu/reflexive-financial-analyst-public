@@ -66,7 +66,23 @@ allocation:
 - Inside the bands nothing has to trade. Outside them the allocator takes the cheapest trade back to the edge of the band.
 - If the mix can't be reached, the reason is given: `invalid_target_mix`, `target_mix_breaks_hard_limits`, `target_mix_needs_a_blocked_sale` or `target_mix_needs_more_turnover`.
 
-The daily report reads the same two keys from the top level of `portfolio.yaml`.
+### Pull toward the mix (optional)
+
+On its own the band is all-or-nothing. Any view worth more than the trading cost takes a fund to the edge of its band: a view of 0.25% a year moves it as far as one of 5%. With no view at all, every mix inside the bands scores the same, so the result is whichever corner the solver reaches first. `target_pull` makes the answer graded:
+
+```yaml
+allocation:
+  target_weights: {FUND_A: 0.60, FUND_B: 0.30, CASH: 0.10}
+  target_band: 0.05
+  target_pull: 0.02
+```
+
+- It is a charge for being away from the target, in expected return a year, like `mu`. Each side of the band is split into five steps. The first step is free (drift there never pays for a trade). Each later step costs more, up to `target_pull` at the edge.
+- A view moves a fund out until the next step costs more than the view is worth. So a view of half the pull goes about half way, and a view equal to the pull reaches the edge.
+- With no view, the weights end up within one step (a fifth of the band) of the target.
+- It needs `target_weights` and `target_band`. Without it, the band works as above.
+
+The daily report reads `target_weights` and `target_band` from the top level of `portfolio.yaml`; it does not use `target_pull` yet.
 
 ## Cash interest
 
