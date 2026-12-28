@@ -1,7 +1,8 @@
 """The Python versions of rules that now live only in the Rust core.
 
 Only tests use them. They keep the results behind the evidence fingerprints on file, so a
-change in Rust that moves even the last digit of a result shows up here.
+change in Rust that moves even the last digit of a result shows up here. The statistics
+that use a logarithm, a power or the bell curve match up to that last digit only.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import math
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from itertools import pairwise
+from statistics import NormalDist
 from typing import Any
 
 import numpy as np
@@ -19,6 +21,7 @@ from reflexive.exploration.compare import ProductionComparison
 from reflexive.exploration.conditions import ConditionBucket
 from reflexive.exploration.contracts import EvidenceKind
 from reflexive.exploration.verdict import Decision
+from reflexive.research.final_target_risk import FinalTargetRiskPolicy
 from reflexive.research.model_training import ModelExposure
 from reflexive.research.papers.fates import (
     Assessment,
@@ -29,6 +32,9 @@ from reflexive.research.papers.fates import (
 from reflexive.research.skill_checks import _next_session
 from rfa.bayes import _numeric, _source_family
 from rfa.tax.lots import Lot
+
+EULER_GAMMA = 0.5772156649015329
+_N = NormalDist()
 
 
 def portfolio_series(weights: pd.DataFrame, close: pd.DataFrame
@@ -193,6 +199,179 @@ def paired_at_most(x: np.ndarray, y: np.ndarray, statistic, starts: np.ndarray, 
         value = statistic(x[idx], y[idx])
         count += not math.isfinite(value) or value <= tol
     return count
+
+
+def sharpe_moments(returns: Sequence[float]) -> dict:
+    """Per-period Sharpe, sample size, skew and (non-excess) kurtosis."""
+    r = np.asarray(returns, dtype=float)
+    n = len(r)
+    if n < 3:
+        return {"sharpe": math.nan, "n": n, "skew": math.nan, "kurtosis": math.nan}
+    mu = float(r.mean())
+    sd = float(r.std(ddof=1))
+    if sd == 0.0:
+        return {"sharpe": math.nan, "n": n, "skew": 0.0, "kurtosis": 3.0}
+    z = (r - mu) / float(r.std(ddof=0))
+    return {
+        "sharpe": mu / sd,
+        "n": n,
+        "skew": float((z**3).mean()),
+        "kurtosis": float((z**4).mean()),
+    }
+
+
+def probabilistic_sharpe_ratio(
+    sharpe: float, benchmark: float, n: int, skew: float, kurtosis: float
+) -> float:
+    """P(true per-period Sharpe > benchmark). NaN inputs give 0.0 (fail closed)."""
+    vals = (sharpe, benchmark, skew, kurtosis)
+    if n < 3 or any(not math.isfinite(v) for v in vals):
+        return 0.0
+    denom = 1.0 - skew * sharpe + (kurtosis - 1.0) / 4.0 * sharpe**2
+    if denom <= 0.0:
+        return 0.0
+    z = (sharpe - benchmark) * math.sqrt(n - 1) / math.sqrt(denom)
+    return float(_N.cdf(z))
+
+
+def expected_max_sharpe(n_trials: int, sharpe_variance: float) -> float:
+    """Expected maximum per-period Sharpe among ``n_trials`` null trials."""
+    if type(n_trials) is not int or n_trials < 1:
+        raise ValueError("n_trials must be a positive integer")
+    if not math.isfinite(sharpe_variance) or sharpe_variance < 0:
+        raise ValueError("sharpe_variance must be finite and non-negative")
+    if n_trials == 1:
+        return 0.0
+    a = _N.inv_cdf(1.0 - 1.0 / n_trials)
+    b = _N.inv_cdf(1.0 - 1.0 / (n_trials * math.e))
+    return math.sqrt(sharpe_variance) * ((1 - EULER_GAMMA) * a + EULER_GAMMA * b)
+
+
+def trial_sharpe_variance(trial_sharpes: Sequence[float], n_obs: int) -> float:
+    """Variance of Sharpe across trials, floored at the null sampling variance.
+
+    With few recorded trials the sample variance is unreliable and can be
+    near zero, which would make the deflation vanish. Under the null the
+    estimated per-period Sharpe has variance about 1/n_obs, so that is the
+    floor.
+    """
+    if n_obs < 2:
+        raise ValueError("n_obs must be at least 2")
+    floor = 1.0 / n_obs
+    vals = [float(s) for s in trial_sharpes if math.isfinite(float(s))]
+    if len(vals) < 2:
+        return floor
+    return max(float(np.var(vals, ddof=1)), floor)
+
+
+def overlay_growth_gap(x: np.ndarray, c: np.ndarray, margin_daily: float) -> float:
+    """Mean daily log growth of the overlay minus the vol-matched comparator, plus the margin."""
+    kc = matched(x, c)
+    if kc is None:
+        return math.nan
+    return float(np.mean(np.log1p(x) - np.log1p(kc))) + margin_daily
+
+
+def expected_shortfall(r: np.ndarray, level: float) -> float:
+    k = max(round((1 - level) * len(r)), 1)
+    return float(-np.sort(r)[:k].mean()) if len(r) else math.nan
+
+
+def scenario_cvar_loss(
+    scenario_returns: np.ndarray, weights: np.ndarray, alpha: float = 0.95
+) -> float:
+    """Positive CVaR of portfolio losses under a joint scenario matrix.
+
+    For each scenario: loss = -(asset_returns @ final_portfolio_weights).
+    Unlike a normal-model VaR, this keeps whatever tail dependence and shocks
+    the supplied scenarios contain. It does NOT certify that the scenario
+    generator is representative or point-in-time safe.
+    """
+    r = np.asarray(scenario_returns, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    if (
+        r.ndim != 2
+        or w.ndim != 1
+        or r.shape[0] == 0
+        or r.shape[1] != len(w)
+        or not np.isfinite(r).all()
+        or not np.isfinite(w).all()
+        or not 0 < alpha < 1
+    ):
+        raise ValueError("invalid CVaR scenario matrix, weights, or alpha")
+    # Finite inputs are not proof of finite portfolio products, quantile
+    # interpolation or tail sums. A NaN CVaR would defeat cvar > budget checks.
+    try:
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            losses = -(r @ w)
+            if not np.isfinite(losses).all():
+                raise ValueError("nonfinite scenario portfolio losses")
+            threshold = float(np.quantile(losses, alpha))
+            result = threshold + float(
+                np.maximum(losses - threshold, 0.0).mean() / (1 - alpha)
+            )
+    except FloatingPointError as exc:
+        raise ValueError("scenario CVaR numeric overflow") from exc
+    if not np.isfinite(result):
+        raise ValueError("scenario CVaR must remain finite")
+    return result
+
+
+def tail_loss(losses: list[float], confidence: float) -> float:
+    """Equal-probability discrete CVaR with a fractional boundary scenario.
+
+    Worst losses are descending, and the worst (1-confidence) probability
+    mass receives an exact fractional share of the boundary observation.
+    The risk metric is floored at zero: uniformly profitable scenarios are
+    not treated as a negative budget that can offset other missing risks.
+    """
+    ordered = sorted(losses, reverse=True)
+    mass = len(ordered) * (1.0 - confidence)
+    whole = math.floor(mass)
+    remaining = mass - whole
+    # Scale by the largest absolute observed tail loss BEFORE dividing by
+    # probability mass. Direct raw tail sums can overflow even when their
+    # average is finite, while dividing tiny subnormal losses by mass first
+    # can silently underflow a genuine nonzero risk to zero.
+    boundary = ordered[:whole]
+    if remaining:
+        boundary = [*boundary, ordered[whole]]
+    scale = max((abs(loss) for loss in boundary), default=0.0)
+    if scale == 0.0:
+        return 0.0
+    contributions = [(loss / scale) / mass for loss in ordered[:whole]]
+    if remaining:
+        contributions.append((remaining / mass) * (ordered[whole] / scale))
+    result = scale * math.fsum(contributions)
+    if not math.isfinite(result):
+        raise ValueError("unrepresentable discrete CVaR")
+    return max(0.0, result)
+
+
+def target_risk(ws: list[float], cash_idx: int, losses: list[float], reported: float | None,
+                policy: FinalTargetRiskPolicy) -> tuple:
+    gross = math.fsum(abs(x) for x in ws)
+    cash = ws[cash_idx]
+    largest = max((abs(w) for i, w in enumerate(ws) if i != cash_idx), default=0.0)
+    reasons = []
+    if math.fsum(ws) != 1.0:
+        reasons.append("weights_not_fully_funded")
+    if any(x < 0.0 for x in ws):
+        reasons.append("short_positions_not_supported")
+    if cash < policy.min_cash_weight or cash < 0:
+        reasons.append("cash_floor_breached")
+    if gross > policy.max_gross_leverage:
+        reasons.append("gross_leverage_limit_breached")
+    if largest > policy.max_single_risky_weight:
+        reasons.append("concentration_limit_breached")
+    if len(losses) < policy.min_scenarios:
+        reasons.append("too_few_scenarios")
+    cvar = tail_loss(losses, policy.tail_confidence)
+    if cvar > policy.max_scenario_cvar_loss:
+        reasons.append("empirical_cvar_budget_breached")
+    if reported is not None and (reported < 0 or reported != cvar):
+        reasons.append("reported_cvar_mismatch")
+    return gross, cash, largest, cvar, reasons
 
 
 def simulate(rv, pv, flags, traded, cost_bps, borrow_bps, risk_free,

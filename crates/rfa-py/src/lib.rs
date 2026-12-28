@@ -555,6 +555,137 @@ fn slides(
     rfa_core::slides(&to_vec_2d(&weights), &to_vec_2d(&returns), m, &offsets).map_err(err)
 }
 
+#[pyfunction]
+fn overlay_growth_gap(
+    x: PyReadonlyArray1<f64>,
+    c: PyReadonlyArray1<f64>,
+    margin_daily: f64,
+) -> f64 {
+    rfa_core::overlay_growth_gap(&to_vec_1d(&x), &to_vec_1d(&c), margin_daily)
+}
+
+/// Sharpe ratio per period, skew, kurtosis.
+#[pyfunction]
+fn sharpe_moments(returns: PyReadonlyArray1<f64>) -> (f64, f64, f64) {
+    let m = rfa_core::sharpe_moments(&to_vec_1d(&returns));
+    (m.sharpe, m.skew, m.kurtosis)
+}
+
+#[pyfunction]
+fn probabilistic_sharpe_ratio(
+    sharpe: f64,
+    benchmark: f64,
+    n: usize,
+    skew: f64,
+    kurtosis: f64,
+) -> f64 {
+    let moments = rfa_core::Moments {
+        sharpe,
+        skew,
+        kurtosis,
+    };
+    rfa_core::probabilistic_sharpe_ratio(&moments, benchmark, n)
+}
+
+#[pyfunction]
+fn expected_max_sharpe(n_trials: usize, sharpe_variance: f64) -> PyResult<f64> {
+    rfa_core::expected_max_sharpe(n_trials, sharpe_variance).map_err(err)
+}
+
+#[pyfunction]
+fn trial_sharpe_variance(sharpes: Vec<f64>, n_obs: usize) -> PyResult<f64> {
+    rfa_core::trial_sharpe_variance(&sharpes, n_obs).map_err(err)
+}
+
+#[pyfunction]
+fn correlation(a: PyReadonlyArray1<f64>, b: PyReadonlyArray1<f64>) -> PyResult<Option<f64>> {
+    rfa_core::correlation(&to_vec_1d(&a), &to_vec_1d(&b)).map_err(err)
+}
+
+/// Daily gain in log growth, and the final values: main, blended, their ratio.
+type PyBookGrowth<'py> = (Bound<'py, PyArray1<f64>>, f64, f64, f64);
+
+#[pyfunction]
+fn book_growth<'py>(
+    py: Python<'py>,
+    blended: PyReadonlyArray1<f64>,
+    main: PyReadonlyArray1<f64>,
+) -> PyResult<Option<PyBookGrowth<'py>>> {
+    let growth = rfa_core::book_growth(&to_vec_1d(&blended), &to_vec_1d(&main)).map_err(err)?;
+    Ok(growth.map(|g| (g.daily_gain.into_pyarray(py), g.main, g.blended, g.ratio)))
+}
+
+#[pyfunction]
+fn annual_log_growth(returns: PyReadonlyArray1<f64>) -> Option<f64> {
+    rfa_core::annual_log_growth(&to_vec_1d(&returns))
+}
+
+#[pyfunction]
+fn downside_semivariance(returns: PyReadonlyArray1<f64>) -> f64 {
+    rfa_core::downside_semivariance(&to_vec_1d(&returns))
+}
+
+#[pyfunction]
+fn expected_shortfall(returns: PyReadonlyArray1<f64>, level: f64) -> f64 {
+    rfa_core::expected_shortfall(&to_vec_1d(&returns), level)
+}
+
+#[pyfunction]
+fn scenario_cvar_loss(
+    scenarios: PyReadonlyArray2<f64>,
+    weights: PyReadonlyArray1<f64>,
+    alpha: f64,
+) -> PyResult<f64> {
+    rfa_core::scenario_cvar_loss(&to_vec_2d(&scenarios), &to_vec_1d(&weights), alpha).map_err(err)
+}
+
+#[pyfunction]
+fn scenario_losses(weights: Vec<f64>, cash: usize, scenarios: Vec<Vec<f64>>) -> PyResult<Vec<f64>> {
+    rfa_core::scenario_losses(&weights, cash, &scenarios).map_err(err)
+}
+
+#[pyfunction]
+fn tail_loss(losses: Vec<f64>, confidence: f64) -> PyResult<f64> {
+    rfa_core::tail_loss(&losses, confidence).map_err(err)
+}
+
+/// Gross leverage, cash, largest position, tail loss, broken limits.
+type PyTargetRisk = (f64, f64, f64, Option<f64>, Vec<&'static str>);
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (weights, cash, losses, reported, *, min_cash, max_single, max_gross,
+                    max_tail_loss, tail_confidence, min_scenarios))]
+fn target_risk(
+    weights: Vec<f64>,
+    cash: usize,
+    losses: Vec<f64>,
+    reported: Option<f64>,
+    min_cash: f64,
+    max_single: f64,
+    max_gross: f64,
+    max_tail_loss: f64,
+    tail_confidence: f64,
+    min_scenarios: usize,
+) -> PyResult<PyTargetRisk> {
+    let limits = rfa_core::RiskLimits {
+        min_cash,
+        max_single,
+        max_gross,
+        max_tail_loss,
+        tail_confidence,
+        min_scenarios,
+    };
+    let risk = rfa_core::target_risk(&weights, cash, &losses, reported, &limits).map_err(err)?;
+    Ok((
+        risk.gross,
+        risk.cash,
+        risk.largest,
+        risk.tail_loss,
+        risk.breaches,
+    ))
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -572,6 +703,20 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vol_match, m)?)?;
     m.add_function(wrap_pyfunction!(matched, m)?)?;
     m.add_function(wrap_pyfunction!(overlay_downside_gain, m)?)?;
+    m.add_function(wrap_pyfunction!(overlay_growth_gap, m)?)?;
+    m.add_function(wrap_pyfunction!(sharpe_moments, m)?)?;
+    m.add_function(wrap_pyfunction!(probabilistic_sharpe_ratio, m)?)?;
+    m.add_function(wrap_pyfunction!(expected_max_sharpe, m)?)?;
+    m.add_function(wrap_pyfunction!(trial_sharpe_variance, m)?)?;
+    m.add_function(wrap_pyfunction!(correlation, m)?)?;
+    m.add_function(wrap_pyfunction!(book_growth, m)?)?;
+    m.add_function(wrap_pyfunction!(annual_log_growth, m)?)?;
+    m.add_function(wrap_pyfunction!(downside_semivariance, m)?)?;
+    m.add_function(wrap_pyfunction!(expected_shortfall, m)?)?;
+    m.add_function(wrap_pyfunction!(scenario_cvar_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(scenario_losses, m)?)?;
+    m.add_function(wrap_pyfunction!(tail_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(target_risk, m)?)?;
     m.add_function(wrap_pyfunction!(fate, m)?)?;
     m.add_function(wrap_pyfunction!(explore_decision, m)?)?;
     m.add_function(wrap_pyfunction!(bayes_update, m)?)?;

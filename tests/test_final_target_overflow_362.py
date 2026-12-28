@@ -11,9 +11,9 @@ import pytest
 
 from reflexive.research.final_target_risk import (
     FinalTargetRiskPolicy,
-    _tail_cvar,
     assess_final_target,
 )
+from rfa_core import native as _native
 
 UTC = '2026-11-12T12:00:00Z'
 
@@ -107,7 +107,7 @@ def test_reported_fictitious_zero_cvar_does_not_override_recomputed_giant_tail()
 
 def test_mass_normalization_avoids_overflow_at_fractional_boundary():
     losses = [1.6e308, 1.5e308] + [0.0] * 38
-    value = _tail_cvar(losses, 0.9625)  # mass=1.5 observations
+    value = _native.tail_loss(losses, 0.9625)  # mass=1.5 observations
     with localcontext() as ctx:
         ctx.prec = 70
         expected = (Decimal('1.6e308') + Decimal('0.5') * Decimal('1.5e308')) / Decimal('1.5')
@@ -118,7 +118,7 @@ def test_mass_normalization_avoids_overflow_at_fractional_boundary():
 @pytest.mark.parametrize('alpha', [0.8, 0.9, 0.95, 0.9625, 0.999])
 def test_stable_tail_average_never_grows_above_max_finite_loss(alpha):
     losses = [1.3e308, 1e308] + [-1e308] * 38
-    answer = _tail_cvar(losses, alpha)
+    answer = _native.tail_loss(losses, alpha)
     assert math.isfinite(answer)
     assert 0 <= answer <= max(losses)
     # independently bound conservative price-risk arithmetic to source magnitudes
@@ -126,13 +126,13 @@ def test_stable_tail_average_never_grows_above_max_finite_loss(alpha):
 
 
 def test_all_profitable_scenarios_continue_to_floor_cvar_at_zero():
-    assert _tail_cvar([-1e308] * 100, 0.95) == 0.0
+    assert _native.tail_loss([-1e308] * 100, 0.95) == 0.0
 
 
 def test_original_fractional_cvar_ordinary_regression_is_preserved():
     losses = [.5, .2] + [0.0] * 38
-    assert _tail_cvar(losses, 0.9625) == pytest.approx(.4)
-    assert _tail_cvar([.06] * 40, .95) == pytest.approx(.06)
+    assert _native.tail_loss(losses, 0.9625) == pytest.approx(.4)
+    assert _native.tail_loss([.06] * 40, .95) == pytest.approx(.06)
 
 
 def test_legitimate_cash_funded_source_remains_only_numeric_screen():

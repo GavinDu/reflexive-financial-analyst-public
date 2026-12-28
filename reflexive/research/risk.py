@@ -22,6 +22,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from rfa_core import native as _native
+
 from .backtest import backtest_from_returns
 
 
@@ -37,32 +39,9 @@ def scenario_cvar_loss(
     """
     r = np.asarray(scenario_returns, dtype=float)
     w = np.asarray(weights, dtype=float)
-    if (
-        r.ndim != 2
-        or w.ndim != 1
-        or r.shape[0] == 0
-        or r.shape[1] != len(w)
-        or not np.isfinite(r).all()
-        or not np.isfinite(w).all()
-        or not 0 < alpha < 1
-    ):
+    if r.ndim != 2 or w.ndim != 1 or r.shape[1] != len(w):
         raise ValueError("invalid CVaR scenario matrix, weights, or alpha")
-    # Finite inputs are not proof of finite portfolio products, quantile
-    # interpolation or tail sums. A NaN CVaR would defeat cvar > budget checks.
-    try:
-        with np.errstate(over="raise", invalid="raise", divide="raise"):
-            losses = -(r @ w)
-            if not np.isfinite(losses).all():
-                raise ValueError("nonfinite scenario portfolio losses")
-            threshold = float(np.quantile(losses, alpha))
-            result = threshold + float(
-                np.maximum(losses - threshold, 0.0).mean() / (1 - alpha)
-            )
-    except FloatingPointError as exc:
-        raise ValueError("scenario CVaR numeric overflow") from exc
-    if not np.isfinite(result):
-        raise ValueError("scenario CVaR must remain finite")
-    return result
+    return _native.scenario_cvar_loss(r, w, alpha)
 
 
 def _drawdown(equity: pd.Series) -> pd.Series:

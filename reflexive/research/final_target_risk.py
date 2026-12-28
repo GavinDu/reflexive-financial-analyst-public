@@ -2,6 +2,7 @@
 
 This evaluates local supplied numeric inputs only. It neither trusts forecast
 claims nor attests scenario/quote provenance, and can never approve an order.
+The inputs are checked here; the losses and the limits are worked out in the Rust core.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from unicodedata import normalize
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from reflexive.research._clock_precision import require_microsecond_clock
+from rfa_core import native as _native
 
 # Resource admission bounds for the public synchronous risk API, NOT trading
 # limits, empirical risk calibration, or a promise about Python memory usage.
@@ -71,37 +73,6 @@ def _number(value: object) -> float:
     if not math.isfinite(result):
         raise ValueError("numeric evidence must be finite")
     return result
-
-
-def _tail_cvar(losses: list[float], confidence: float) -> float:
-    """Equal-probability discrete CVaR with a fractional boundary scenario.
-
-    Worst losses are descending, and the worst (1-confidence) probability
-    mass receives an exact fractional share of the boundary observation.
-    The risk metric is floored at zero: uniformly profitable scenarios are
-    not treated as a negative budget that can offset other missing risks.
-    """
-    ordered = sorted(losses, reverse=True)
-    mass = len(ordered) * (1.0 - confidence)
-    whole = math.floor(mass)
-    remaining = mass - whole
-    # Scale by the largest absolute observed tail loss BEFORE dividing by
-    # probability mass. Direct raw tail sums can overflow even when their
-    # average is finite, while dividing tiny subnormal losses by mass first
-    # can silently underflow a genuine nonzero risk to zero.
-    boundary = ordered[:whole]
-    if remaining:
-        boundary = [*boundary, ordered[whole]]
-    scale = max((abs(loss) for loss in boundary), default=0.0)
-    if scale == 0.0:
-        return 0.0
-    contributions = [(loss / scale) / mass for loss in ordered[:whole]]
-    if remaining:
-        contributions.append((remaining / mass) * (ordered[whole] / scale))
-    result = scale * math.fsum(contributions)
-    if not math.isfinite(result):
-        raise ValueError("unrepresentable discrete CVaR")
-    return max(0.0, result)
 
 
 def assess_final_target(
@@ -218,87 +189,42 @@ def assess_final_target(
         if len(weight_inputs) != len(assets):
             raise ValueError("weight vector length mismatch")
         ws = [_number(x) for x in weight_inputs]
-        # Never let large but individually finite offsetting positions bypass
-        # the fail-closed boundary when their absolute gross exposure overflows.
-        gross = math.fsum(abs(x) for x in ws)
-        if not math.isfinite(gross):
-            raise ValueError("unrepresentable gross leverage")
         cash_idx = assets.index("CASH")
-        losses: list[float] = []
-        for row in scenario_snapshot:
-            if not isinstance(row, list) or len(row) != len(assets):
-                raise ValueError("scenario row shape mismatch")
-            returns = [_number(x) for x in row]
-            if any(x < -1.0 for x in returns) or returns[cash_idx] != 0.0:
-                raise ValueError("unbounded return or fabricated cash return")
-            weighted = [w * r for w, r in zip(ws, returns)]
-            if any(not math.isfinite(value) for value in weighted):
-                raise ValueError("unrepresentable weighted scenario return")
-            loss = -math.fsum(weighted)
-            if not math.isfinite(loss):
-                raise ValueError("unrepresentable scenario loss")
-            losses.append(loss)
-        if not math.isfinite(math.fsum(ws)):
-            raise ValueError("nonfinite weight sum")
+        # Stops on a gross exposure or a loss that overflows, a return below -100%
+        # and a cash return, so none of them can pass as a small risk.
+        losses = _native.scenario_losses(
+            ws, cash_idx, [[_number(x) for x in row] for row in scenario_snapshot])
     except _RiskPanelCapacityExceeded:
         reasons.append("risk_panel_capacity_exceeded")
     except (ValueError, TypeError, OverflowError, IndexError):
         reasons.append("invalid_final_target_inputs")
 
     if not reasons:
-        # Recomputed values are independent of optimizer/research doc claims.
-        # Gross was checked for overflow in the same guarded preflight as
-        # scenario inputs; no extra unhandled fsum is permitted here.
-        total = math.fsum(ws)
-        cash = ws[cash_idx]
-        metrics.update(
-            gross_leverage=gross,
-            cash_weight=cash,
-            max_risky_weight=max(abs(w) for i, w in enumerate(ws) if i != cash_idx)
-            if len(ws) > 1
-            else 0.0,
-            n_scenarios=len(losses),
-        )
-        # The machine target must conserve its declared weight budget.
-        # There is no undocumented 1e-9 pool of unallocated capital.
-        if total != 1.0:
-            reasons.append("weights_not_fully_funded")
-        if any(x < 0.0 for x in ws):
-            reasons.append("short_positions_not_supported")
-        if cash < policy.min_cash_weight or cash < 0:
-            reasons.append("cash_floor_breached")
-        # Literal hard policy ceilings have no implicit absolute allowance.
-        if gross > policy.max_gross_leverage:
-            reasons.append("gross_leverage_limit_breached")
-        if metrics["max_risky_weight"] > policy.max_single_risky_weight:
-            reasons.append("concentration_limit_breached")
-        if len(losses) < policy.min_scenarios:
-            reasons.append("too_few_scenarios")
-        try:
-            cvar = _tail_cvar(losses, policy.tail_confidence)
-            if not math.isfinite(cvar):
-                raise ValueError("nonfinite empirical tail loss")
-        except (ValueError, OverflowError, ZeroDivisionError):
-            # Invalid derived risk can only block the target, not raise out of
-            # the public risk gate or be interpreted as a successful screen.
-            cvar = None
-            reasons.append("invalid_derived_cvar")
-        if cvar is not None:
-            metrics["empirical_cvar_loss"] = cvar
-            # Never mint an absolute epsilon of risk budget: even a
-            # measured subnormal loss must breach an explicit zero ceiling.
-            if cvar > policy.max_scenario_cvar_loss:
-                reasons.append("empirical_cvar_budget_breached")
+        # Worked out from the inputs alone, whatever the maker of the target claims.
+        claimed = None
         if reported_cvar_loss is not None:
             try:
                 claimed = _number(reported_cvar_loss)
-                # Machine-audit CVaR claims must match the independently
-                # recomputed binary64 value. Display rounding is not a
-                # substitute for a versioned evidence precision contract.
-                if cvar is None or claimed < 0 or claimed != cvar:
-                    reasons.append("reported_cvar_mismatch")
             except ValueError:
-                reasons.append("reported_cvar_mismatch")
+                claimed = math.nan  # equals no tail loss, so it is a mismatch
+        gross, cash, largest, tail_loss, breaches = _native.target_risk(
+            ws, cash_idx, losses, claimed,
+            min_cash=policy.min_cash_weight,
+            max_single=policy.max_single_risky_weight,
+            max_gross=policy.max_gross_leverage,
+            max_tail_loss=policy.max_scenario_cvar_loss,
+            tail_confidence=policy.tail_confidence,
+            min_scenarios=policy.min_scenarios,
+        )
+        metrics.update(
+            gross_leverage=gross,
+            cash_weight=cash,
+            max_risky_weight=largest,
+            n_scenarios=len(losses),
+        )
+        if tail_loss is not None:
+            metrics["empirical_cvar_loss"] = tail_loss
+        reasons.extend(breaches)
         for quote in quote_snapshot.values():
             try:
                 if type(quote) is not dict or set(quote) != {"price", "observed_at"}:

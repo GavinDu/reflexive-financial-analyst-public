@@ -101,6 +101,8 @@ crates/
 
 **Status (2026-12-26, rules).** The fate rule, the exploration decision, the Bayes update of `rfa.bayes`, and the tax lots (holding period, which lots to sell, wash sales) run in Rust. The Lean check compares its proofs with the exploration decision as the project runs it, so now with Rust. `resolve()`, which settles hypotheses, stays in Python until the last frozen row is settled in July 2027: the locked scoring rules call it. The allocation solver stays with SciPy.
 
+**Status (2026-12-27, the last statistics).** The Sharpe ratio with its skew and kurtosis, the deflated Sharpe, log growth and the overlay's growth test, the expected shortfall, the correlation with the main book, and the losses and limits of the final risk check run in Rust. The exponential, the logarithms and the error function come from the `libm` crate instead of the system's math library, so these numbers no longer depend on the computer. The price is a one-time change of the last digits of the reported statistics on file. No decision and no evidence fingerprint changes. The statistics of the pandas risk report (`risk_report`, walk-forward) and the planning figures that say how large an edge a test could find stay in Python.
+
 **Order.**
 
 1. Time one full 12-seed sweep and the causal check path. Nothing is ported before this; if vectorized Python is fast enough, the port waits.

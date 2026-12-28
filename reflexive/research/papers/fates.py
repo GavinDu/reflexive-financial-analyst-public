@@ -356,27 +356,6 @@ def _clean(v):
     return v
 
 
-def _log_growth(r: np.ndarray) -> np.ndarray | None:
-    """Daily log growth, or None if any day wipes the path out."""
-    return None if (r <= -1).any() else np.log1p(r)
-
-
-def _overlay_growth_gap(x: np.ndarray, c: np.ndarray, margin_daily: float) -> float:
-    """Mean daily log growth of the overlay minus the vol-matched comparator, plus the margin.
-
-    Still in Python: Rust's ``log1p`` gives another last digit than NumPy's.
-    """
-    kc = _native.matched(x, c)
-    if kc is None:
-        return math.nan
-    return float(np.mean(np.log1p(x) - np.log1p(kc))) + margin_daily
-
-
-def _es(r: np.ndarray, level: float = 0.975) -> float:
-    k = max(round((1 - level) * len(r)), 1)
-    return float(-np.sort(r)[:k].mean()) if len(r) else math.nan
-
-
 def _overlay_metrics(net, cnet, name, policy, margin_daily, risk, growth) -> dict:
     k = _native.vol_match(net, cnet)
     kc = _native.matched(net, cnet)
@@ -386,23 +365,21 @@ def _overlay_metrics(net, cnet, name, policy, margin_daily, risk, growth) -> dic
         "growth_margin_annual": policy.overlay_growth_margin,
         "drawdown_candidate": max_drawdown(net),
         "drawdown_comparator": max_drawdown(cnet),
-        "es975_candidate": _es(net),
-        "es975_comparator": _es(cnet),
-        "log_growth_annual_candidate": (
-            float(np.mean(np.log1p(net)) * 252) if (net > -1).all() else None),
+        "es975_candidate": _native.expected_shortfall(net, 0.975),
+        "es975_comparator": _native.expected_shortfall(cnet, 0.975),
+        "log_growth_annual_candidate": _native.annual_log_growth(net),
         "downside_test": risk,
         "growth_noninferiority_test": growth,
     }
     if kc is not None:
-        out["downside_semivariance_candidate"] = float(np.mean(np.minimum(net, 0.0) ** 2))
-        out["downside_semivariance_comparator_matched"] = float(
-            np.mean(np.minimum(kc, 0.0) ** 2))
+        out["downside_semivariance_candidate"] = _native.downside_semivariance(net)
+        out["downside_semivariance_comparator_matched"] = _native.downside_semivariance(kc)
         out["drawdown_comparator_matched"] = max_drawdown(kc)
-        out["es975_comparator_matched"] = _es(kc)
-        out["log_growth_annual_comparator_matched"] = float(np.mean(np.log1p(kc)) * 252)
+        out["es975_comparator_matched"] = _native.expected_shortfall(kc, 0.975)
+        out["log_growth_annual_comparator_matched"] = _native.annual_log_growth(kc)
         out["drawdown_gain_matched"] = out["drawdown_candidate"] - out["drawdown_comparator_matched"]
         out["log_growth_gap_annual"] = (
-            (_overlay_growth_gap(net, cnet, margin_daily) - margin_daily) * 252)
+            (_native.overlay_growth_gap(net, cnet, margin_daily) - margin_daily) * 252)
     return out
 
 
@@ -458,18 +435,19 @@ def assess(
         w = policy.integrate_weight
         blended = (1 - w) * main + w * net
         if v2:
-            lg_b, lg_m = _log_growth(blended), _log_growth(main)
-            if lg_b is None or lg_m is None:
+            books = _native.book_growth(blended, main)
+            if books is None:
                 incr = {"mean": None, "p_value": 1.0, "n": n,
                         "block": policy.block_days, "note": "a path is wiped out"}
             else:
+                gain, value_main, value_blended, ratio = books
                 incr = block_bootstrap_pvalue(
-                    lg_b - lg_m, block=policy.block_days, n_boot=policy.n_boot,
+                    gain, block=policy.block_days, n_boot=policy.n_boot,
                     seed=policy.seed + 1,
                 )
-                metrics["value_main_final"] = float(np.exp(lg_m.sum()))
-                metrics["value_blended_final"] = float(np.exp(lg_b.sum()))
-                metrics["value_ratio_final"] = float(np.exp(lg_b.sum() - lg_m.sum()))
+                metrics["value_main_final"] = value_main
+                metrics["value_blended_final"] = value_blended
+                metrics["value_ratio_final"] = ratio
             metrics["log_growth_incremental"] = incr
         else:
             incr = block_bootstrap_pvalue(
@@ -481,8 +459,7 @@ def assess(
         dd_worse = max_drawdown(main) - max_drawdown(blended)  # >0 = worse
         metrics["drawdown_main"] = max_drawdown(main)
         metrics["drawdown_blended"] = max_drawdown(blended)
-        if np.std(net) > 0 and np.std(main) > 0:
-            corr = float(np.corrcoef(net, main)[0, 1])
+        corr = _native.correlation(net, main)
         metrics["corr_with_main"] = corr
         if overlay:
             oc = ev.overlay_comparator
@@ -495,17 +472,17 @@ def assess(
                 n_boot=policy.n_boot, seed=policy.seed + 2,
             )
             growth = paired_block_bootstrap_pvalue(
-                net, cnet, lambda x, c: _overlay_growth_gap(x, c, md),
-                block=policy.block_days, n_boot=policy.n_boot, seed=policy.seed + 3,
+                net, cnet, "growth_gap", block=policy.block_days,
+                n_boot=policy.n_boot, seed=policy.seed + 3, margin=md,
             )
             p_overlay = max(risk["p_value"], growth["p_value"])
             mult = policy.cost_stress_multiplier
-            gap_stressed = _overlay_growth_gap(
+            gap_stressed = _native.overlay_growth_gap(
                 g - t * ev.cost_bps * mult / 1e4, cg - ct * ev.cost_bps * mult / 1e4, md)
             # Cost-fragile: inside the margin at the assumed cost, outside it
             # at the stressed cost. A shortfall at the assumed cost already
             # fails the growth test and is reported there.
-            if (_overlay_growth_gap(net, cnet, md) > 0) and not gap_stressed > 0:
+            if (_native.overlay_growth_gap(net, cnet, md) > 0) and not gap_stressed > 0:
                 hard.append("COST_FRAGILE")
             om = _overlay_metrics(net, cnet, oc.name, policy, md, risk, growth)
             om["growth_gap_stressed_annual"] = (
