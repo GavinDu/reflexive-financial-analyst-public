@@ -2,6 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use rfa_core::causes;
 
 type PyArrayPair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 type PySimulateOutput<'py> = (
@@ -686,6 +687,108 @@ fn target_risk(
     ))
 }
 
+/// Session, log return, size against the normal daily move, and whether it starts a move.
+type PyBigMove = (usize, f64, f64, bool);
+
+#[pyfunction]
+#[pyo3(signature = (closes, *, size, window, min_history, gap))]
+fn big_moves(
+    closes: PyReadonlyArray1<f64>,
+    size: f64,
+    window: usize,
+    min_history: usize,
+    gap: usize,
+) -> PyResult<Vec<PyBigMove>> {
+    let rule = causes::MoveRule {
+        size,
+        window,
+        min_history,
+        gap,
+    };
+    let moves = causes::big_moves(&to_vec_1d(&closes), &rule).map_err(err)?;
+    Ok(moves
+        .iter()
+        .map(|m| (m.session, m.change, m.multiple, m.starts))
+        .collect())
+}
+
+fn copied<T: numpy::Element + Copy>(a: &PyReadonlyArray1<T>) -> Vec<T> {
+    a.as_array().iter().copied().collect()
+}
+
+/// Days of the cause, big moves on them, the usual number, those beyond an even spread, and
+/// how often chance alone gives as many. A day in neither `cause` nor `plain` is left out.
+type PyCauseTest = (u64, u64, f64, f64, f64);
+
+#[pyfunction]
+fn cause_test(
+    labels: PyReadonlyArray1<i64>,
+    cause: PyReadonlyArray1<bool>,
+    plain: PyReadonlyArray1<bool>,
+    big: PyReadonlyArray1<bool>,
+) -> PyResult<PyCauseTest> {
+    if cause.len()? != plain.len()? {
+        return Err(PyValueError::new_err(
+            "cause and plain must have equal lengths",
+        ));
+    }
+    let roles = copied(&cause)
+        .into_iter()
+        .zip(copied(&plain))
+        .map(|pair| match pair {
+            (true, false) => Ok(causes::Role::Cause),
+            (false, true) => Ok(causes::Role::Plain),
+            (false, false) => Ok(causes::Role::Out),
+            (true, true) => Err(PyValueError::new_err("a day of the cause can't be plain")),
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let cells = causes::strata(&copied(&labels), &roles, &copied(&big)).map_err(err)?;
+    let seen = causes::look(&cells);
+    Ok((
+        seen.cause_days,
+        seen.big_moves,
+        seen.usual,
+        seen.extra,
+        causes::chance(&cells),
+    ))
+}
+
+#[pyfunction]
+fn slide_scores<'py>(
+    py: Python<'py>,
+    labels: PyReadonlyArray1<i64>,
+    known: PyReadonlyArray1<bool>,
+    usable: PyReadonlyArray1<bool>,
+    cause: PyReadonlyArray1<bool>,
+    big: PyReadonlyArray1<bool>,
+    shifts: Vec<usize>,
+) -> PyResult<(f64, Bound<'py, PyArray1<f64>>)> {
+    let (observed, slid) = causes::slide_scores(
+        &copied(&labels),
+        &copied(&known),
+        &copied(&usable),
+        &copied(&cause),
+        &copied(&big),
+        &shifts,
+    )
+    .map_err(err)?;
+    Ok((observed, slid.into_pyarray(py)))
+}
+
+#[pyfunction]
+fn loud_days(
+    counts: PyReadonlyArray1<f64>,
+    weeks: usize,
+    allow: usize,
+) -> PyResult<Vec<Option<bool>>> {
+    causes::loud_days(&to_vec_1d(&counts), weeks, allow).map_err(err)
+}
+
+#[pyfunction]
+fn unusual_count(days: u32, rate: f64, alpha: f64) -> PyResult<Option<u32>> {
+    causes::unusual_count(days, rate, alpha).map_err(err)
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -735,5 +838,10 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bracket_tax, m)?)?;
     m.add_function(wrap_pyfunction!(marginal_bracket_rate, m)?)?;
     m.add_function(wrap_pyfunction!(net_capital, m)?)?;
+    m.add_function(wrap_pyfunction!(big_moves, m)?)?;
+    m.add_function(wrap_pyfunction!(cause_test, m)?)?;
+    m.add_function(wrap_pyfunction!(slide_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(loud_days, m)?)?;
+    m.add_function(wrap_pyfunction!(unusual_count, m)?)?;
     Ok(())
 }

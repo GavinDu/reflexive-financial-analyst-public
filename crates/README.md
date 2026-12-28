@@ -3,7 +3,8 @@
 This workspace contains three crates:
 
 - `rfa-core` is the core library: value path, news weights, simulator, bootstrap
-  loops, tax brackets and more. Numbers in, numbers out. Its one dependency is `libm`.
+  loops, tax brackets, the check for causes of big moves (`src/causes.rs`) and more.
+  Numbers in, numbers out. Its one dependency is `libm`.
 - `rfa-py` holds the PyO3 bindings. `pip install` compiles them into `rfa_core/_native`.
   Python code never imports that directly: `from rfa_core import native` is the one door,
   and it stops on a missing build or one whose version is not the one the source needs.
