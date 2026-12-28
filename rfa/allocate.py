@@ -9,6 +9,7 @@ import numpy as np
 from reflexive.research.allocator import cvar_allocate
 from reflexive.research.target_mix import target_bounds
 from rfa.trade_case import tail_loss
+from rfa_core import native as _native
 
 # The final risk check has no tolerance, and the solver works to about 1e-7. Asking it for
 # this little less keeps a plan that sits on a limit from landing a hair over it.
@@ -108,25 +109,6 @@ def _hard_bounds(
     ):
         return "hard_weight_bounds_infeasible"
     return w_min, upper
-
-
-def _exact_weights(solved: np.ndarray, low: np.ndarray, high: np.ndarray) -> list[float]:
-    """The solver's weights without its rounding noise, adding up to exactly 1.
-
-    The gate refuses a total that is off by any amount. The last crumbs (under 1e-9) go to
-    the asset furthest from its own limits, so that no limit is crossed by them.
-    """
-    weights = [float(min(max(round(w, 12), lo), hi)) for w, lo, hi in zip(solved, low, high)]
-    room = [min(w - lo, hi - w) for w, lo, hi in zip(weights, low, high)]
-    i = room.index(max(room))
-    others = math.fsum(w for j, w in enumerate(weights) if j != i)
-    weights[i] = max(0.0, 1.0 - others)
-    for _ in range(4):
-        total = math.fsum(weights)
-        if total == 1.0:
-            break
-        weights[i] = max(0.0, math.nextafter(weights[i], math.inf if total < 1 else -math.inf))
-    return weights
 
 
 def apply(doc: dict) -> dict:
@@ -322,18 +304,14 @@ def apply(doc: dict) -> dict:
                 "reason_code": "invalid_target_mix",
             }
             return out
-        w_min, w_max = np.maximum(w_min, low), np.minimum(w_max, high)
-        if (
-            (w_min > w_max + 1e-10).any()
-            or math.fsum(w_min) > 1.0 + 1e-10
-            or math.fsum(w_max) < 1.0 - 1e-10
-        ):
+        narrowed = _native.narrow_bounds(w_min.tolist(), w_max.tolist(), low, high)
+        if narrowed is None:
             out["proposal"] = {
                 "status": "infeasible",
                 "reason_code": "target_mix_breaks_hard_limits",
             }
             return out
-        w_min = np.minimum(w_min, w_max)
+        w_min, w_max = (np.asarray(x, dtype=float) for x in narrowed)
     # Expected returns are measured over the interest that cash earns, so CASH is zero by
     # definition and an asset's mu is what it adds over cash. Interest is not dropped: it is
     # the zero line. A nonzero CASH entry would count it twice.
@@ -444,15 +422,9 @@ def apply(doc: dict) -> dict:
     sell_allowed = np.asarray([a not in sell_blocked for a in assets], dtype=bool)
     if p.get("target_weights") is not None:
         # Say which limit stands in the way, instead of an unexplained solver failure.
-        must_sell = np.maximum(w_prev - w_max, 0.0)
-        must_buy = np.maximum(w_min - w_prev, 0.0)
-        reason = None
-        if (must_sell[~sell_allowed] > 1e-9).any():
-            reason = "target_mix_needs_a_blocked_sale"
-        elif turnover_cap is not None and (
-            2 * max(math.fsum(must_sell), math.fsum(must_buy)) > turnover_cap + 1e-9
-        ):
-            reason = "target_mix_needs_more_turnover"
+        reason = _native.target_obstacle(
+            w_prev.tolist(), w_min.tolist(), w_max.tolist(), sell_allowed.tolist(), turnover_cap
+        )
         if reason is not None:
             out["proposal"] = {"status": "infeasible", "reason_code": reason}
             return out
@@ -485,7 +457,9 @@ def apply(doc: dict) -> dict:
         proposal = {"status": "infeasible", "reason_code": "allocation_lp_failed"}
     else:
         # Every figure is worked out from the final weights, so none describes another plan.
-        weights = _exact_weights(result["w"], w_min, w_max)
+        weights = _native.exact_weights(
+            result["w"].tolist(), w_min.tolist(), w_max.tolist()
+        )
         w = np.asarray(weights, dtype=float)
         cvar = result["cvar"]
         if cash_idx is not None:

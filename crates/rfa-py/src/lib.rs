@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use rfa_core::causes;
+use rfa_core::{allocation, causes};
 
 type PyArrayPair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 type PySimulateOutput<'py> = (
@@ -789,6 +789,96 @@ fn unusual_count(days: u32, rate: f64, alpha: f64) -> PyResult<Option<u32>> {
     causes::unusual_count(days, rate, alpha).map_err(err)
 }
 
+/// What the lots add up to, and the value and total cost of each, or None when that isn't
+/// the shares held.
+type PyHeldLots = (f64, Option<Vec<(f64, f64)>>);
+
+/// `lots` are quantity, cost per unit, and whether a sale is free of tax.
+#[pyfunction]
+fn held_lots(market_value: f64, quantity: f64, lots: Vec<(f64, f64, bool)>) -> PyHeldLots {
+    let lots: Vec<allocation::HeldLot> = lots
+        .into_iter()
+        .map(|(quantity, cost_per_unit, sheltered)| allocation::HeldLot {
+            quantity,
+            cost_per_unit,
+            sheltered,
+        })
+        .collect();
+    match allocation::held_lots(market_value, quantity, &lots) {
+        Ok(valued) => (quantity, Some(valued)),
+        Err(total) => (total, None),
+    }
+}
+
+/// Tax, taxable gain, and the loss that isn't counted. `lots` are value, cost and date.
+#[pyfunction]
+fn sale_tax(
+    lots: Vec<(f64, Option<f64>, Option<rfa_core::Day>)>,
+    dollars: f64,
+    sold_on: rfa_core::Day,
+    short_rate: f64,
+    long_rate: f64,
+) -> PyResult<(f64, f64, f64)> {
+    let lots: Vec<rfa_core::Lot> = lots
+        .into_iter()
+        .map(|(value, basis, acquired)| rfa_core::Lot {
+            value,
+            basis,
+            acquired,
+        })
+        .collect();
+    let sale = allocation::sale_tax(&lots, dollars, sold_on, short_rate, long_rate).map_err(err)?;
+    Ok((sale.tax, sale.gain, sale.loss_not_counted))
+}
+
+#[pyfunction]
+fn target_bounds(mix: Vec<f64>, band: f64) -> PyResult<(Vec<f64>, Vec<f64>)> {
+    allocation::target_bounds(&mix, band).map_err(err)
+}
+
+#[pyfunction]
+fn outside_band(weights: Vec<f64>, low: Vec<f64>, high: Vec<f64>) -> PyResult<bool> {
+    allocation::outside_band(&weights, &low, &high).map_err(err)
+}
+
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn narrow_bounds(
+    floor: Vec<f64>,
+    cap: Vec<f64>,
+    low: Vec<f64>,
+    high: Vec<f64>,
+) -> PyResult<Option<(Vec<f64>, Vec<f64>)>> {
+    allocation::narrow_bounds(&floor, &cap, &low, &high).map_err(err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (now, low, high, can_sell, turnover_cap))]
+fn target_obstacle(
+    now: Vec<f64>,
+    low: Vec<f64>,
+    high: Vec<f64>,
+    can_sell: Vec<bool>,
+    turnover_cap: Option<f64>,
+) -> PyResult<Option<&'static str>> {
+    allocation::target_obstacle(&now, &low, &high, &can_sell, turnover_cap).map_err(err)
+}
+
+#[pyfunction]
+fn trade_improvement(expected: Vec<f64>, now: Vec<f64>, new: Vec<f64>) -> PyResult<f64> {
+    allocation::trade_improvement(&expected, &now, &new).map_err(err)
+}
+
+#[pyfunction]
+fn restores_loss_budget(before: f64, after: f64, budget: f64) -> bool {
+    allocation::restores_loss_budget(before, after, budget)
+}
+
+#[pyfunction]
+fn exact_weights(solved: Vec<f64>, low: Vec<f64>, high: Vec<f64>) -> PyResult<Vec<f64>> {
+    allocation::exact_weights(&solved, &low, &high).map_err(err)
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -838,6 +928,15 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(bracket_tax, m)?)?;
     m.add_function(wrap_pyfunction!(marginal_bracket_rate, m)?)?;
     m.add_function(wrap_pyfunction!(net_capital, m)?)?;
+    m.add_function(wrap_pyfunction!(held_lots, m)?)?;
+    m.add_function(wrap_pyfunction!(sale_tax, m)?)?;
+    m.add_function(wrap_pyfunction!(target_bounds, m)?)?;
+    m.add_function(wrap_pyfunction!(outside_band, m)?)?;
+    m.add_function(wrap_pyfunction!(narrow_bounds, m)?)?;
+    m.add_function(wrap_pyfunction!(target_obstacle, m)?)?;
+    m.add_function(wrap_pyfunction!(trade_improvement, m)?)?;
+    m.add_function(wrap_pyfunction!(restores_loss_budget, m)?)?;
+    m.add_function(wrap_pyfunction!(exact_weights, m)?)?;
     m.add_function(wrap_pyfunction!(big_moves, m)?)?;
     m.add_function(wrap_pyfunction!(cause_test, m)?)?;
     m.add_function(wrap_pyfunction!(slide_scores, m)?)?;

@@ -6,7 +6,6 @@ whole sale is gain) and a missing acquisition date as short-term.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -51,24 +50,25 @@ def held_lots(
     """
     if not market_value or not quantity:
         return None
-    total = math.fsum(row["quantity"] for row in rows)
-    if abs(total - quantity) > 1e-4 * quantity:
-        raise ValueError(f"{ticker}: lots add up to {total:g} shares, not {quantity:g}")
-    lots = []
-    for row in rows:
-        value = market_value * row["quantity"] / total
-        sheltered = row["tax_character"] == TAX_ADVANTAGED
-        lots.append(
-            Lot(
-                ticker,
-                value,
+    total, valued = _native.held_lots(
+        market_value,
+        quantity,
+        [
+            (
+                row["quantity"],
+                row["cost_basis_per_unit"],
                 # No gain to tax: the sale stays inside the account.
-                value if sheltered else row["quantity"] * row["cost_basis_per_unit"],
-                date.fromisoformat(row["acquired_at"]),
-                row["account"],
+                row["tax_character"] == TAX_ADVANTAGED,
             )
-        )
-    return lots
+            for row in rows
+        ],
+    )
+    if valued is None:
+        raise ValueError(f"{ticker}: lots add up to {total:g} shares, not {quantity:g}")
+    return [
+        Lot(ticker, value, cost, date.fromisoformat(row["acquired_at"]), row["account"])
+        for row, (value, cost) in zip(rows, valued, strict=True)
+    ]
 
 
 def sale_tax(
@@ -79,15 +79,11 @@ def sale_tax(
     Only gains are taxed. A loss is reported but not counted as a saving: whether it can be
     used depends on the year's other gains and on purchases within 30 days.
     """
-    sale = plan_sale(lots, dollars, sold_on, rates, "min_tax")
-    if sale["shortfall"] > 1e-6 * max(1.0, dollars):
-        raise ValueError("sale is larger than the lots held")
-    gains = [(row["gain"], rates[row["term"]]) for row in sale["lots"]]
-    return {
-        "tax": math.fsum(max(0.0, gain) * rate for gain, rate in gains),
-        "gain": math.fsum(max(0.0, gain) for gain, _ in gains),
-        "loss_not_counted": math.fsum(max(0.0, -gain) for gain, _ in gains),
-    }
+    tax, gain, loss = _native.sale_tax(
+        [(lot.value, lot.basis, _day(lot.acquired)) for lot in lots],
+        dollars, _day(sold_on), rates["short"], rates["long"],
+    )
+    return {"tax": tax, "gain": gain, "loss_not_counted": loss}
 
 
 def plan_sale(

@@ -1103,3 +1103,141 @@ def wash_sale_flag(
         if d and abs((asof - d).days) <= WASH_SALE_DAYS:
             return True
     return False
+
+
+# ----------------------------------------------------------------- the allocation rules
+def held_lots(
+    ticker: str,
+    market_value: float | None,
+    quantity: float | None,
+    rows: list[dict[str, Any]],
+) -> list[Lot] | None:
+    """The rows of the lots file for one holding, valued at today's price.
+
+    ``rows`` are complete rows of ``rfa.tax_lot_sources.load_lots``. Returns None when the
+    holding's value or share count is unknown, so its lots can't be valued. Raises when the
+    lots don't add up to the shares held, because the missing shares' cost is unknown.
+    """
+    if not market_value or not quantity:
+        return None
+    total = math.fsum(row["quantity"] for row in rows)
+    if abs(total - quantity) > 1e-4 * quantity:
+        raise ValueError(f"{ticker}: lots add up to {total:g} shares, not {quantity:g}")
+    lots = []
+    for row in rows:
+        value = market_value * row["quantity"] / total
+        sheltered = row["tax_character"] == "tax_advantaged"
+        lots.append(
+            Lot(
+                ticker,
+                value,
+                # No gain to tax: the sale stays inside the account.
+                value if sheltered else row["quantity"] * row["cost_basis_per_unit"],
+                date.fromisoformat(row["acquired_at"]),
+                row["account"],
+            )
+        )
+    return lots
+
+
+def sale_tax(
+    lots: list[Lot], dollars: float, sold_on: date, rates: dict[str, float]
+) -> dict[str, float]:
+    """The tax on selling ``dollars`` of a holding, taking the least-taxed lots first.
+
+    Only gains are taxed. A loss is reported but not counted as a saving: whether it can be
+    used depends on the year's other gains and on purchases within 30 days.
+    """
+    sale = plan_sale(lots, dollars, sold_on, rates, "min_tax")
+    if sale["shortfall"] > 1e-6 * max(1.0, dollars):
+        raise ValueError("sale is larger than the lots held")
+    gains = [(row["gain"], rates[row["term"]]) for row in sale["lots"]]
+    return {
+        "tax": math.fsum(max(0.0, gain) * rate for gain, rate in gains),
+        "gain": math.fsum(max(0.0, gain) for gain, _ in gains),
+        "loss_not_counted": math.fsum(max(0.0, -gain) for gain, _ in gains),
+    }
+
+
+def _fraction(value: object, name: str) -> float:
+    if type(value) not in (int, float) or not 0 <= value <= 1:
+        raise ValueError(f"{name} must be a number between 0 and 1")
+    return float(value)
+
+
+def target_bounds(
+    assets: list[str], target: object, band: object
+) -> tuple[list[float], list[float]]:
+    """Lowest and highest weight of each asset around the target mix.
+
+    ``target`` gives every asset its long-term weight and adds up to 1. ``band`` is how far
+    a weight may drift before a trade is due (0.05 is five points of the portfolio). An
+    asset that the mix leaves out is an error: 0 has to be written down to mean "sell it".
+    """
+    if type(target) is not dict or any(type(a) is not str for a in target):
+        raise ValueError("target mix must map each asset to its weight")
+    weights = {a.strip().upper(): _fraction(w, "target weight") for a, w in target.items()}
+    drift = _fraction(band, "target band")
+    if len(weights) != len(target) or abs(math.fsum(weights.values()) - 1.0) > 1e-6:
+        raise ValueError("target mix must list each asset once and add up to 1")
+    if set(assets) - set(weights):
+        raise ValueError("target mix leaves out an asset")
+    if any(w > 0 for a, w in weights.items() if a not in assets):
+        raise ValueError("target mix has an asset outside the universe")
+    mix = [weights[a] for a in assets]
+    return [max(w - drift, 0.0) for w in mix], [min(w + drift, 1.0) for w in mix]
+
+
+def outside_band(weights: list[float], low: list[float], high: list[float]) -> bool:
+    """True when any weight is outside its bounds by more than solver precision."""
+    return any(not lo - 1e-6 <= w <= hi + 1e-6 for lo, w, hi in zip(low, weights, high))
+
+
+def narrow_bounds(floor, cap, low, high):
+    lo, hi = np.maximum(floor, low), np.minimum(cap, high)
+    if (
+        (lo > hi + 1e-10).any()
+        or math.fsum(lo) > 1.0 + 1e-10
+        or math.fsum(hi) < 1.0 - 1e-10
+    ):
+        return None
+    return np.minimum(lo, hi).tolist(), hi.tolist()
+
+
+def target_obstacle(now, low, high, can_sell, turnover_cap):
+    must_sell = np.maximum(np.subtract(now, high), 0.0)
+    must_buy = np.maximum(np.subtract(low, now), 0.0)
+    if (must_sell[~np.asarray(can_sell, dtype=bool)] > 1e-9).any():
+        return "target_mix_needs_a_blocked_sale"
+    if turnover_cap is not None and (
+        2 * max(math.fsum(must_sell), math.fsum(must_buy)) > turnover_cap + 1e-9
+    ):
+        return "target_mix_needs_more_turnover"
+    return None
+
+
+def trade_improvement(mu, now, new):
+    return math.fsum(m * (b - a) for m, a, b in zip(mu, now, new))
+
+
+def restores_loss_budget(before, after, budget):
+    return after <= budget + 1e-9 < before - 1e-9
+
+
+def exact_weights(solved: list[float], low: list[float], high: list[float]) -> list[float]:
+    """The solver's weights without its rounding noise, adding up to exactly 1.
+
+    The gate refuses a total that is off by any amount. The last crumbs (under 1e-9) go to
+    the asset furthest from its own limits, so that no limit is crossed by them.
+    """
+    weights = [float(min(max(round(w, 12), lo), hi)) for w, lo, hi in zip(solved, low, high)]
+    room = [min(w - lo, hi - w) for w, lo, hi in zip(weights, low, high)]
+    i = room.index(max(room))
+    others = math.fsum(w for j, w in enumerate(weights) if j != i)
+    weights[i] = max(0.0, 1.0 - others)
+    for _ in range(4):
+        total = math.fsum(weights)
+        if total == 1.0:
+            break
+        weights[i] = max(0.0, math.nextafter(weights[i], math.inf if total < 1 else -math.inf))
+    return weights
