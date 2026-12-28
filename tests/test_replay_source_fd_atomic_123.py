@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from hashlib import sha256
-from pathlib import Path
 
 import pytest
 
@@ -150,19 +149,15 @@ def test_source_changed_between_open_and_final_fstat_is_rejected(tmp_path, monke
     def mutate_before_final_stat(fd):
         nonlocal source_stats
         # fstat is used twice by _archive_bytes on the same opened source
-        # descriptor. Mutate its metadata before the second snapshot.
-        if Path("/proc/self/fd", str(fd)).exists():
-            try:
-                resolved = Path(os.readlink(f"/proc/self/fd/{fd}"))
-            except OSError:
-                resolved = None
-            if resolved == source:
-                source_stats += 1
-                if source_stats == 2:
-                    old = original_fstat(fd)
-                    os.utime(
-                        source, ns=(old.st_atime_ns, old.st_mtime_ns + 5_000_000_000)
-                    )
+        # descriptor. Mutate its metadata before the second snapshot. The
+        # descriptor is matched by device and inode, which works on every
+        # POSIX system (Linux-only /proc/self/fd made this fail on macOS, #138).
+        old = original_fstat(fd)
+        on_disk = os.stat(source)
+        if (old.st_dev, old.st_ino) == (on_disk.st_dev, on_disk.st_ino):
+            source_stats += 1
+            if source_stats == 2:
+                os.utime(source, ns=(old.st_atime_ns, old.st_mtime_ns + 5_000_000_000))
         return original_fstat(fd)
 
     with monkeypatch.context() as mp:
