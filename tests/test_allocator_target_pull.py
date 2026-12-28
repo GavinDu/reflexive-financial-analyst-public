@@ -2,6 +2,8 @@
 without one (issue: a 0.25%-a-year view used to swing a fund across its whole band, and with
 no view the solver returned an arbitrary corner of the bands)."""
 
+from itertools import pairwise
+
 import numpy as np
 import pytest
 
@@ -41,7 +43,7 @@ def test_view_moves_weight_in_proportion():
     for view in (0.0, 0.0025, 0.005, 0.01, 0.015, 0.02):
         r = _solve([0, view, 0, 0, 0])
         moved.append(r["w"][1] - TARGET[1])
-    assert all(b >= a - 1e-9 for a, b in zip(moved, moved[1:])), moved
+    assert all(b >= a - 1e-9 for a, b in pairwise(moved)), moved
     assert moved[1] <= 0.5 * BAND, moved  # a small view no longer takes the whole band
     assert moved[-1] >= 0.75 * BAND - 1e-9, moved  # a view equal to the pull nearly does
 
