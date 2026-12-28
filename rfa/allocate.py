@@ -312,6 +312,23 @@ def apply(doc: dict) -> dict:
             }
             return out
         w_min, w_max = (np.asarray(x, dtype=float) for x in narrowed)
+    # Optional: charge distance from the target, so a view moves a weight in proportion
+    # to its size and no view leaves the mix near the target (docs/TAX_AND_COSTS.md).
+    pull = None
+    if "target_pull" in p and p["target_pull"] is not None:
+        pull_rate = _typed_number(p["target_pull"], minimum=0.0, maximum=1.0)
+        if p.get("target_weights") is None or pull_rate is None or pull_rate <= 0.0:
+            out["proposal"] = {
+                "status": "not_ready",
+                "reason_code": "invalid_allocation_policy",
+            }
+            return out
+        mix = {k.strip().upper(): float(v) for k, v in p["target_weights"].items()}
+        pull = {
+            "target": [mix[a] for a in assets],
+            "target_band": float(p["target_band"]),
+            "target_pull": pull_rate,
+        }
     # Expected returns are measured over the interest that cash earns, so CASH is zero by
     # definition and an asset's mu is what it adds over cash. Interest is not dropped: it is
     # the zero line. A nonzero CASH entry would count it twice.
@@ -446,6 +463,7 @@ def apply(doc: dict) -> dict:
             sell_cost=sell_cost,
             sell_allowed=sell_allowed,
             w_min=w_min,
+            **(pull or {}),
         )
     except ValueError:
         out["proposal"] = {

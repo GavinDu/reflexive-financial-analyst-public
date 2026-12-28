@@ -122,6 +122,11 @@ def _strict_bool_mask(source: object, n: int) -> np.ndarray:
     return result
 
 
+# Steps of the distance-from-target charge, and the near-zero charge of the first step.
+_PULL_STEPS = 5
+_PULL_TIE = 1e-6
+
+
 def _cvar_inputs(
     R,
     mu,
@@ -134,6 +139,9 @@ def _cvar_inputs(
     sell_cost=None,
     sell_allowed=None,
     w_min=None,
+    target=None,
+    target_band=None,
+    target_pull=None,
 ) -> dict:
     # Sparse CVaR scenario blocks avoid allocating a dense S x S identity.
     # Bound actual source cells and session count before constructing LP rows.
@@ -195,7 +203,25 @@ def _cvar_inputs(
         if sell_allowed is None
         else _strict_bool_mask(sell_allowed, N)
     )
+    pull = None
+    if target_pull is not None:
+        target_pull = _strict_number(target_pull, "target_pull")
+        target_band = _strict_number(target_band, "target_band")
+        target = _strict_numeric_array(target, 1, "target")
+        if (
+            not 0 < target_pull <= 1
+            or not 0 < target_band <= 1
+            or target.size != N
+            or np.any(target < 0)
+            or np.any(target > 1)
+            or abs(math.fsum(target) - 1.0) > 1e-8
+        ):
+            raise ValueError("target pull, band or mix is out of range")
+        pull = {"target": target, "band": target_band, "pull": target_pull}
+    elif target is not None or target_band is not None:
+        raise ValueError("a target mix for the allocator needs target_pull")
     return {
+        "pull": pull,
         "R": R,
         "mu": mu,
         "w_prev": w_prev,
@@ -300,16 +326,45 @@ def _solve_cvar_lp_scipy(inp: dict):
         + [(0, None)] * S
         + sell_bounds
     )
+    A_ub = sparse.vstack(A, format="csr")
+    b_eq = [1.0]
+    pull = inp.get("pull")
+    if pull is not None:
+        # Distance from the target in K steps of band/K each side, the last one open. The
+        # first step costs almost nothing (it only breaks ties) so drift inside it never
+        # pays for a trade; later steps cost more and more, up to the pull at the band edge.
+        K = _PULL_STEPS
+        slopes = np.array([_PULL_TIE] + [pull["pull"] * k / (K - 1) for k in range(1, K)])
+        width = pull["band"] / K
+        steps = 2 * N * K  # x += [up(N*K), down(N*K)], asset-major
+        c = np.concatenate([c, np.tile(slopes, N), np.tile(slopes, N)])
+        A_ub = sparse.hstack([A_ub, sparse.csr_matrix((A_ub.shape[0], steps))], format="csr")
+        # w_i - sum_k up_ik + sum_k down_ik = target_i
+        spread = sparse.kron(sparse.eye(N), np.ones((1, K)), format="csr")
+        Aeq = sparse.vstack(
+            [
+                sparse.hstack([Aeq, sparse.csr_matrix((1, steps))], format="csr"),
+                sparse.hstack(
+                    [sparse.eye(N), sparse.csr_matrix((N, nv - N)), -spread, spread],
+                    format="csr",
+                ),
+            ],
+            format="csr",
+        )
+        b_eq = [1.0, *pull["target"].tolist()]
+        step_bounds = [(0, width)] * (K - 1) + [(0, None)]
+        bounds = bounds + step_bounds * N + step_bounds * N
     r = linprog(
         c,
-        A_ub=sparse.vstack(A, format="csr"),
+        A_ub=A_ub,
         b_ub=np.concatenate([np.atleast_1d(x) for x in b]),
         A_eq=Aeq,
-        b_eq=[1.0],
+        b_eq=b_eq,
         bounds=bounds,
         method="highs",
     )
-    return r.x if r.success else None
+    # The reader below knows only the original variables.
+    return r.x[:nv] if r.success else None
 
 
 def _cvar_result(x, inp: dict) -> dict | None:
@@ -372,10 +427,19 @@ def cvar_allocate(
     sell_cost=None,
     sell_allowed=None,
     w_min=None,
+    target=None,
+    target_band=None,
+    target_pull=None,
 ):
     """Solve the CVaR-budgeted allocation LP. Returns a dict with the
     proposed weights, turnover, realized CVaR and net expected return,
-    or None if the LP is infeasible/fails."""
+    or None if the LP is infeasible/fails.
+
+    ``target_pull`` (with ``target`` and ``target_band``) charges each weight for its
+    distance from the target mix: nothing within the inner fifth of the band, then rising
+    in even steps to ``target_pull`` a year at the band edge. A view moves a weight out in
+    proportion to its size, and with no view the weights settle near the target instead
+    of at an arbitrary corner of the band."""
     inp = _cvar_inputs(
         R,
         mu,
@@ -388,5 +452,8 @@ def cvar_allocate(
         sell_cost=sell_cost,
         sell_allowed=sell_allowed,
         w_min=w_min,
+        target=target,
+        target_band=target_band,
+        target_pull=target_pull,
     )
     return _cvar_result(_solve_cvar_lp_scipy(inp), inp)
