@@ -1,0 +1,69 @@
+{
+  "$id": "rfa/causes/1/big-move.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One instrument, one session, one move beyond its rule.",
+  "properties": {
+    "change": {
+      "title": "Change",
+      "type": "number"
+    },
+    "closed_part": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Closed Part"
+    },
+    "instrument": {
+      "title": "Instrument",
+      "type": "string"
+    },
+    "multiple": {
+      "exclusiveMinimum": 0,
+      "title": "Multiple",
+      "type": "number"
+    },
+    "open_part": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Open Part"
+    },
+    "previous_session": {
+      "format": "date",
+      "title": "Previous Session",
+      "type": "string"
+    },
+    "session": {
+      "format": "date",
+      "title": "Session",
+      "type": "string"
+    },
+    "starts_move": {
+      "title": "Starts Move",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "instrument",
+    "session",
+    "previous_session",
+    "change",
+    "multiple",
+    "starts_move"
+  ],
+  "title": "BigMove",
+  "type": "object"
+}

@@ -1,0 +1,107 @@
+{
+  "$id": "rfa/causes/1/cause-occurrence.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One time a cause happened.\n\n``day`` is its date on the market's own calendar. ``known_at`` is when the\nnews itself was first out; a scheduled date may leave it empty, because the\ndate was known long before.",
+  "properties": {
+    "actual": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Actual"
+    },
+    "cause_id": {
+      "title": "Cause Id",
+      "type": "string"
+    },
+    "day": {
+      "format": "date",
+      "title": "Day",
+      "type": "string"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Forecast"
+    },
+    "forecast_known_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Forecast Known At"
+    },
+    "knowledge_basis": {
+      "default": "backfill",
+      "enum": [
+        "live",
+        "backfill"
+      ],
+      "title": "Knowledge Basis",
+      "type": "string"
+    },
+    "known_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Known At"
+    },
+    "reports_price_move": {
+      "default": false,
+      "title": "Reports Price Move",
+      "type": "boolean"
+    },
+    "set_in_advance": {
+      "default": false,
+      "title": "Set In Advance",
+      "type": "boolean"
+    },
+    "source_refs": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Source Refs",
+      "type": "array"
+    },
+    "title": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cause_id",
+    "day"
+  ],
+  "title": "CauseOccurrence",
+  "type": "object"
+}

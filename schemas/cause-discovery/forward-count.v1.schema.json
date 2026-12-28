@@ -1,0 +1,60 @@
+{
+  "$id": "rfa/causes/1/forward-count.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What a confirmed cause says about dates still to come.\n\n``least`` big moves on ``dates`` coming days of the cause would happen at\nmost ``chance`` of the time if the cause did nothing.",
+  "properties": {
+    "cause_id": {
+      "title": "Cause Id",
+      "type": "string"
+    },
+    "chance": {
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Chance",
+      "type": "number"
+    },
+    "dates": {
+      "minimum": 1,
+      "title": "Dates",
+      "type": "integer"
+    },
+    "from_day": {
+      "format": "date",
+      "title": "From Day",
+      "type": "string"
+    },
+    "least": {
+      "minimum": 1,
+      "title": "Least",
+      "type": "integer"
+    },
+    "report_sha256": {
+      "title": "Report Sha256",
+      "type": "string"
+    },
+    "to_day": {
+      "format": "date",
+      "title": "To Day",
+      "type": "string"
+    },
+    "usual_rate": {
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Usual Rate",
+      "type": "number"
+    }
+  },
+  "required": [
+    "cause_id",
+    "from_day",
+    "to_day",
+    "dates",
+    "least",
+    "usual_rate",
+    "chance",
+    "report_sha256"
+  ],
+  "title": "ForwardCount",
+  "type": "object"
+}
