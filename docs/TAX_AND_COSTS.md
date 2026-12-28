@@ -82,7 +82,7 @@ allocation:
 - With no view, the weights end up within one step (a fifth of the band) of the target.
 - It needs `target_weights` and `target_band`. Without it, the band works as above.
 
-The daily report reads `target_weights` and `target_band` from the top level of `portfolio.yaml`; it does not use `target_pull` yet.
+The daily report reads `target_weights`, `target_band` and `target_pull` from the top level of `portfolio.yaml`. Its expected returns are monthly, so it divides `target_pull` by 12. A month of pull then has to beat a one-time trading cost, so the same setting pulls less hard there than in `rfa-allocate`.
 
 ## Cash interest
 
