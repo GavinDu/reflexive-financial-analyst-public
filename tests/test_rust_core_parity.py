@@ -11,7 +11,7 @@ import pytest
 import python_reference as reference
 
 from data_loader.providers import SnapshotManifest, contract
-from reflexive.research import registry
+from reflexive.research import registry, target_mix
 from reflexive.research.papers import simulation
 from rfa.tax import engine, law, lots
 from rfa_core import native as _native
@@ -324,3 +324,113 @@ def test_news_sentiment_candidate_passes_the_sandbox_check() -> None:
 
     problems = check_target("reflexive.research.sandbox_candidates.news_sentiment.weights")
     assert problems == []
+
+
+# ---------- the allocation rules: every number the same, not just close ----------
+def test_lots_at_todays_price():
+    rng = random.Random(11)
+    for _ in range(1500):
+        rows = [{"ticker": "T", "quantity": rng.choice([1.0, 0.1, rng.uniform(1e-3, 900)]),
+                 "cost_basis_per_unit": rng.choice([0.0, rng.uniform(0, 700)]),
+                 "acquired_at": rng.choice(["2020-01-01", "2026-10-01"]), "account": "a",
+                 "tax_character": rng.choice(["long_term", lots.TAX_ADVANTAGED])}
+                for _ in range(rng.randint(0, 7))]
+        shares = sum(row["quantity"] for row in rows) * rng.choice([1.0, 1.00009, 1.0002, 0.9])
+        args = ("T", rng.choice([None, 0.0, rng.uniform(1, 1e6)]), shares, rows)
+        try:
+            expected = reference.held_lots(*args)
+        except ValueError as exc:
+            with pytest.raises(ValueError) as raised:
+                lots.held_lots(*args)
+            assert str(raised.value) == str(exc)
+        else:
+            assert lots.held_lots(*args) == expected
+
+
+def test_tax_on_a_sale():
+    rng = random.Random(12)
+    days = [None, date(2020, 1, 1), date(2025, 2, 28), date(2026, 3, 1)]
+    refused = 0
+    for _ in range(3000):
+        held = [lots.Lot("T", rng.choice([0.0, 100.0, rng.uniform(1, 5000)]),
+                         rng.choice([None, 0.0, 100.0, rng.uniform(1, 9000)]), rng.choice(days))
+                for _ in range(rng.randint(0, 6))]
+        total = sum(lot.value for lot in held)
+        args = (held, total * rng.choice([0.0, 0.3, 1.0, 1.0 + 1e-8, rng.random(), 1.1]),
+                date(2026, 3, 2), {"short": rng.random(), "long": rng.random()})
+        try:
+            expected = reference.sale_tax(*args)
+        except ValueError:
+            refused += 1
+            with pytest.raises(ValueError, match="larger than the lots held"):
+                lots.sale_tax(*args)
+        else:
+            assert lots.sale_tax(*args) == expected
+    assert 0 < refused < 1500
+
+
+def _mix(rng: random.Random, n: int) -> list[float]:
+    raw = [rng.choice([0.0, rng.random()]) for _ in range(n)]
+    total = sum(raw)
+    return [x / total for x in raw] if total else [1.0, *[0.0] * (n - 1)]
+
+
+def test_target_mix_bounds_and_what_blocks_them():
+    rng = random.Random(13)
+    seen = set()
+    for _ in range(4000):
+        n = rng.randint(1, 8)
+        names = [f"A{i}" for i in range(n)]
+        mix = [w * rng.choice([1.0, 1.0, 1.0, 1.0 + 9e-7, 1.01]) for w in _mix(rng, n)]
+        band = rng.choice([0.0, 0.05, rng.random(), 1.0, -0.1, 1.1, float("nan")])
+        args = (names, dict(zip(names, mix)), band)
+        try:
+            expected = reference.target_bounds(*args)
+        except ValueError:
+            seen.add("refused")
+            with pytest.raises(ValueError):
+                target_mix.target_bounds(*args)
+            continue
+        low, high = target_mix.target_bounds(*args)
+        assert (low, high) == expected
+        now = _mix(rng, n)
+        assert target_mix.outside_band(now, low, high) == reference.outside_band(now, low, high)
+        floor = [rng.choice([0.0, 0.0, rng.random() / n]) for _ in range(n)]
+        cap = [rng.choice([1.0, 1.0, rng.random()]) for _ in range(n)]
+        narrowed = _native.narrow_bounds(floor, cap, low, high)
+        assert narrowed == reference.narrow_bounds(floor, cap, low, high)
+        seen.add(narrowed is None)
+        obstacle = (now, low, high, [rng.random() < 0.8 for _ in range(n)],
+                    rng.choice([None, 0.0, rng.random(), 2.0]))
+        assert _native.target_obstacle(*obstacle) == reference.target_obstacle(*obstacle)
+        seen.add(_native.target_obstacle(*obstacle))
+    assert seen == {"refused", True, False, None, "target_mix_needs_a_blocked_sale",
+                    "target_mix_needs_more_turnover"}
+
+
+def test_what_a_trade_improves_and_restores():
+    rng = random.Random(14)
+    seen = set()
+    for _ in range(3000):
+        n = rng.randint(1, 9)
+        args = ([rng.uniform(-0.05, 0.05) for _ in range(n)], _mix(rng, n), _mix(rng, n))
+        assert _native.trade_improvement(*args) == reference.trade_improvement(*args)
+        budget = rng.choice([0.1, rng.random()])
+        losses = [budget + rng.choice([0.0, 1e-9, 2e-9, 3e-9, -1e-9, rng.uniform(-0.2, 0.2)])
+                  for _ in range(2)]
+        restored = _native.restores_loss_budget(*losses, budget)
+        assert restored is reference.restores_loss_budget(*losses, budget)
+        seen.add(restored)
+    assert seen == {True, False}
+
+
+def test_weights_without_the_solvers_noise():
+    rng = random.Random(15)
+    for _ in range(5000):
+        n = rng.randint(1, 12)
+        mix = _mix(rng, n)
+        low = [rng.choice([0.0, w, max(0.0, w - 0.05)]) for w in mix]
+        high = [rng.choice([1.0, w, min(1.0, w + 0.05)]) for w in mix]
+        solved = [w + rng.choice([0.0, 1e-17, rng.uniform(-1e-8, 1e-8)]) for w in mix]
+        assert _native.exact_weights(solved, low, high) == reference.exact_weights(
+            solved, low, high)

@@ -62,7 +62,7 @@ def improvement(doc: dict) -> float:
     mu = strategic["mu"]
     if strategic.get("assets") != assets or type(mu) is not list or len(mu) != len(assets):
         raise ValueError("expected returns do not match the proposal")
-    gained = math.fsum(_number(m) * (b - a) for m, a, b in zip(mu, now, new))
+    gained = _native.trade_improvement([_number(m) for m in mu], now, new)
     if declared is not None and abs(_number(declared) - gained) > 1e-8:
         raise ValueError("the stated benefit is not the one worked out here")
     return gained
@@ -93,7 +93,7 @@ def repairs(doc: dict) -> list[str]:
             before, after = (
                 tail_loss(assets, w, scenarios["returns"], alpha) for w in (now, new)
             )
-            if after <= budget + 1e-9 < before - 1e-9:
+            if _native.restores_loss_budget(before, after, budget):
                 out.append("tail_loss_over_budget")
     except (KeyError, TypeError, ValueError, AttributeError):
         pass

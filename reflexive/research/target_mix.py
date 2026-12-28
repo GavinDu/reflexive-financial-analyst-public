@@ -1,18 +1,21 @@
 """A long-term target mix and the band around it, as weight bounds for the allocator.
 
 The mix and the band are yours to set (``target_weights`` and ``target_band``). This module
-holds no default for either.
+holds no default for either. It reads the mix; the rules are in the core.
 """
 
 from __future__ import annotations
 
-import math
+from rfa_core import native as _native
 
 
-def _fraction(value: object, name: str) -> float:
-    if type(value) not in (int, float) or not 0 <= value <= 1:
-        raise ValueError(f"{name} must be a number between 0 and 1")
-    return float(value)
+def _number(value: object, name: str) -> float:
+    if type(value) not in (int, float):
+        raise ValueError(f"{name} must be a number")
+    try:
+        return float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} must be a number") from exc
 
 
 def target_bounds(
@@ -26,18 +29,16 @@ def target_bounds(
     """
     if type(target) is not dict or any(type(a) is not str for a in target):
         raise ValueError("target mix must map each asset to its weight")
-    weights = {a.strip().upper(): _fraction(w, "target weight") for a, w in target.items()}
-    drift = _fraction(band, "target band")
-    if len(weights) != len(target) or abs(math.fsum(weights.values()) - 1.0) > 1e-6:
-        raise ValueError("target mix must list each asset once and add up to 1")
+    weights = {a.strip().upper(): _number(w, "target weight") for a, w in target.items()}
+    if len(weights) != len(target):
+        raise ValueError("target mix must list each asset once")
     if set(assets) - set(weights):
         raise ValueError("target mix leaves out an asset")
-    if any(w > 0 for a, w in weights.items() if a not in assets):
+    if any(w != 0 for a, w in weights.items() if a not in assets):
         raise ValueError("target mix has an asset outside the universe")
-    mix = [weights[a] for a in assets]
-    return [max(w - drift, 0.0) for w in mix], [min(w + drift, 1.0) for w in mix]
+    return _native.target_bounds([weights[a] for a in assets], _number(band, "target band"))
 
 
 def outside_band(weights: list[float], low: list[float], high: list[float]) -> bool:
     """True when any weight is outside its bounds by more than solver precision."""
-    return any(not lo - 1e-6 <= w <= hi + 1e-6 for lo, w, hi in zip(low, weights, high))
+    return _native.outside_band(weights, low, high)
