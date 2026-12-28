@@ -4,8 +4,10 @@ __pycache__/
 .DS_Store
 *.tmp-*
 .muse-github-snapshot-sync.json*
+# your own holdings, tax lots, tax settings and briefings (never commit)
+/portfolio/
+
 # generated / live data stores (never commit)
-portfolio/briefings/
 news/*.sqlite3
 .pytest_cache/
 research/reports/

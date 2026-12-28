@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml
 
+from rfa.book import add_targets_not_held
+
 
 def _merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     out = deepcopy(base)
@@ -33,5 +35,14 @@ def apply(
             raise ValueError("policy YAML must contain a mapping")
         policy = _merge(policy, loaded)
     out = deepcopy(doc)
-    out["policy"] = _merge(out.get("policy") or {}, policy)
+    out["policy"] = merged = _merge(out.get("policy") or {}, policy)
+    allocation = merged.get("allocation", merged)
+    target = allocation.get("target_weights") if isinstance(allocation, dict) else None
+    book = out.get("book")
+    if (
+        isinstance(target, dict)
+        and isinstance(book, dict)
+        and isinstance(book.get("positions"), list)
+    ):
+        out["book"] = add_targets_not_held(book, target)
     return out

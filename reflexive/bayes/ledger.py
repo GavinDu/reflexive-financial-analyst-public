@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS portfolio_forecasts (
     weights TEXT NOT NULL,
     q05 REAL, q25 REAL, q50 REAL, q75 REAL, q95 REAL,
     mean REAL, es95 REAL,
+    cash_return REAL,
     UNIQUE(date, horizon)
 );
 """
@@ -84,6 +85,9 @@ class PredictionLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.executescript(_SCHEMA)
+        columns = {row[1] for row in self.conn.execute("PRAGMA table_info(portfolio_forecasts)")}
+        if "cash_return" not in columns:  # a ledger from before cash interest was kept
+            self.conn.execute("ALTER TABLE portfolio_forecasts ADD COLUMN cash_return REAL")
         self.conn.commit()
 
     def record(self, date: str, report: pd.DataFrame, regime: str | None = None) -> int:
@@ -175,9 +179,13 @@ class PredictionLedger:
         samples,
         regime: str | None = None,
         horizon: int = 21,
+        cash_return: float = 0.0,
     ) -> None:
         """Store one day's portfolio return forecast (quantiles only --
         samples are reproducible from the recorded weights + regime).
+
+        ``cash_return`` is the interest over the horizon that the samples count for CASH;
+        scoring counts the same.
 
         Idempotent per (date, horizon)."""
         import json
@@ -189,8 +197,8 @@ class PredictionLedger:
         self.conn.execute(
             """INSERT OR IGNORE INTO portfolio_forecasts
                (date, horizon, regime, weights, q05, q25, q50, q75, q95,
-                mean, es95)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                mean, es95, cash_return)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 str(date),
                 int(horizon),
@@ -199,6 +207,7 @@ class PredictionLedger:
                 *(float(x) for x in q),
                 float(s.mean()),
                 es95,
+                float(cash_return),
             ),
         )
         self.conn.commit()
@@ -382,7 +391,8 @@ def score_portfolio_forecasts(
     """Grade matured portfolio forecasts against realized returns.
 
     Returns one row per matured forecast: realized weighted return
-    (weights x asset returns over the horizon; CASH earns 0), an
+    (weights x asset returns over the horizon; CASH earns the interest
+    the forecast counted, or 0 for a row that didn't keep it), an
     approximate PIT from the stored quantiles (piecewise-linear CDF),
     approximate CRPS from the 5 stored quantiles (2x mean pinball loss),
     and the 5% VaR breach flag.
@@ -403,7 +413,8 @@ def score_portfolio_forecasts(
         if i + int(f["horizon"]) >= len(cal):
             continue  # not matured
         w = json.loads(f["weights"])
-        realized = 0.0
+        interest = f["cash_return"]
+        realized = w.get("CASH", 0.0) * (float(interest) if pd.notna(interest) else 0.0)
         for tkr, wt in w.items():
             if tkr == "CASH" or tkr not in close.columns:
                 continue

@@ -7,6 +7,12 @@ import math
 import numpy as np
 
 from reflexive.research.allocator import cvar_allocate
+from reflexive.research.target_mix import target_bounds
+from rfa.trade_case import tail_loss
+
+# The final risk check has no tolerance, and the solver works to about 1e-7. Asking it for
+# this little less keeps a plan that sits on a limit from landing a hair over it.
+_SOLVER_MARGIN = 1e-7
 
 
 def _typed_number(
@@ -104,6 +110,25 @@ def _hard_bounds(
     return w_min, upper
 
 
+def _exact_weights(solved: np.ndarray, low: np.ndarray, high: np.ndarray) -> list[float]:
+    """The solver's weights without its rounding noise, adding up to exactly 1.
+
+    The gate refuses a total that is off by any amount. The last crumbs (under 1e-9) go to
+    the asset furthest from its own limits, so that no limit is crossed by them.
+    """
+    weights = [float(min(max(round(w, 12), lo), hi)) for w, lo, hi in zip(solved, low, high)]
+    room = [min(w - lo, hi - w) for w, lo, hi in zip(weights, low, high)]
+    i = room.index(max(room))
+    others = math.fsum(w for j, w in enumerate(weights) if j != i)
+    weights[i] = max(0.0, 1.0 - others)
+    for _ in range(4):
+        total = math.fsum(weights)
+        if total == 1.0:
+            break
+        weights[i] = max(0.0, math.nextafter(weights[i], math.inf if total < 1 else -math.inf))
+    return weights
+
+
 def apply(doc: dict) -> dict:
     out = dict(doc)
     book = doc.get("book") or {}
@@ -189,6 +214,8 @@ def apply(doc: dict) -> dict:
                 raise ValueError("scenario price return below minus 100 percent")
             if cash_idx is not None and abs(values[cash_idx]) > 1e-14:
                 raise ValueError("fabricated base currency CASH price return")
+            if cash_idx is not None:
+                values[cash_idx] = 0.0  # drops rounding noise, which the check above allows
             scenario_rows.append(values)
     except (ValueError, OverflowError, TypeError):
         out["proposal"] = {
@@ -284,10 +311,32 @@ def apply(doc: dict) -> dict:
         }
         return out
     w_min, w_max = bounds
-    # CASH is a base-currency funding balance whose scenario price return
-    # is constrained to zero. Do not inject fictitious expected alpha via mu.
-    # Any real interest accrual or FX funding must have separately sourced
-    # cashflow receipts and an explicit model, not this price-return vector.
+    # A long-term target mix is a pair of bounds for each asset. Inside its band nothing has
+    # to trade; outside it the solver takes the cheapest trade back to the edge.
+    if p.get("target_weights") is not None:
+        try:
+            low, high = target_bounds(assets, p["target_weights"], p.get("target_band"))
+        except ValueError:
+            out["proposal"] = {
+                "status": "not_ready",
+                "reason_code": "invalid_target_mix",
+            }
+            return out
+        w_min, w_max = np.maximum(w_min, low), np.minimum(w_max, high)
+        if (
+            (w_min > w_max + 1e-10).any()
+            or math.fsum(w_min) > 1.0 + 1e-10
+            or math.fsum(w_max) < 1.0 - 1e-10
+        ):
+            out["proposal"] = {
+                "status": "infeasible",
+                "reason_code": "target_mix_breaks_hard_limits",
+            }
+            return out
+        w_min = np.minimum(w_min, w_max)
+    # Expected returns are measured over the interest that cash earns, so CASH is zero by
+    # definition and an asset's mu is what it adds over cash. Interest is not dropped: it is
+    # the zero line. A nonzero CASH entry would count it twice.
     if cash_idx is not None and abs(float(mu[cash_idx])) > 1e-14:
         out["proposal"] = {
             "status": "not_ready",
@@ -393,6 +442,20 @@ def apply(doc: dict) -> dict:
         sell_rates.append(tax_rate)
     sell_cost = np.asarray(sell_rates, dtype=float)
     sell_allowed = np.asarray([a not in sell_blocked for a in assets], dtype=bool)
+    if p.get("target_weights") is not None:
+        # Say which limit stands in the way, instead of an unexplained solver failure.
+        must_sell = np.maximum(w_prev - w_max, 0.0)
+        must_buy = np.maximum(w_min - w_prev, 0.0)
+        reason = None
+        if (must_sell[~sell_allowed] > 1e-9).any():
+            reason = "target_mix_needs_a_blocked_sale"
+        elif turnover_cap is not None and (
+            2 * max(math.fsum(must_sell), math.fsum(must_buy)) > turnover_cap + 1e-9
+        ):
+            reason = "target_mix_needs_more_turnover"
+        if reason is not None:
+            out["proposal"] = {"status": "infeasible", "reason_code": reason}
+            return out
     # The lower-level research LP has its own stricter finite/geometry
     # invariant. Direct-call rejection is not an optimizer infeasibility and
     # must not escape the public document adapter as a server exception.
@@ -402,10 +465,12 @@ def apply(doc: dict) -> dict:
             mu,
             w_prev,
             cost,
-            es,
+            max(es - _SOLVER_MARGIN, 0.0),
             w_max,
             alpha=alpha,
-            turnover_cap=turnover_cap,
+            turnover_cap=(
+                None if turnover_cap is None else max(turnover_cap - _SOLVER_MARGIN, 0.0)
+            ),
             sell_cost=sell_cost,
             sell_allowed=sell_allowed,
             w_min=w_min,
@@ -419,16 +484,35 @@ def apply(doc: dict) -> dict:
     if result is None:
         proposal = {"status": "infeasible", "reason_code": "allocation_lp_failed"}
     else:
+        # Every figure is worked out from the final weights, so none describes another plan.
+        weights = _exact_weights(result["w"], w_min, w_max)
+        w = np.asarray(weights, dtype=float)
+        cvar = result["cvar"]
+        if cash_idx is not None:
+            try:
+                cvar = tail_loss(list(assets), weights, scenario_rows, alpha)
+            except ValueError:
+                out["proposal"] = {
+                    "status": "not_ready",
+                    "reason_code": "invalid_scenario_returns",
+                }
+                return out
+        expected = float(mu @ w)
+        trading = float(cost @ np.abs(w - w_prev))
+        taxes = float(sell_cost @ np.maximum(w_prev - w, 0.0))
         proposal = {
             "status": "candidate",
             "assets": list(assets),
-            "weights": result["w"].tolist(),
-            "turnover": result["turnover"],
-            "cvar": result["cvar"],
-            "expected_return": result["expected_return"],
-            "trading_cost": result["trading_cost"],
-            "tax_cost": result["tax_cost"],
-            "net_expected_return": result["net_exp_ret"],
+            "weights": weights,
+            "turnover": math.fsum(abs(x) for x in w - w_prev),
+            "cvar": cvar,
+            "expected_return": expected,
+            "trading_cost": trading,
+            "tax_cost": taxes,
+            "net_expected_return": expected - trading - taxes,
+            # What the trade adds over today's holdings, before its costs. The gate
+            # compares this with the costs, not the level of return above.
+            "expected_benefit": float(mu @ (w - w_prev)),
         }
     out["proposal"] = proposal
     return out

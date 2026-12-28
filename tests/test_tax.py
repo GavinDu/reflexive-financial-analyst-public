@@ -1,9 +1,4 @@
-"""Detailed tax engine: hand calculations, lots, entity planning and stage.
-
-The allocator, gate and CLI wiring tests from the original branch are not
-ported: main's tax pipeline (rfa.tax.prepare/evaluate with tax_costs) is the
-newer design and stays as it is.
-"""
+"""Detailed tax engine: hand calculations, lots, rates for the pipeline, entity planning."""
 
 from datetime import date
 from pathlib import Path
@@ -11,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from rfa.tax import costs, stage
+from rfa.tax import costs, prepare
 from rfa.tax.engine import (
     TaxInputs,
     compute_tax,
@@ -20,7 +15,14 @@ from rfa.tax.engine import (
     net_capital,
 )
 from rfa.tax.law import LawError, bracket_tax, load_law
-from rfa.tax.lots import Lot, build_lots, holding_term, plan_sale, wash_sale_flag
+from rfa.tax.lots import (
+    Lot,
+    held_lots,
+    holding_term,
+    plan_sale,
+    sale_tax,
+    wash_sale_flag,
+)
 from rfa.tax.planning import entity_scenarios
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,20 +160,39 @@ def test_wash_sale_flag():
     assert not wash_sale_flag("IAU", -500, date(2026, 12, 30), buys, True)
 
 
-def test_build_lots_from_book_and_csv():
-    pos = [{"ticker": "IAU", "market_value": 1000.0, "quantity": 10.0, "price": 100.0}]
-    book = build_lots(pos, [])
-    assert book["IAU"][0].basis is None
-    rows = [
-        {
-            "ticker": "IAU",
-            "quantity": 4.0,
-            "cost_per_unit": 50.0,
-            "acquired": date(2020, 1, 1),
-            "account": None,
-        }
+def _row(quantity, basis, acquired, character="long_term"):
+    return {"ticker": "IAU", "quantity": quantity, "cost_basis_per_unit": basis,
+            "acquired_at": acquired, "account": "a", "tax_character": character}
+
+
+def test_held_lots_are_valued_at_todays_price():
+    rows = [_row(4.0, 50.0, "2020-01-01"), _row(6.0, 90.0, "2026-10-01", "tax_advantaged")]
+    first, second = held_lots("IAU", 1000.0, 10.0, rows)
+    assert (first.value, first.basis, first.acquired) == (400.0, 200.0, date(2020, 1, 1))
+    assert (second.value, second.basis) == (600.0, 600.0)  # no gain to tax in an IRA
+    assert held_lots("IAU", 1000.0, None, rows) is None
+    assert held_lots("IAU", None, 10.0, rows) is None
+    with pytest.raises(ValueError, match="lots add up to 10 shares, not 12"):
+        held_lots("IAU", 1000.0, 12.0, rows)
+
+
+def test_sale_tax_is_on_the_gain_and_never_counts_a_loss_as_a_saving():
+    today, rates = date(2026, 11, 8), {"short": 0.4, "long": 0.2}
+    held = [
+        Lot("T", 1000.0, 1200.0, date(2020, 1, 1)),  # a loss of 200
+        Lot("T", 1000.0, 600.0, date(2020, 1, 1)),  # a long-term gain of 400
+        Lot("T", 1000.0, 600.0, date(2026, 10, 1)),  # a short-term gain of 400
     ]
-    assert build_lots(pos, rows)["IAU"][0].value == pytest.approx(400.0)
+    assert sale_tax(held, 1000.0, today, rates) == {
+        "tax": 0.0, "gain": 0.0, "loss_not_counted": pytest.approx(200.0)}
+    assert sale_tax(held, 2000.0, today, rates)["tax"] == pytest.approx(80.0)
+    assert sale_tax(held, 3000.0, today, rates)["tax"] == pytest.approx(240.0)
+    # So the average on selling it all is never too low for a smaller sale.
+    whole = sale_tax(held, 3000.0, today, rates)["tax"] / 3000.0
+    assert all(sale_tax(held, d, today, rates)["tax"] <= whole * d + 1e-9
+               for d in (1.0, 500.0, 1500.0, 2500.0, 3000.0))
+    with pytest.raises(ValueError, match="larger than the lots"):
+        sale_tax(held, 3500.0, today, rates)
 
 
 def test_costs_classification():
@@ -180,111 +201,33 @@ def test_costs_classification():
     assert costs.asset_info("IAU", {"IAU": {"txn_bps": 9}})["txn_bps"] == 9
 
 
-# ---------------- stage ----------------
-def _doc(basis=None):
-    return {
-        "schema": "rfa/1",
-        "asof": "2026-11-08",
-        "book": {
-            "total_market_value": 100000.0,
-            "positions": [
-                {
-                    "ticker": "IAU",
-                    "market_value": 60000.0,
-                    "quantity": 600.0,
-                    "price": 100.0,
-                    "weight": 0.6,
-                },
-                {
-                    "ticker": "CASH",
-                    "market_value": 40000.0,
-                    "quantity": 40000.0,
-                    "price": 1.0,
-                    "weight": 0.4,
-                },
-            ],
-        },
-        "policy": {"allocation": {"es_budget": 0.5, "alpha": 0.9}},
-        "strategic": {"assets": ["IAU", "CASH"], "mu": [0.0, 0.0]},
-        "scenarios": {
-            "assets": ["IAU", "CASH"],
-            "returns": [[-0.02, 0.0]] * 5 + [[0.01, 0.0]] * 15,
-        },
-    }
-
-
+# ---------------- rates for the pipeline ----------------
 def _profile(tmp_path, **kw):
-    prof = {
-        "filing_status": "single",
-        "filing_status_confirmed": True,
-        "wages": [{"annual": 420000}],
-        "assets": {"IAU": {"txn_bps": 3}},
-    }
+    prof = {"tax_year": 2026, "filing_status": "single", "state": "NJ", "w2_wages": 420000}
     prof.update(kw)
     p = tmp_path / "p.yaml"
     p.write_text(yaml.safe_dump(prof))
-    return str(p)
+    return p
 
 
-def _lots(tmp_path, basis_per_unit):
-    f = tmp_path / "lots.csv"
-    f.write_text(
-        f"ticker,quantity,cost_per_unit,acquired,account\nIAU,600,{basis_per_unit},2024-01-01,v\n"
-    )
-    return str(f)
+def test_engine_rates_feed_the_same_pipeline(tmp_path):
+    out = prepare({"schema": "rfa/1", "book": {"positions": []}}, rates="engine",
+                  profile_path=_profile(tmp_path), lots_path=tmp_path / "none.csv")["tax_costs"]
+    want = marginal_rates(TaxInputs(filing_status="single", wages=420000.0), load_law(2026))
+    rates = out["law"]["asset_rates"]
+    assert rates["ordinary"] == pytest.approx(want["short_term_gain"]["total"])
+    assert rates["long_term"] == pytest.approx(want["long_term_gain"]["total"])
+    assert rates["gold_long_term"] == pytest.approx(want["collectible_gain"]["total"])
+    assert out["rates_source"] == "engine"
+    assert any("retirement_contributions" in text for text in out["inputs_to_confirm"])
 
 
-def test_prepare_uses_known_basis_and_flags_unknown(tmp_path):
-    unknown = stage.prepare(_doc(), _profile(tmp_path), str(tmp_path / "none.csv"))[
-        "tax"
-    ]
-    assert unknown["per_asset"]["IAU"]["sell_tax_per_dollar"] > 0.4
-    assert any("IAU: cost basis" in m for m in unknown["missing_inputs"])
-    known = stage.prepare(_doc(), _profile(tmp_path), _lots(tmp_path, 99.0))["tax"]
-    assert (
-        known["per_asset"]["IAU"]["sell_tax_per_dollar"] < 0.01 * 3
-    )  # ~1% gain at 38%
-    assert not any("IAU: cost basis" in m for m in known["missing_inputs"])
-    assert known["cost_vectors"]["cost_sell"][1] == 0.0  # selling cash is free
-
-
-def test_prepare_not_ready_without_law():
-    d = _doc()
-    d["asof"] = "2010-01-01"
-    assert stage.prepare(d)["tax"]["status"] == "not_ready"
-
-
-def test_wash_sale_loss_flagged(tmp_path):
-    d = _doc()
-    d["proposal"] = {
-        "status": "candidate",
-        "assets": ["IAU", "CASH"],
-        "weights": [0.3, 0.7],
-        "cvar": 0.01,
-        "turnover": 0.6,
-    }
-    prof = _profile(
-        tmp_path, recent_purchases=[{"ticker": "IAU", "date": "2026-10-20"}]
-    )
-    d = stage.evaluate(
-        stage.prepare(d, prof, _lots(tmp_path, 150.0)), prof, _lots(tmp_path, 150.0)
-    )
-    assert "wash_sale_loss_disallowed" in d["tax"]["proposal_impact"]["flags"]
-
-
-def test_planned_entity_is_off_until_active(tmp_path):
-    ent = {
-        "name": "svc",
-        "type": "single_member_llc",
-        "status": "planned",
-        "annual_net_profit": 80000,
-    }
-    off = stage.prepare(_doc(), _profile(tmp_path, entities=[ent]))["tax"]
-    assert (
-        off["baseline"]["taxable_income"] == pytest.approx(403900)
-        and off["entity_scenarios"]
-    )
-    on = stage.prepare(
-        _doc(), _profile(tmp_path, entities=[{**ent, "status": "active"}])
-    )["tax"]
-    assert on["baseline"]["taxable_income"] > 403900 and not on["entity_scenarios"]
+@pytest.mark.parametrize("change, match", [
+    ({"state": "CA"}, "New Jersey only"),
+    ({"filing_status": "head_of_household"}, "filing_status"),
+    ({"w2_wages": None}, "w2_wages"),
+])
+def test_engine_rates_refuse_what_they_cannot_work_out(tmp_path, change, match):
+    with pytest.raises(ValueError, match=match):
+        prepare({"book": {"positions": []}}, rates="engine",
+                profile_path=_profile(tmp_path, **change), lots_path=tmp_path / "none.csv")

@@ -81,7 +81,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
     "event_analogs": ("reflexive.event_analogs",),
     "ideas": ("reflexive.ideas",),
     "cause_discovery": ("reflexive.causes",),
-    "allocation": ("reflexive.research.allocator",),
+    "allocation": ("reflexive.research.allocator", "reflexive.research.target_mix"),
     "registry": ("reflexive.research.registry",),
     "approval_gate": (
         "reflexive.research.approvals",

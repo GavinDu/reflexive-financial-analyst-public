@@ -92,10 +92,16 @@ def tax_main(argv=None):
 
     p = _parser("rfa-tax")
     p.add_argument("--mode", choices=["prepare", "evaluate"], required=True)
-    p.add_argument("--profile", default=str(tax.DEFAULT_PROFILE))
-    p.add_argument("--lots", default=str(tax.DEFAULT_LOTS))
-    p.add_argument("--law-dir", default=str(tax.DEFAULT_LAW_DIR))
+    p.add_argument("--profile", help="default: tax_profile.yaml in your portfolio folder")
+    p.add_argument("--lots", help="default: lots.csv in your portfolio folder")
+    p.add_argument("--law-dir", help="default: tax_law in your portfolio folder")
     p.add_argument("--year")
+    p.add_argument(
+        "--rates",
+        choices=tax.RATE_SOURCES,
+        default="file",
+        help="rates on gains: your tax law file, or worked out from your profile",
+    )
     a = p.parse_args(argv)
     doc = _doc(a)
     if a.mode == "prepare":
@@ -105,6 +111,7 @@ def tax_main(argv=None):
             lots_path=a.lots,
             law_dir=a.law_dir,
             year=a.year,
+            rates=a.rates,
         )
     else:
         out = tax.evaluate(doc)

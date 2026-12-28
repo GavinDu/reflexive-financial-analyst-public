@@ -1,11 +1,13 @@
 """Manual holdings file -> portfolio snapshot.
 
-The user keeps a CSV (default ``portfolio/holdings.csv``)::
+You keep a CSV, ``holdings.csv`` in your portfolio folder (``rfa.portfolio_files``)::
 
     ticker,quantity,cost_basis,account,notes
     SPY,100,580.12,taxable,core equity
     TLT,50,92.40,ira,duration hedge
     CASH,25000,1.0,taxable,settlement cash (price fixed at 1.0)
+
+A fund held in two accounts has two rows; ``ticker_weights()`` adds them up.
 
 ``snapshot()`` prices it with the latest closes and returns positions plus
 portfolio-level stats. Missing prices are reported, never treated as zero.
@@ -19,25 +21,24 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from rfa.portfolio_files import portfolio_file
+
 REQUIRED_COLS = ["ticker"]
 OPTIONAL_COLS = ["quantity", "cost_basis", "market_value", "account", "notes"]
 
-DEFAULT_PATH = Path("portfolio/holdings.csv")
-DEFAULT_PORTFOLIO_YAML = Path("portfolio/portfolio.yaml")
 
-
-def load_holdings(path: str | Path = DEFAULT_PATH) -> pd.DataFrame:
+def load_holdings(path: str | Path | None = None) -> pd.DataFrame:
     """Read and validate the manual holdings file.
 
     Each row needs either (quantity + cost_basis) or market_value (quantity
     is then derived as market_value / last price at snapshot time, and
     unrealized P&L shows as n/a until a cost basis is provided).
     """
-    p = Path(path)
+    p = portfolio_file("holdings.csv") if path is None else Path(path)
     if not p.exists():
         raise FileNotFoundError(
             f"holdings file not found: {p}. Create it with columns "
-            f"{REQUIRED_COLS + OPTIONAL_COLS}"
+            f"{REQUIRED_COLS + OPTIONAL_COLS}, like the sample in examples/portfolio"
         )
     h = pd.read_csv(p)
     missing = [c for c in REQUIRED_COLS if c not in h.columns]
@@ -59,6 +60,14 @@ def load_holdings(path: str | Path = DEFAULT_PATH) -> pd.DataFrame:
         )
     h = h[h["quantity"].notna() & (h["quantity"] != 0) | h["market_value"].notna()]
     return h.reset_index(drop=True)
+
+
+def ticker_weights(positions: pd.DataFrame) -> dict[str, float]:
+    """Weight of each ticker, adding up the accounts that hold it, largest first."""
+    if not len(positions):
+        return {}
+    total = positions.groupby("ticker", sort=False)["weight"].sum()
+    return {str(t): float(w) for t, w in total.sort_values(ascending=False, kind="stable").items()}
 
 
 def snapshot(holdings: pd.DataFrame, close: pd.DataFrame) -> dict:
@@ -125,6 +134,7 @@ def snapshot(holdings: pd.DataFrame, close: pd.DataFrame) -> dict:
         total_mv = pos["market_value"].sum()
         pos["weight"] = pos["market_value"] / total_mv if total_mv else 0.0
         pos = pos.sort_values("weight", ascending=False).reset_index(drop=True)
+    by_ticker = ticker_weights(pos)
     summary = {
         "asof": str(asof.date()) if hasattr(asof, "date") else str(asof),
         "n_positions": len(pos),
@@ -133,8 +143,8 @@ def snapshot(holdings: pd.DataFrame, close: pd.DataFrame) -> dict:
         else 0.0,
         "total_cost": float(np.nansum(pos["cost"])) if len(pos) else 0.0,
         "total_unrealized": float(np.nansum(pos["unrealized"])) if len(pos) else 0.0,
-        "largest_weight": (float(pos["weight"].max()) if len(pos) else 0.0),
-        "largest_position": (pos.iloc[0]["ticker"] if len(pos) else None),
+        "largest_weight": max(by_ticker.values(), default=0.0),
+        "largest_position": next(iter(by_ticker), None),
         "missing_prices": missing,
     }
     summary["total_unrealized_pct"] = (
@@ -155,19 +165,20 @@ def portfolio_returns(close: pd.DataFrame, holdings: pd.DataFrame) -> pd.Series:
     tickers = [t for t in holdings["ticker"].unique() if t != "CASH"]
     px = close[[t for t in tickers if t in close.columns]].dropna()
     rets = px.pct_change().fillna(0)
-    snap = snapshot(holdings, px)
-    w = snap["positions"].set_index("ticker")["weight"]
+    w = pd.Series(ticker_weights(snapshot(holdings, px)["positions"]), dtype=float)
     w = w.reindex(rets.columns).fillna(0)
-    return (rets * w).sum(axis=1)  # cash earns 0 in the proxy
+    # Cash moves nothing: this series is for swings and losses, where a steady monthly
+    # interest of a third of a percent doesn't show.
+    return (rets * w).sum(axis=1)
 
 
 # ---------------------------------------------------------------------------
 # Full-portfolio file (portfolio.yaml): home, mortgage, securities, cash.
 
 
-def load_portfolio_yaml(path: str | Path = DEFAULT_PORTFOLIO_YAML) -> dict:
+def load_portfolio_yaml(path: str | Path | None = None) -> dict:
     """Read the formalized full-portfolio file."""
-    p = Path(path)
+    p = portfolio_file("portfolio.yaml") if path is None else Path(path)
     if not p.exists():
         raise FileNotFoundError(f"portfolio file not found: {p}")
     return yaml.safe_load(p.read_text())

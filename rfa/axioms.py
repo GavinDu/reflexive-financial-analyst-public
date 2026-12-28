@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from rfa.source_yaml import load_source_yaml
+from rfa.trade_case import improvement, repairs
 from rfa_core import native as _native
 
 SCHEMA = "rfa-axioms/1"
@@ -227,32 +228,44 @@ def _c_paper(doc, params):
     return (not bad, "; ".join(bad) if bad else "paper-only")
 
 
+def _evaluation(doc: dict) -> dict | None:
+    """The priced trade from ``rfa-tax --mode evaluate``, or None if there isn't one."""
+    tax = doc.get("tax_costs") or {}
+    return tax.get("evaluation") if tax.get("evaluation_status") == "complete" else None
+
+
 def _c_edge(doc, params):
-    imp = (doc.get("tax") or {}).get("proposal_impact") or {}
-    if imp.get("status") != "ready":
+    evaluation = _evaluation(doc)
+    if evaluation is None:
         return None
     ratio = float(((doc.get("policy") or {}).get("gate") or {}).get("min_benefit_to_cost", 2.0))
-    cost, benefit = float(imp.get("total_cost") or 0.0), float(imp.get("expected_benefit") or 0.0)
-    if cost <= TOL or imp.get("risk_driven"):
-        return (True, "no cost or risk-driven trade")
+    cost = float(evaluation["estimated_all_in_cost"])
+    if cost <= TOL:
+        return (True, "no cost")
+    repaired = repairs(doc)
+    if repaired:
+        return (True, "puts right: " + ", ".join(repaired))
+    try:
+        benefit = improvement(doc) * float(doc["book"]["total_market_value"])
+    except (KeyError, TypeError, ValueError):
+        return (False, "no valid measure of what the trade improves")
     return (benefit >= ratio * cost, f"benefit {benefit:,.0f} vs {ratio:g} x cost {cost:,.0f}")
 
 
 def _c_costs_priced(doc, params):
-    ap = _proposal(doc)
-    if ap is None:
+    if _proposal(doc) is None:
         return None
-    imp = (doc.get("tax") or {}).get("proposal_impact") or {}
-    return (imp.get("status") == "ready",
-            "tax and trading cost priced" if imp.get("status") == "ready" else "proposal has no priced tax/cost")
+    priced = _evaluation(doc) is not None
+    return (priced, "tax and trading cost priced" if priced else "proposal has no priced tax/cost")
 
 
 def _c_tax_law(doc, params):
-    law = (doc.get("tax") or {}).get("law")
-    if not law:
+    law = (doc.get("tax_costs") or {}).get("law")
+    raw = doc.get("asof") or (doc.get("book") or {}).get("asof")
+    if not law or not raw:
         return None
-    ok = not law.get("fallback") and law.get("year") == law.get("requested_year")
-    return (ok, f"law year {law.get('year')} for decision year {law.get('requested_year')}")
+    return (law.get("year") == _d(raw).year,
+            f"law year {law.get('year')} for decision year {_d(raw).year}")
 
 
 CHECKS: dict[str, Callable[[dict, dict], tuple[bool, str] | None]] = {

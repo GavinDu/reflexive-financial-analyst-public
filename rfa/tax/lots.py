@@ -1,17 +1,14 @@
-"""Tax lots, holding periods, lot selection and wash-sale screening.
+"""Tax lots, holding periods, lot selection, the tax on a sale and wash-sale screening.
 
-Lots are valued in dollars so positions with unknown share counts still work.
 Unknown inputs fail closed: a missing cost basis is treated as zero basis (the
-whole sale is gain) and a missing acquisition date as short-term. Both are
-flagged so the report can say exactly what to fill in.
+whole sale is gain) and a missing acquisition date as short-term.
 """
 
 from __future__ import annotations
 
-import csv
+import math
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 from rfa_core import native as _native
@@ -35,77 +32,62 @@ def holding_term(acquired: date | None, sold: date) -> str:
     return "long" if _native.is_long_term(_day(acquired), _day(sold)) else "short"
 
 
-def read_lots_csv(path: str | Path) -> list[dict[str, Any]]:
-    """Rows of ticker, quantity, cost_per_unit, acquired (ISO), account."""
-    p = Path(path)
-    if not p.exists():
-        return []
-    rows = []
-    with p.open(newline="") as fh:
-        for r in csv.DictReader(fh):
-            t = (r.get("ticker") or "").strip().upper()
-            if not t or t.startswith("#"):
-                continue
+# The lots file's ``tax_character`` for shares in an account where a sale is not taxed,
+# such as an IRA or a 401(k).
+TAX_ADVANTAGED = "tax_advantaged"
 
-            def num(k, row=r):
-                v = (row.get(k) or "").strip()
-                try:
-                    return float(v) if v else None
-                except ValueError:
-                    return None
 
-            acq = (r.get("acquired") or "").strip()
-            rows.append(
-                {
-                    "ticker": t,
-                    "quantity": num("quantity"),
-                    "cost_per_unit": num("cost_per_unit"),
-                    "acquired": date.fromisoformat(acq) if acq else None,
-                    "account": (r.get("account") or "").strip() or None,
-                }
+def held_lots(
+    ticker: str,
+    market_value: float | None,
+    quantity: float | None,
+    rows: list[dict[str, Any]],
+) -> list[Lot] | None:
+    """The rows of the lots file for one holding, valued at today's price.
+
+    ``rows`` are complete rows of ``rfa.tax_lot_sources.load_lots``. Returns None when the
+    holding's value or share count is unknown, so its lots can't be valued. Raises when the
+    lots don't add up to the shares held, because the missing shares' cost is unknown.
+    """
+    if not market_value or not quantity:
+        return None
+    total = math.fsum(row["quantity"] for row in rows)
+    if abs(total - quantity) > 1e-4 * quantity:
+        raise ValueError(f"{ticker}: lots add up to {total:g} shares, not {quantity:g}")
+    lots = []
+    for row in rows:
+        value = market_value * row["quantity"] / total
+        sheltered = row["tax_character"] == TAX_ADVANTAGED
+        lots.append(
+            Lot(
+                ticker,
+                value,
+                # No gain to tax: the sale stays inside the account.
+                value if sheltered else row["quantity"] * row["cost_basis_per_unit"],
+                date.fromisoformat(row["acquired_at"]),
+                row["account"],
             )
-    return rows
+        )
+    return lots
 
 
-def build_lots(
-    positions: list[dict[str, Any]], csv_rows: list[dict[str, Any]]
-) -> dict[str, list[Lot]]:
-    """One list of lots per ticker, from the lots CSV when present else the book."""
-    by_ticker: dict[str, list[dict[str, Any]]] = {}
-    for r in csv_rows:
-        by_ticker.setdefault(r["ticker"], []).append(r)
-    out: dict[str, list[Lot]] = {}
-    for pos in positions:
-        t = pos.get("ticker")
-        if not t or t == "CASH":
-            continue
-        mv = pos.get("market_value")
-        qty = pos.get("quantity")
-        price = pos.get("price") or (mv / qty if mv and qty else None)
-        rows = by_ticker.get(t)
-        if rows and price:
-            out[t] = [
-                Lot(
-                    t,
-                    (r["quantity"] or 0.0) * price,
-                    (
-                        r["quantity"] * r["cost_per_unit"]
-                        if r["quantity"] is not None and r["cost_per_unit"] is not None
-                        else None
-                    ),
-                    r["acquired"],
-                    r["account"],
-                )
-                for r in rows
-            ]
-        elif mv:
-            basis = (
-                qty * pos["cost_basis"]
-                if qty is not None and pos.get("cost_basis") is not None
-                else None
-            )
-            out[t] = [Lot(t, float(mv), basis, None, pos.get("account"))]
-    return out
+def sale_tax(
+    lots: list[Lot], dollars: float, sold_on: date, rates: dict[str, float]
+) -> dict[str, float]:
+    """The tax on selling ``dollars`` of a holding, taking the least-taxed lots first.
+
+    Only gains are taxed. A loss is reported but not counted as a saving: whether it can be
+    used depends on the year's other gains and on purchases within 30 days.
+    """
+    sale = plan_sale(lots, dollars, sold_on, rates, "min_tax")
+    if sale["shortfall"] > 1e-6 * max(1.0, dollars):
+        raise ValueError("sale is larger than the lots held")
+    gains = [(row["gain"], rates[row["term"]]) for row in sale["lots"]]
+    return {
+        "tax": math.fsum(max(0.0, gain) * rate for gain, rate in gains),
+        "gain": math.fsum(max(0.0, gain) for gain, _ in gains),
+        "loss_not_counted": math.fsum(max(0.0, -gain) for gain, _ in gains),
+    }
 
 
 def plan_sale(

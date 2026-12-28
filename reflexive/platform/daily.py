@@ -8,7 +8,7 @@ Runs every weekday morning (cron, 8:00 AM ET). Each run:
    repricing probability) and reads the current regime;
 4. measures portfolio risk on the holdings-mix proxy (VaR/ES/drawdown);
 5. sweeps events (recent shocks, energy-shock watch);
-6. writes a dated briefing to portfolio/briefings/ and returns a compact
+6. writes a dated briefing to briefings/ in your portfolio folder and returns a compact
    dict for chat delivery.
 
 Every section is guarded: a failing data source is reported in the
@@ -36,6 +36,7 @@ from data_loader.provenance_lineage import (
     check_sources_from_uses,
     summarize_lineage,
 )
+from rfa.portfolio_files import portfolio_file
 
 from ..bayes.investigate.store import Store
 from ..bayes.ledger import PredictionLedger
@@ -46,21 +47,19 @@ from ..core.state import attach_news_sentiment, attach_offhours, build_state_fro
 from ..core.strategies import strategy_quarterly_accelerator
 from ..research.registry import Registry
 from ..research.risk import risk_report
-from .portfolio import DEFAULT_PATH as DEFAULT_HOLDINGS
+from ..research.target_mix import outside_band, target_bounds
 from .portfolio import (
-    DEFAULT_PORTFOLIO_YAML,
     load_holdings,
     load_portfolio_yaml,
     net_worth_summary,
     portfolio_returns,
     render_net_worth,
     snapshot,
+    ticker_weights,
 )
 
-BRIEFING_DIR = Path("portfolio/briefings")
 NEWS_DB_PATH = default_news_db()
 CORE_TICKERS = list(UNIVERSE) + ["BZ=F", "^VIX"]  # Brent + VIX for the watches
-
 
 
 _PROVENANCE_RECEIPT_FIELDS = {
@@ -221,14 +220,15 @@ def _record_portfolio_forecast(state, snap, day, regime):
     a_mat = transition_matrix(labels.loc[:asof])
     probs = forward_regime_probs(labels.iloc[-1], a_mat, 21)
     samples = simulate_asset_returns(pools, probs, n_sim=4000, seed=7)
-    weights = {
-        p["ticker"]: float(p["weight"]) for p in snap["positions"].to_dict("records")
-    }
+    weights = ticker_weights(snap["positions"])
     port = portfolio_returns_from(
-        samples, list(state.close.columns), weights, rf_period=0.0033
+        samples, list(state.close.columns), weights, rf_period=CASH_MONTHLY_YIELD
     )
     with PredictionLedger() as ledger:
-        ledger.record_portfolio_forecast(day, weights, port, regime=regime, horizon=21)
+        # The interest goes in too, so scoring credits cash with what the forecast counted.
+        ledger.record_portfolio_forecast(
+            day, weights, port, regime=regime, horizon=21, cash_return=CASH_MONTHLY_YIELD
+        )
 
 
 # -- allocation proposal (research): CVaR optimizer over vol-scaled
@@ -236,7 +236,9 @@ def _record_portfolio_forecast(state, snap, day, regime):
 # Assumptions are explicit and conservative: mu = the cash yield for
 # EVERY asset (no return tilt -- no signal has passed the promotion
 # gate), per-asset trading costs, position caps, and a placeholder
-# ES budget until the operator sets a risk budget.
+# ES budget until the operator sets a risk budget. With target_weights and
+# target_band in portfolio.yaml, the proposal goes back to that mix when a
+# weight drifts outside its band; the mix then replaces the position caps.
 CASH_MONTHLY_YIELD = 0.0033  # ~4%/yr high-yield cash
 ES_BUDGET_MONTHLY = 0.04  # placeholder -- operator input pending
 _PROPOSAL_COSTS = {"IAU": 0.0005, "GLD": 0.0005, "BTC-USD": 0.0100}
@@ -273,12 +275,22 @@ def _es95(port: np.ndarray) -> float:
     return float(tail.mean()) if len(tail) else float(q)
 
 
+def _target_tickers(pf_yaml: dict | None) -> list[str]:
+    """Tickers of the target mix; its values are checked where they are used."""
+    target = (pf_yaml or {}).get("target_weights")
+    return [str(t).strip().upper() for t in target] if isinstance(target, dict) else []
+
+
 def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) -> dict:
     from ..research.allocator import cvar_allocate
 
-    pos = snap["positions"].to_dict("records")
-    wmap = {p["ticker"]: float(p["weight"]) for p in pos}
-    assets = [t for t in wmap if t != "CASH" and t in close.columns]
+    wmap = ticker_weights(snap["positions"])
+    target = (pf_yaml or {}).get("target_weights")
+    assets = [
+        t
+        for t in dict.fromkeys([*wmap, *_target_tickers(pf_yaml)])
+        if t != "CASH" and t in close.columns
+    ]
     universe = assets + ["CASH"]
     w_cur = np.array([wmap.get(a, 0.0) for a in universe])
     R = _scenario_matrix(close, assets)
@@ -289,12 +301,20 @@ def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) 
     caps = np.array(
         [_PROPOSAL_CAPS.get(a, 0.60) if a != "CASH" else 1.0 for a in universe]
     )
-    sol = cvar_allocate(R, mu, w_cur, costs, es_budget=ES_BUDGET_MONTHLY, w_max=caps)
+    floors, off_target = np.zeros(len(universe)), False
+    if target is not None:
+        low, high = target_bounds(universe, target, pf_yaml.get("target_band"))
+        floors, caps = np.array(low), np.array(high)
+        off_target = outside_band(w_cur.tolist(), low, high)
+    sol = cvar_allocate(
+        R, mu, w_cur, costs, es_budget=ES_BUDGET_MONTHLY, w_max=caps, w_min=floors
+    )
     if sol is None:
         return {
             "feasible": False,
-            "note": "CVaR LP infeasible under the ES budget / caps "
-            "with these scenarios",
+            "note": "CVaR LP infeasible under the ES budget and the "
+            + ("target mix" if target is not None else "caps")
+            + " with these scenarios",
         }
     w_prop = sol["w"]
     port_cur, port_prop = R @ w_cur, R @ w_prop
@@ -319,11 +339,12 @@ def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) 
     # The LP already maximizes net expected return over the feasible
     # set, so a feasible current book can never be beaten on the net
     # check; the check only binds when the current book BREACHES the
-    # budget -- exactly when a compliance-restoring proposal should act.
+    # budget -- exactly when a compliance-restoring proposal should act --
+    # or is outside the target mix.
     act = bool(
         turnover > _NO_TRADE_BAND
         and _es95(port_prop) >= -ES_BUDGET_MONTHLY - 1e-9
-        and (cur_breaches or exp_prop_net >= exp_cur - 1e-9)
+        and (cur_breaches or off_target or exp_prop_net >= exp_cur - 1e-9)
     )
     return {
         "feasible": True,
@@ -337,6 +358,8 @@ def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) 
         "exp_proposed_net": exp_prop_net,
         "es_budget": ES_BUDGET_MONTHLY,
         "current_breaches_budget": bool(cur_breaches),
+        "target_mix_set": target is not None,
+        "outside_target_mix": off_target,
         "act": act,
         "arm_rate_missing": arm_rate is None,
         "arm_rate_pct": arm_rate,
@@ -355,20 +378,24 @@ def _live_feature_names(research_root: str | Path) -> list[str]:
 
 
 def run_daily(
-    holdings_path: str | Path = DEFAULT_HOLDINGS,
-    briefing_dir: str | Path = BRIEFING_DIR,
+    holdings_path: str | Path | None = None,
+    briefing_dir: str | Path | None = None,
     research_root: str | Path = "research",
     period: str = "2y",
 ) -> dict:
     errors: list[str] = []
     day = datetime.now(UTC).strftime("%Y-%m-%d")
+    if briefing_dir is None:
+        briefing_dir = portfolio_file("briefings")
 
     holdings = _safe("holdings", lambda: load_holdings(holdings_path), errors)
     if holdings is None:
         raise RuntimeError(f"cannot run daily loop: {errors[-1]}")
 
+    pf_yaml = _safe("portfolio_file", load_portfolio_yaml, errors)
     tickers = sorted(
-        set(holdings[holdings["ticker"] != "CASH"]["ticker"]) | set(CORE_TICKERS)
+        (set(holdings["ticker"]) | set(CORE_TICKERS) | set(_target_tickers(pf_yaml)))
+        - {"CASH"}
     )
     frames = _safe("prices", lambda: fetch_prices(tickers, period=period), errors)
     if frames is None:
@@ -376,9 +403,6 @@ def run_daily(
     close, volume = frames["close"], frames.get("volume")
 
     snap = _safe("snapshot", lambda: snapshot(holdings, close), errors)
-    pf_yaml = _safe(
-        "portfolio_file", lambda: load_portfolio_yaml(DEFAULT_PORTFOLIO_YAML), errors
-    )
     net_worth = _safe(
         "net_worth",
         lambda: (
@@ -785,6 +809,13 @@ def render_briefing(r: dict) -> str:
                 f"{prop['es_budget']:.0%} ES budget on these "
                 "scenarios (which include a 5% joint-stress "
                 "overlay); the proposal restores compliance."
+            )
+        if prop.get("outside_target_mix"):
+            L.append("The current book is outside the target mix; the proposal returns to it.")
+        elif not prop.get("target_mix_set"):
+            L.append(
+                "No target mix is set (target_weights and target_band in portfolio.yaml), "
+                "so nothing pulls the book toward a long-term plan."
             )
         L.append(
             "Verdict: "
