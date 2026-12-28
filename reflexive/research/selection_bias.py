@@ -14,14 +14,14 @@ N. These helpers make the bar rise with the number of trials:
 * ``holm_adjust``: Holm step-down adjustment of a family of p-values.
 * ``block_bootstrap_pvalue``: one-sided paired block-bootstrap p-value for a
   positive mean difference, keeping serial dependence within blocks.
-* ``paired_block_bootstrap_pvalue``: the same for any statistic of two
-  aligned series (e.g. a drawdown difference), resampling both together.
+* ``paired_block_bootstrap_pvalue``: the same for a statistic of two aligned
+  series, resampling both together.
 * ``max_drawdown``: the deepest fall of a compounded path from its peak.
 * ``cost_stress``: net performance at multiples of the assumed cost and the
   break-even cost.
 
-The Rust core resamples and measures; the random block starts are drawn here, with
-NumPy's generator, so a seed keeps giving the same p-value.
+The Rust core works all of it out; the random block starts are drawn here, with NumPy's
+generator, so a seed keeps giving the same p-value.
 
 All Sharpe ratios here are PER PERIOD (not annualized), because that is the
 scale the PSR formula uses.
@@ -30,15 +30,12 @@ scale the PSR formula uses.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Sequence
-from statistics import NormalDist
+from collections.abc import Iterator, Sequence
+from typing import Literal
 
 import numpy as np
 
 from rfa_core import native as _native
-
-EULER_GAMMA = 0.5772156649015329
-_N = NormalDist()
 
 
 def _finite_array(values: Sequence[float], name: str) -> np.ndarray:
@@ -51,47 +48,22 @@ def _finite_array(values: Sequence[float], name: str) -> np.ndarray:
 def sharpe_moments(returns: Sequence[float]) -> dict:
     """Per-period Sharpe, sample size, skew and (non-excess) kurtosis."""
     r = _finite_array(returns, "returns")
-    n = len(r)
-    if n < 3:
-        return {"sharpe": math.nan, "n": n, "skew": math.nan, "kurtosis": math.nan}
-    mu = float(r.mean())
-    sd = float(r.std(ddof=1))
-    if sd == 0.0:
-        return {"sharpe": math.nan, "n": n, "skew": 0.0, "kurtosis": 3.0}
-    z = (r - mu) / float(r.std(ddof=0))
-    return {
-        "sharpe": mu / sd,
-        "n": n,
-        "skew": float((z**3).mean()),
-        "kurtosis": float((z**4).mean()),
-    }
+    sharpe, skew, kurtosis = _native.sharpe_moments(r)
+    return {"sharpe": sharpe, "n": len(r), "skew": skew, "kurtosis": kurtosis}
 
 
 def probabilistic_sharpe_ratio(
     sharpe: float, benchmark: float, n: int, skew: float, kurtosis: float
 ) -> float:
     """P(true per-period Sharpe > benchmark). NaN inputs give 0.0 (fail closed)."""
-    vals = (sharpe, benchmark, skew, kurtosis)
-    if n < 3 or any(not math.isfinite(v) for v in vals):
-        return 0.0
-    denom = 1.0 - skew * sharpe + (kurtosis - 1.0) / 4.0 * sharpe**2
-    if denom <= 0.0:
-        return 0.0
-    z = (sharpe - benchmark) * math.sqrt(n - 1) / math.sqrt(denom)
-    return float(_N.cdf(z))
+    return _native.probabilistic_sharpe_ratio(sharpe, benchmark, n, skew, kurtosis)
 
 
 def expected_max_sharpe(n_trials: int, sharpe_variance: float) -> float:
     """Expected maximum per-period Sharpe among ``n_trials`` null trials."""
     if type(n_trials) is not int or n_trials < 1:
         raise ValueError("n_trials must be a positive integer")
-    if not math.isfinite(sharpe_variance) or sharpe_variance < 0:
-        raise ValueError("sharpe_variance must be finite and non-negative")
-    if n_trials == 1:
-        return 0.0
-    a = _N.inv_cdf(1.0 - 1.0 / n_trials)
-    b = _N.inv_cdf(1.0 - 1.0 / (n_trials * math.e))
-    return math.sqrt(sharpe_variance) * ((1 - EULER_GAMMA) * a + EULER_GAMMA * b)
+    return _native.expected_max_sharpe(n_trials, sharpe_variance)
 
 
 def trial_sharpe_variance(trial_sharpes: Sequence[float], n_obs: int) -> float:
@@ -104,11 +76,7 @@ def trial_sharpe_variance(trial_sharpes: Sequence[float], n_obs: int) -> float:
     """
     if n_obs < 2:
         raise ValueError("n_obs must be at least 2")
-    floor = 1.0 / n_obs
-    vals = [float(s) for s in trial_sharpes if math.isfinite(float(s))]
-    if len(vals) < 2:
-        return floor
-    return max(float(np.var(vals, ddof=1)), floor)
+    return _native.trial_sharpe_variance([float(s) for s in trial_sharpes], n_obs)
 
 
 def deflated_sharpe_ratio(
@@ -179,22 +147,24 @@ def block_bootstrap_pvalue(
 def paired_block_bootstrap_pvalue(
     x: Sequence[float],
     y: Sequence[float],
-    statistic: str | Callable[[np.ndarray, np.ndarray], float],
+    statistic: Literal["downside_gain", "growth_gap"],
     block: int = 21,
     n_boot: int = 2000,
     seed: int = 0,
     tol: float = 1e-12,
+    margin: float = 0.0,
 ) -> dict:
     """One-sided p-value for ``statistic(x, y) > 0`` by a paired moving-block bootstrap.
 
     Both series are resampled with the same block starts, so their
     dependence is kept. The p-value is the share of resamples whose
     statistic is not above ``tol`` (percentile bootstrap): unlike the
-    re-centred form used for a mean, it stays sensible for skewed path
-    statistics such as a drawdown difference. A resample whose statistic is
-    not finite counts against the claim.
+    re-centred form used for a mean, it stays sensible for skewed statistics.
+    A resample whose statistic is not finite counts against the claim.
 
-    ``statistic`` is ``"downside_gain"``, which the core computes, or a function.
+    ``"downside_gain"`` is the fall in downside semivariance from ``y`` to ``x``, and
+    ``"growth_gap"`` the daily log growth of ``x`` over ``y`` plus ``margin``. Both bring
+    ``y`` to the volatility of ``x`` first.
     """
     a = _finite_array(x, "x")
     b = _finite_array(y, "y")
@@ -203,25 +173,19 @@ def paired_block_bootstrap_pvalue(
         raise ValueError("paired series must be aligned")
     if type(block) is not int or block < 1 or type(n_boot) is not int or n_boot < 99:
         raise ValueError("invalid bootstrap controls")
-    in_core = statistic == "downside_gain"
-    measure = _native.overlay_downside_gain if in_core else statistic
-    observed = float(measure(a, b)) if n else math.nan
+    if statistic == "downside_gain":
+        observed = _native.overlay_downside_gain(a, b)
+    else:
+        observed = _native.overlay_growth_gap(a, b, margin)
     if n < 2 * block or not math.isfinite(observed):
         return {"statistic": observed if math.isfinite(observed) else None,
                 "p_value": 1.0, "n": n, "block": block,
                 "note": "too few observations" if n < 2 * block else "statistic not finite"}
     if n * n_boot > 50_000_000:
         raise ValueError("bootstrap exceeds bounded work budget")
-    exceed = 0
-    for starts in block_starts(n, block, n_boot, np.random.default_rng(seed)):
-        if in_core:
-            exceed += _native.paired_bootstrap_exceed(a, b, starts, block, statistic, 0.0, tol)
-            continue
-        for row in starts:
-            idx = (row[:, None] + np.arange(block)[None, :]).ravel()[:n]
-            s = float(measure(a[idx], b[idx]))
-            if not math.isfinite(s) or s <= tol:
-                exceed += 1
+    exceed = sum(
+        _native.paired_bootstrap_exceed(a, b, starts, block, statistic, margin, tol)
+        for starts in block_starts(n, block, n_boot, np.random.default_rng(seed)))
     p = (1 + exceed) / (n_boot + 1)
     return {"statistic": observed, "p_value": float(p), "n": n, "block": block}
 

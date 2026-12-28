@@ -7,6 +7,7 @@ verdict would get another fingerprint than the one on file. All inputs here are 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import shutil
 import subprocess
@@ -22,7 +23,8 @@ import pytest
 import python_reference as reference
 
 import rfa_core
-from reflexive.research import backtest, selection_bias, skill_checks, stand_ins
+from reflexive.research import backtest, risk, selection_bias, skill_checks, stand_ins
+from reflexive.research.final_target_risk import FinalTargetRiskPolicy
 from reflexive.research.papers import simulation
 from reflexive.research.papers.intake import IdeaSpec, PaperRef
 from reflexive.research.sandbox_candidates import news_sentiment
@@ -31,6 +33,19 @@ from rfa_core import native as _native
 ROOT = Path(__file__).resolve().parents[1]
 # From 8 assets on, NumPy adds up in another order than a plain loop.
 WIDTHS = (1, 3, 7, 8, 12, 40)
+MARGIN = 0.02 / 252  # growth that an overlay may cost, per day
+DIGITS = [
+    "-0x1.41ec22e4e4052p-4",
+    "0x1.ca17604ce8dc4p+0",
+    "0x1.9110ed0c0e419p-4",
+    "0x1.7560e51055a52p-2",
+    "0x1.87dd2f8516176p+0",
+    "0x1.eb505eca916a6p+0",
+    "0x1.40f82d2763d6ap+0",
+    "0x1.50722e3523ee3p-2",
+    "0x1.cceb21aa426fap-12",
+    "0x1.dd7fd0d548d02p-8",
+]
 
 
 def same(actual, expected) -> None:
@@ -111,12 +126,100 @@ def test_overlay_measures_and_their_resamples(n):
         if got is not None:
             same(got, expected)
         same(_native.overlay_downside_gain(x, c), reference.overlay_downside_gain(x, c))
+        same(_native.downside_semivariance(x), np.mean(np.minimum(x, 0.0) ** 2))
+        same(_native.expected_shortfall(x, 0.975), reference.expected_shortfall(x, 0.975))
         block = min(n // 2, 21)
-        got = selection_bias.paired_block_bootstrap_pvalue(
-            x, c, "downside_gain", block=block, n_boot=99, seed=seed)
-        # A function takes the Python path, resample by resample.
-        assert got == selection_bias.paired_block_bootstrap_pvalue(
-            x, c, reference.overlay_downside_gain, block=block, n_boot=99, seed=seed)
+        starts = np.concatenate(list(
+            selection_bias.block_starts(n, block, 99, np.random.default_rng(seed))))
+        for name, statistic, extra in (
+                ("downside_gain", reference.overlay_downside_gain, {}),
+                ("growth_gap", lambda a, b: reference.overlay_growth_gap(a, b, MARGIN),
+                 {"margin": MARGIN})):
+            got = selection_bias.paired_block_bootstrap_pvalue(
+                x, c, name, block=block, n_boot=99, seed=seed, **extra)
+            observed = statistic(x, c)
+            assert (got["statistic"] is None) == (not np.isfinite(observed))
+            if got["statistic"] is None:
+                assert got["p_value"] == 1.0
+                continue
+            assert got["statistic"] == pytest.approx(observed, rel=1e-12, abs=1e-15)
+            at_most = reference.paired_at_most(x, c, statistic, starts, block, 1e-12)
+            assert got["p_value"] == (1 + at_most) / 100
+
+
+@pytest.mark.parametrize("n", [3, 8, 129, 757])
+def test_sharpe_statistics(n):
+    """Exact up to the power, the logarithm and the bell curve, then to the last digit."""
+    for seed in range(20):
+        rng = np.random.default_rng([seed, n])
+        x = rng.standard_t(4, n) * 0.01 + 0.0005
+        got, expected = selection_bias.sharpe_moments(x), reference.sharpe_moments(x)
+        assert (got["sharpe"], got["n"]) == (expected["sharpe"], expected["n"])
+        assert got == pytest.approx(expected, rel=1e-11, abs=1e-14)
+        trials, variance = int(rng.integers(1, 3000)), float(rng.random() * 0.01)
+        luck = selection_bias.expected_max_sharpe(trials, variance)
+        assert luck == pytest.approx(reference.expected_max_sharpe(trials, variance), rel=1e-14)
+        assert selection_bias.deflated_sharpe_ratio(x, trials, variance)["dsr"] == pytest.approx(
+            reference.probabilistic_sharpe_ratio(benchmark=luck, **expected), rel=1e-11)
+        for sharpes in (x, [], [0.1, float("nan")]):
+            assert selection_bias.trial_sharpe_variance(sharpes, 90_000) == (
+                reference.trial_sharpe_variance(sharpes, 90_000))
+        y = 0.5 * x + rng.normal(0, 0.01, n)
+        assert _native.correlation(x, y) == pytest.approx(np.corrcoef(x, y)[0, 1], rel=1e-10)
+        gain, main, blended, ratio = _native.book_growth(x, y)
+        log_x, log_y = np.log1p(x), np.log1p(y)
+        assert gain == pytest.approx(log_x - log_y, abs=1e-15)
+        assert (main, blended, ratio) == pytest.approx(
+            (np.exp(log_y.sum()), np.exp(log_x.sum()), np.exp((log_x - log_y).sum())), rel=1e-12)
+    assert _native.book_growth(x, np.full(n, -1.0)) is None
+    assert _native.correlation(x, np.zeros(n)) is None
+    flat = selection_bias.sharpe_moments(np.zeros(n))
+    assert np.isnan(flat["sharpe"]) and (flat["skew"], flat["kurtosis"]) == (0.0, 3.0)
+
+
+def test_statistics_have_the_same_digits_on_every_computer():
+    """Nothing in them comes from the system's math library, so these never change."""
+    x = np.random.default_rng(7).integers(-300, 310, 500) / 10_000
+    y = np.random.default_rng(8).integers(-300, 310, 500) / 10_000
+    out = selection_bias.deflated_sharpe_ratio(x, 40, 0.002)
+    digits = [out["skew"], out["kurtosis"], out["expected_max_null_sharpe"], out["dsr"],
+              *_native.book_growth(x, y)[1:], _native.annual_log_growth(x),
+              _native.overlay_growth_gap(x, y, 0.0), _native.correlation(x, y)]
+    assert [float(v).hex() for v in digits] == DIGITS
+
+
+def test_final_risk_check():
+    """The losses, the tail loss and each limit, to the last digit."""
+    policy = FinalTargetRiskPolicy(
+        min_cash_weight=0.05, max_single_risky_weight=0.4, max_gross_leverage=1.0,
+        max_scenario_cvar_loss=0.04, tail_confidence=0.95, max_quote_age_seconds=60,
+        min_scenarios=40)
+    bars = {"min_cash": 0.05, "max_single": 0.4, "max_gross": 1.0, "max_tail_loss": 0.04,
+            "tail_confidence": 0.95, "min_scenarios": 40}
+    seen = set()
+    for seed in range(300):
+        rng = np.random.default_rng(seed)
+        rows = np.maximum(rng.standard_t(3, (int(rng.integers(20, 200)), 6)) * 0.02, -1.0)
+        rows[:, 0] = 0.0
+        weights = [round(float(w), 3) for w in rng.dirichlet(np.ones(6))]
+        if seed % 2:
+            weights[0] = 1.0 - math.fsum(weights[1:])
+        if seed % 7 == 0:
+            weights[2] = -weights[2]
+        losses = _native.scenario_losses(weights, 0, rows.tolist())
+        assert losses == [
+            -math.fsum(w * r for w, r in zip(weights, row, strict=True)) for row in rows.tolist()]
+        tail = reference.tail_loss(losses, 0.95)
+        for reported in (None, tail, 0.0, -1.0, float("nan")):
+            got = _native.target_risk(weights, 0, losses, reported, **bars)
+            assert got == reference.target_risk(weights, 0, losses, reported, policy)
+            seen.update(got[-1])
+        level = float(rng.uniform(0.5, 0.995))
+        assert _native.tail_loss(losses, level) == reference.tail_loss(losses, level)
+        w = np.array(weights)
+        assert risk.scenario_cvar_loss(rows, w, level) == pytest.approx(
+            reference.scenario_cvar_loss(rows, w, level), rel=1e-11)
+    assert len(seen) == 8  # each limit was broken at least once
 
 
 @pytest.mark.parametrize("width", WIDTHS)

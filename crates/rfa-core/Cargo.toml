@@ -1,8 +1,12 @@
 [package]
 name = "rfa-core"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 
 [lib]
 name = "rfa_core"
 path = "src/lib.rs"
+
+[dependencies]
+# exp, ln and erf in Rust alone, so every computer gives the same digits.
+libm = "0.2.16"

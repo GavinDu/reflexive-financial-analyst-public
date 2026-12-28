@@ -3,7 +3,7 @@
 This workspace contains three crates:
 
 - `rfa-core` is the core library: value path, news weights, simulator, bootstrap
-  loops, tax brackets and more. Numbers in, numbers out.
+  loops, tax brackets and more. Numbers in, numbers out. Its one dependency is `libm`.
 - `rfa-py` holds the PyO3 bindings. `pip install` compiles them into `rfa_core/_native`.
   Python code never imports that directly: `from rfa_core import native` is the one door,
   and it stops on a missing build or one whose version is not the one the source needs.
@@ -14,8 +14,10 @@ is kept in `tests/python_reference.py`, and only tests use it.
 
 Evidence is fingerprinted from its floats, so a rule that moves here must give the same
 floats as before, not just close ones. Each sum therefore has a fixed order (`np_sum` is
-NumPy's), and `tests/test_core_exact.py` compares every bit. The overlay growth gap can't
-promise that (another `log1p`), so Python still runs it.
+NumPy's), and `tests/test_core_exact.py` compares every bit. The reported statistics that
+need a logarithm, an exponential or the bell curve (`src/statistics.rs`) take them from the
+`libm` crate, not from the system, so they have the same digits on every computer. They
+aren't part of the evidence fingerprint.
 
 When a result or a signature changes, raise the version in the three `Cargo.toml`
 files and `CORE_VERSION` in `rfa_core/__init__.py`, then rebuild.

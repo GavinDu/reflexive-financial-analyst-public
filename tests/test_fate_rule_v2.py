@@ -285,9 +285,7 @@ def test_unrelated_sizing_is_rarely_credited():
 
 def test_paired_bootstrap_basics():
     x = np.random.default_rng(5).normal(0, 0.01, 300)
-
-    def gap(a, b):
-        return float(np.mean(a - b))
+    gap = "growth_gap"
 
     assert paired_block_bootstrap_pvalue(x, x, gap, n_boot=199)["p_value"] == 1.0
     assert paired_block_bootstrap_pvalue(x + 0.01, x, gap, n_boot=199)["p_value"] < 0.01

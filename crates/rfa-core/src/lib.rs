@@ -1,7 +1,10 @@
-//! Dependency-free numerical primitives for portfolio backtests.
+//! Numerical primitives for portfolio backtests, and the rules that judge them.
 
 use std::error::Error;
 use std::fmt;
+
+mod statistics;
+pub use statistics::*;
 
 /// An invalid input to a core calculation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -717,9 +720,7 @@ pub fn overlay_downside_gain(x: &[f64], c: &[f64]) -> f64 {
     let Some(kc) = matched(x, c) else {
         return f64::NAN;
     };
-    let comparator: Vec<f64> = kc.iter().map(|value| value.min(0.0).powi(2)).collect();
-    let overlay: Vec<f64> = x.iter().map(|value| value.min(0.0).powi(2)).collect();
-    np_mean(&comparator) - np_mean(&overlay)
+    downside_semivariance(&kc) - downside_semivariance(x)
 }
 
 /// Overlay mean log-growth minus matched-comparator growth, plus the margin.
@@ -730,7 +731,7 @@ pub fn overlay_growth_gap(x: &[f64], c: &[f64], margin_daily: f64) -> f64 {
     let differences: Vec<f64> = x
         .iter()
         .zip(&kc)
-        .map(|(overlay, comparator)| overlay.ln_1p() - comparator.ln_1p())
+        .map(|(overlay, comparator)| libm::log1p(*overlay) - libm::log1p(*comparator))
         .collect();
     np_mean(&differences) + margin_daily
 }

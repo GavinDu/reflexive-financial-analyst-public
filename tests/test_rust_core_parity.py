@@ -12,7 +12,7 @@ import python_reference as reference
 
 from data_loader.providers import SnapshotManifest, contract
 from reflexive.research import registry
-from reflexive.research.papers import fates, simulation
+from reflexive.research.papers import simulation
 from rfa.tax import engine, law, lots
 from rfa_core import native as _native
 
@@ -95,19 +95,6 @@ def test_reallocation_log_rejects_different_lengths() -> None:
     turnover = pd.Series([0.0, 0.1], index=index[:2])
     with pytest.raises(ValueError):
         simulation.reallocation_log(value, turnover)
-
-
-def test_growth_gap_in_rust_counts_like_the_python_version_in_use():
-    """Its last digit differs (another ``log1p``), so Python still runs it."""
-    margin, block = 0.02 / 252, 21
-    for seed in range(10):
-        rng = np.random.default_rng(seed)
-        x, y = rng.normal(0.0003, 0.01, (2, 260))
-        starts = rng.integers(0, 260 - block + 1, (199, 13))
-        assert _native.paired_bootstrap_exceed(
-            x, y, starts, block, "growth_gap", margin, 1e-12,
-        ) == reference.paired_at_most(
-            x, y, lambda a, c: fates._overlay_growth_gap(a, c, margin), starts, block, 1e-12)
 
 
 @pytest.mark.parametrize("status", [*reference.STATUSES, "x"])
