@@ -80,9 +80,9 @@ allocation:
 - It is a charge for being away from the target, in expected return a year, like `mu`. Each side of the band is split into five steps. The first step is free (drift there never pays for a trade). Each later step costs more, up to `target_pull` at the edge.
 - A view moves a fund out until the next step costs more than the view is worth. So a view of half the pull goes about half way, and a view equal to the pull reaches the edge.
 - With no view, the weights end up within one step (a fifth of the band) of the target.
-- It needs `target_weights` and `target_band`. Without it, the band works as above.
+- It needs `target_weights` and `target_band`. Without it, the band works as above. `target_pull` must be a number above 0 and at most 1; anything else is rejected, and it needs `target_weights`.
 
-The daily report reads `target_weights`, `target_band` and `target_pull` from the top level of `portfolio.yaml`. Its expected returns are monthly, so it divides `target_pull` by 12. A month of pull then has to beat a one-time trading cost, so the same setting pulls less hard there than in `rfa-allocate`.
+The daily report reads `target_weights`, `target_band` and `target_pull` from the top level of `portfolio.yaml`. Its expected returns are monthly, so it divides `target_pull` by 12. A month of pull then has to beat a one-time trading cost, so the same setting pulls less hard there than in `rfa-allocate`. As in `rfa-allocate`, `target_pull` must be a number above 0 and at most 1 and needs `target_weights`; anything else stops the daily proposal with an error naming `target_pull`.
 
 ## Cash interest
 
