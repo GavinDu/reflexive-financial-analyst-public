@@ -8,6 +8,7 @@ import numpy as np
 
 from reflexive.research.allocator import cvar_allocate
 from reflexive.research.target_mix import target_bounds
+from rfa.eligibility import research_only
 from rfa.trade_case import tail_loss
 from rfa_core import native as _native
 
@@ -329,6 +330,26 @@ def apply(doc: dict) -> dict:
             "target_band": float(p["target_band"]),
             "target_pull": pull_rate,
         }
+    # Instrument profiles, when given, say how far each asset may go. A research-only asset
+    # cannot be sized from its data, so it stays at today's weight: it is neither bought
+    # nor sold here (docs/MULTI_HORIZON_ARCHITECTURE_REVIEW.md, ARC-04).
+    frozen = research_only(doc.get("instruments"), list(assets), doc.get("asof"))
+    if isinstance(frozen, str):
+        out["proposal"] = {"status": "not_ready", "reason_code": frozen}
+        return out
+    if frozen:
+        low = [0.0] * len(assets)
+        high = [1.0] * len(assets)
+        for i in frozen:
+            low[i] = high[i] = float(w_prev[i])
+        narrowed = _native.narrow_bounds(w_min.tolist(), w_max.tolist(), low, high)
+        if narrowed is None:
+            out["proposal"] = {
+                "status": "infeasible",
+                "reason_code": "limits_need_a_research_only_asset_to_move",
+            }
+            return out
+        w_min, w_max = (np.asarray(x, dtype=float) for x in narrowed)
     # Expected returns are measured over the interest that cash earns, so CASH is zero by
     # definition and an asset's mu is what it adds over cash. Interest is not dropped: it is
     # the zero line. A nonzero CASH entry would count it twice.
@@ -505,6 +526,7 @@ def apply(doc: dict) -> dict:
             # What the trade adds over today's holdings, before its costs. The gate
             # compares this with the costs, not the level of return above.
             "expected_benefit": float(mu @ (w - w_prev)),
+            "research_only_held": [assets[i] for i in frozen],
         }
     out["proposal"] = proposal
     return out

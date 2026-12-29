@@ -84,6 +84,19 @@ allocation:
 
 The daily report reads `target_weights`, `target_band` and `target_pull` from the top level of `portfolio.yaml`. Its expected returns are monthly, so it divides `target_pull` by 12. A month of pull then has to beat a one-time trading cost, so the same setting pulls less hard there than in `rfa-allocate`. As in `rfa-allocate`, `target_pull` must be a number above 0 and at most 1 and needs `target_weights`; anything else stops the daily proposal with an error naming `target_pull`.
 
+## Instrument eligibility (optional)
+
+A document may carry `instruments`: for each ticker, an `InstrumentProfile` (see [DATA_PROVIDERS.md](DATA_PROVIDERS.md)). Without it nothing changes. With it:
+
+- The shared profile check lives in `rfa/eligibility.py` and is used by both `rfa-allocate` and `rfa-constrain`.
+- Every asset except `CASH` needs a valid profile for itself, or the proposal stops with `missing_instrument_profile` or `invalid_instrument_profiles`.
+- A profile whose `valid_from` is after the document's `asof` is not in force yet: the proposal is `not_ready` with `instrument_profile_not_in_force_yet`. Without an `asof`, this check is skipped. An `asof` without a time zone is read as UTC; an unreadable `asof` gives `invalid_instrument_profiles`.
+- A `research` asset can't be sized from its data, so it stays at today's weight: neither bought nor sold. The proposal lists it under `research_only_held`. The Rust core holds it there by narrowing its bounds with the same `narrow_bounds` used for the target mix.
+- If the other limits cannot add up to 100% with that weight fixed, the proposal is `infeasible` with `limits_need_a_research_only_asset_to_move`. For example, a floor on another asset may leave too little room, or caps may leave too much.
+- `rfa-constrain` blocks any plan that changes a research-only asset's weight, with `research_only_position_modified`.
+- An instrument with locked liquidity must be research-only.
+- `portfolio` and `implementation` assets are allocated as before. Paper orders do not check the `implementation` level yet.
+
 ## Cash interest
 
 Expected returns (`mu`) are measured over the interest that cash earns. So `CASH` is always 0 there, and a fund's figure is what it adds over cash. In the daily forecast of the portfolio's return, cash earns a stated monthly rate; the ledger keeps that rate, and scoring counts the same one.

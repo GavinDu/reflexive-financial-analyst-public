@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "AssetFamily": {
+      "enum": [
+        "equity",
+        "fixed_income",
+        "cash",
+        "fx",
+        "commodity",
+        "real_asset",
+        "alternative",
+        "digital_asset",
+        "derivative"
+      ],
+      "title": "AssetFamily",
+      "type": "string"
+    },
+    "Eligibility": {
+      "description": "How far an instrument may go. Each level includes the ones before it.\n\n``research``: analysis only; its prices or exposures are not good enough to size a\nposition. ``portfolio``: valuation and risk are good enough for allocation. ``implementation``:\ntradability, costs and custody are known well enough for a trade proposal.",
+      "enum": [
+        "research",
+        "portfolio",
+        "implementation"
+      ],
+      "title": "Eligibility",
+      "type": "string"
+    },
+    "Liquidity": {
+      "enum": [
+        "daily",
+        "weekly",
+        "monthly",
+        "quarterly_or_longer",
+        "locked"
+      ],
+      "title": "Liquidity",
+      "type": "string"
+    },
+    "ValuationCalendar": {
+      "enum": [
+        "exchange_days",
+        "every_day",
+        "periodic"
+      ],
+      "title": "ValuationCalendar",
+      "type": "string"
+    }
+  },
+  "$id": "rfa/data-contract/1/record-instrument-profile.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "What an instrument is and how far it may go: research, allocation or a trade proposal.\n\nOne common shape for every asset family (typed extensions can come later). A level below\n``implementation`` must say why, so a missing price or an unknown cost stays visible\ninstead of quietly becoming a precise input.",
+  "properties": {
+    "asset_family": {
+      "$ref": "#/$defs/AssetFamily"
+    },
+    "currency": {
+      "default": "USD",
+      "title": "Currency",
+      "type": "string"
+    },
+    "eligibility": {
+      "$ref": "#/$defs/Eligibility"
+    },
+    "eligibility_reason": {
+      "default": "",
+      "maxLength": 1000,
+      "title": "Eligibility Reason",
+      "type": "string"
+    },
+    "instrument_id": {
+      "title": "Instrument Id",
+      "type": "string"
+    },
+    "instrument_type": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Instrument Type",
+      "type": "string"
+    },
+    "liquidity": {
+      "$ref": "#/$defs/Liquidity"
+    },
+    "set_by": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Set By",
+      "type": "string"
+    },
+    "valid_from": {
+      "format": "date-time",
+      "title": "Valid From",
+      "type": "string"
+    },
+    "valuation_calendar": {
+      "$ref": "#/$defs/ValuationCalendar"
+    }
+  },
+  "required": [
+    "instrument_id",
+    "asset_family",
+    "instrument_type",
+    "valuation_calendar",
+    "liquidity",
+    "eligibility",
+    "valid_from",
+    "set_by"
+  ],
+  "title": "InstrumentProfile",
+  "type": "object"
+}
