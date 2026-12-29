@@ -314,6 +314,46 @@ def test_the_daily_proposal_follows_the_target_mix():
     assert plain["assets"] == ["VTI", "CASH"] and not plain["target_mix_set"]
 
 
+def test_the_daily_proposal_goes_back_toward_the_mix_with_a_pull():
+    rng = np.random.default_rng(3)
+    days = pd.bdate_range("2024-01-01", periods=500)
+    close = pd.DataFrame(
+        100 * np.exp(np.cumsum(rng.normal(0, 0.004, (500, 2)), axis=0)),
+        columns=["VTI", "BND"], index=days)
+    held = pd.DataFrame({"ticker": ["VTI", "CASH"], "weight": [0.05, 0.95]})
+    mix = {"target_weights": {"VTI": 0.05, "BND": 0.08, "CASH": 0.87}, "target_band": 0.02}
+    bnd = [daily._allocation_proposal(close, {"positions": held}, {**mix, **pull})["w_proposed"][1]
+           for pull in ({}, {"target_pull": 0.02}, {"target_pull": 0.2})]
+    # Without a pull it buys only to the edge of the band. A month of pull has to beat a
+    # one-time trading cost, so a stronger pull goes further toward the 8% target.
+    assert bnd[0] == pytest.approx(0.06, abs=1e-7)
+    assert bnd[0] < bnd[1] < bnd[2] <= 0.08 + 1e-9, bnd
+
+
+@pytest.mark.parametrize("pull", [2, 0, -0.1, True, "0.02", float("nan")])
+def test_the_daily_proposal_rejects_a_bad_pull(pull):
+    rng = np.random.default_rng(3)
+    days = pd.bdate_range("2024-01-01", periods=500)
+    close = pd.DataFrame(
+        100 * np.exp(np.cumsum(rng.normal(0, 0.004, (500, 2)), axis=0)),
+        columns=["VTI", "BND"], index=days)
+    held = pd.DataFrame({"ticker": ["VTI", "CASH"], "weight": [0.05, 0.95]})
+    mix = {"target_weights": {"VTI": 0.05, "BND": 0.08, "CASH": 0.87}, "target_band": 0.02}
+    with pytest.raises(ValueError, match="target_pull"):
+        daily._allocation_proposal(close, {"positions": held}, {**mix, "target_pull": pull})
+
+
+def test_the_daily_proposal_rejects_a_pull_without_a_mix():
+    rng = np.random.default_rng(3)
+    days = pd.bdate_range("2024-01-01", periods=500)
+    close = pd.DataFrame(
+        100 * np.exp(np.cumsum(rng.normal(0, 0.004, (500, 2)), axis=0)),
+        columns=["VTI", "BND"], index=days)
+    held = pd.DataFrame({"ticker": ["VTI", "CASH"], "weight": [0.05, 0.95]})
+    with pytest.raises(ValueError, match="target_pull"):
+        daily._allocation_proposal(close, {"positions": held}, {"target_pull": 0.02})
+
+
 # ---------- cash interest ----------
 def test_scoring_counts_the_cash_interest_that_the_forecast_counted(tmp_path):
     days = pd.bdate_range("2026-01-01", periods=60)

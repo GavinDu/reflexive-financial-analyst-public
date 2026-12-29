@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -239,6 +240,8 @@ def _record_portfolio_forecast(state, snap, day, regime):
 # ES budget until the operator sets a risk budget. With target_weights and
 # target_band in portfolio.yaml, the proposal goes back to that mix when a
 # weight drifts outside its band; the mix then replaces the position caps.
+# target_pull (a yearly return, optional) makes it go back toward the mix rather than
+# to whichever corner of the bands the solver reaches first (docs/TAX_AND_COSTS.md).
 CASH_MONTHLY_YIELD = 0.0033  # ~4%/yr high-yield cash
 ES_BUDGET_MONTHLY = 0.04  # placeholder -- operator input pending
 _PROPOSAL_COSTS = {"IAU": 0.0005, "GLD": 0.0005, "BTC-USD": 0.0100}
@@ -281,11 +284,29 @@ def _target_tickers(pf_yaml: dict | None) -> list[str]:
     return [str(t).strip().upper() for t in target] if isinstance(target, dict) else []
 
 
+def _checked_pull(value: object) -> float:
+    """target_pull from portfolio.yaml: a yearly rate above 0 and at most 1."""
+    if (
+        type(value) not in (int, float)
+        or not math.isfinite(value)
+        or not 0 < value <= 1
+    ):
+        raise ValueError(
+            f"target_pull must be a number above 0 and at most 1, not {value!r}"
+        )
+    return float(value)
+
+
 def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) -> dict:
     from ..research.allocator import cvar_allocate
 
     wmap = ticker_weights(snap["positions"])
     target = (pf_yaml or {}).get("target_weights")
+    target_pull = None
+    if (pf_yaml or {}).get("target_pull") is not None and target is None:
+        raise ValueError("target_pull needs target_weights in portfolio.yaml")
+    if target is not None and (pf_yaml or {}).get("target_pull") is not None:
+        target_pull = _checked_pull(pf_yaml["target_pull"])
     assets = [
         t
         for t in dict.fromkeys([*wmap, *_target_tickers(pf_yaml)])
@@ -301,13 +322,21 @@ def _allocation_proposal(close: pd.DataFrame, snap: dict, pf_yaml: dict | None) 
     caps = np.array(
         [_PROPOSAL_CAPS.get(a, 0.60) if a != "CASH" else 1.0 for a in universe]
     )
-    floors, off_target = np.zeros(len(universe)), False
+    floors, off_target, pull = np.zeros(len(universe)), False, {}
     if target is not None:
         low, high = target_bounds(universe, target, pf_yaml.get("target_band"))
         floors, caps = np.array(low), np.array(high)
         off_target = outside_band(w_cur.tolist(), low, high)
+        if target_pull is not None:
+            mix = {str(k).strip().upper(): v for k, v in target.items()}
+            pull = {
+                "target": [float(mix[a]) for a in universe],
+                "target_band": float(pf_yaml["target_band"]),
+                # mu here is monthly, so the yearly pull is too
+                "target_pull": target_pull / 12,
+            }
     sol = cvar_allocate(
-        R, mu, w_cur, costs, es_budget=ES_BUDGET_MONTHLY, w_max=caps, w_min=floors
+        R, mu, w_cur, costs, es_budget=ES_BUDGET_MONTHLY, w_max=caps, w_min=floors, **pull
     )
     if sol is None:
         return {
