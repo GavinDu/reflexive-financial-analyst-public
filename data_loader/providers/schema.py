@@ -640,6 +640,8 @@ class InstrumentProfile(BaseModel):
             raise ValueError("only a daily-liquid instrument can receive trade proposals")
         if self.asset_family is AssetFamily.DERIVATIVE and self.eligibility is not Eligibility.RESEARCH:
             raise ValueError("derivatives are research-only until their exposures are modelled")
+        if self.liquidity is Liquidity.LOCKED and self.eligibility is not Eligibility.RESEARCH:
+            raise ValueError("a locked instrument can't be valued or sold, so it is research-only")
         return self
 
 

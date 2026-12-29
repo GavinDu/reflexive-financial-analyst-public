@@ -5,11 +5,10 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from pydantic import ValidationError
 
-from data_loader.providers.schema import Eligibility, InstrumentProfile
 from reflexive.research.allocator import cvar_allocate
 from reflexive.research.target_mix import target_bounds
+from rfa.eligibility import research_only
 from rfa.trade_case import tail_loss
 from rfa_core import native as _native
 
@@ -111,34 +110,6 @@ def _hard_bounds(
     ):
         return "hard_weight_bounds_infeasible"
     return w_min, upper
-
-
-def _research_only(instruments: object, assets: list) -> list[int] | str:
-    """Positions of the assets that are research-only, or a reason code.
-
-    Without profiles nothing changes. With them, every asset but CASH needs a valid profile
-    for itself; a missing or malformed one stops the proposal instead of being guessed.
-    """
-    if instruments is None:
-        return []
-    if type(instruments) is not dict:
-        return "invalid_instrument_profiles"
-    frozen = []
-    for i, asset in enumerate(assets):
-        if asset == "CASH":
-            continue
-        raw = instruments.get(asset)
-        if raw is None:
-            return "missing_instrument_profile"
-        try:
-            profile = InstrumentProfile.model_validate(raw)
-        except ValidationError:
-            return "invalid_instrument_profiles"
-        if profile.instrument_id != asset:
-            return "invalid_instrument_profiles"
-        if profile.eligibility is Eligibility.RESEARCH:
-            frozen.append(i)
-    return frozen
 
 
 def apply(doc: dict) -> dict:
@@ -362,18 +333,23 @@ def apply(doc: dict) -> dict:
     # Instrument profiles, when given, say how far each asset may go. A research-only asset
     # cannot be sized from its data, so it stays at today's weight: it is neither bought
     # nor sold here (docs/MULTI_HORIZON_ARCHITECTURE_REVIEW.md, ARC-04).
-    frozen = _research_only(doc.get("instruments"), list(assets))
+    frozen = research_only(doc.get("instruments"), list(assets), doc.get("asof"))
     if isinstance(frozen, str):
         out["proposal"] = {"status": "not_ready", "reason_code": frozen}
         return out
-    for i in frozen:
-        if not w_min[i] - 1e-12 <= w_prev[i] <= w_max[i] + 1e-12:
+    if frozen:
+        low = [0.0] * len(assets)
+        high = [1.0] * len(assets)
+        for i in frozen:
+            low[i] = high[i] = float(w_prev[i])
+        narrowed = _native.narrow_bounds(w_min.tolist(), w_max.tolist(), low, high)
+        if narrowed is None:
             out["proposal"] = {
                 "status": "infeasible",
                 "reason_code": "limits_need_a_research_only_asset_to_move",
             }
             return out
-        w_min[i] = w_max[i] = w_prev[i]
+        w_min, w_max = (np.asarray(x, dtype=float) for x in narrowed)
     # Expected returns are measured over the interest that cash earns, so CASH is zero by
     # definition and an asset's mu is what it adds over cash. Interest is not dropped: it is
     # the zero line. A nonzero CASH entry would count it twice.

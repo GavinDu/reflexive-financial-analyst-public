@@ -15,6 +15,8 @@ from data_loader.providers.schema import (
     RecordKind,
 )
 from rfa.allocate import apply as allocate
+from rfa.constrain import apply as constrain
+from rfa.eligibility import research_only
 
 WHEN = "2026-12-28T00:00:00Z"
 
@@ -131,3 +133,119 @@ def test_a_target_that_needs_a_research_only_asset_to_move_is_infeasible():
         "status": "infeasible",
         "reason_code": "limits_need_a_research_only_asset_to_move",
     }
+
+
+def test_locked_instrument_cannot_be_portfolio_eligible():
+    with pytest.raises(ValidationError, match="locked"):
+        InstrumentProfile.model_validate(_profile("VT", "portfolio", liquidity="locked"))
+
+
+def test_locked_instrument_can_be_research_only():
+    profile = InstrumentProfile.model_validate(
+        _profile("VT", "research", liquidity="locked")
+    )
+    assert profile.eligibility is Eligibility.RESEARCH
+
+
+def test_profile_valid_from_is_enforced_against_allocation_asof():
+    instruments = {"VT": _profile("VT"), "BND": _profile("BND")}
+
+    before = allocate({**_doc(instruments), "asof": "2026-12-27T23:59:59Z"})
+    equal = allocate({**_doc(instruments), "asof": WHEN})
+    after = allocate({**_doc(instruments), "asof": "2026-12-29T00:00:00Z"})
+
+    assert before["proposal"] == {
+        "status": "not_ready",
+        "reason_code": "instrument_profile_not_in_force_yet",
+    }
+    assert equal["proposal"]["status"] == "candidate"
+    assert after["proposal"]["status"] == "candidate"
+
+
+def test_naive_asof_is_interpreted_as_utc():
+    instruments = {"VT": _profile("VT"), "BND": _profile("BND")}
+    assert research_only(instruments, ["VT", "BND"], "2026-12-28T00:00:00") == []
+
+
+@pytest.mark.parametrize("asof", ["not a date", 20261228])
+def test_invalid_asof_stops_profile_validation(asof):
+    instruments = {"VT": _profile("VT"), "BND": _profile("BND")}
+    assert allocate({**_doc(instruments), "asof": asof})["proposal"] == {
+        "status": "not_ready",
+        "reason_code": "invalid_instrument_profiles",
+    }
+
+
+def test_absent_asof_preserves_existing_allocation_behavior():
+    instruments = {"VT": _profile("VT"), "BND": _profile("BND")}
+    assert allocate(_doc(instruments))["proposal"]["status"] == "candidate"
+
+
+def test_missing_instruments_skips_asof_validation():
+    assert research_only(None, ["VT"], "garbage") == []
+
+
+def test_a_floor_that_leaves_no_room_for_a_held_research_asset_is_infeasible():
+    doc = _doc({"VT": _profile("VT", "research"), "BND": _profile("BND")})
+    doc["policy"]["constraints"] = {"min_weights": {"BND": 0.75}}
+    assert allocate(doc)["proposal"] == {
+        "status": "infeasible",
+        "reason_code": "limits_need_a_research_only_asset_to_move",
+    }
+
+
+def test_caps_that_cannot_reach_full_with_a_held_research_asset_are_infeasible():
+    doc = _doc({"VT": _profile("VT", "research"), "BND": _profile("BND")})
+    doc["policy"]["constraints"] = {"max_weights": {"CASH": 0.4, "BND": 0.2}}
+    assert allocate(doc)["proposal"] == {
+        "status": "infeasible",
+        "reason_code": "limits_need_a_research_only_asset_to_move",
+    }
+
+
+def test_an_asof_without_a_zone_is_read_as_utc():
+    doc = _doc({"VT": _profile("VT"), "BND": _profile("BND")})
+    doc["asof"] = "2026-12-27T23:00:00"
+    assert allocate(doc)["proposal"] == {
+        "status": "not_ready",
+        "reason_code": "instrument_profile_not_in_force_yet",
+    }
+
+
+MOVED = {
+    "status": "candidate",
+    "assets": ["CASH", "VT", "BND"],
+    "weights": [0.4, 0.4, 0.2],
+}
+
+
+def test_constrain_passes_an_allocation_that_holds_a_research_only_asset():
+    doc = _doc({"VT": _profile("VT", "research"), "BND": _profile("BND")})
+    assert constrain(allocate(doc))["proposal"]["constraint_status"] == "passed"
+
+
+def test_constrain_blocks_a_plan_that_moves_a_research_only_asset():
+    doc = _doc({"VT": _profile("VT", "research"), "BND": _profile("BND")})
+    doc["proposal"] = dict(MOVED)
+    p = constrain(doc)["proposal"]
+    assert p["status"] == "infeasible"
+    assert p["constraint_status"] == "blocked"
+    assert "research_only_position_modified" in p["reason_codes"]
+
+
+def test_constrain_lets_an_implementation_asset_move():
+    doc = _doc({"VT": _profile("VT"), "BND": _profile("BND")})
+    doc["proposal"] = dict(MOVED)
+    assert "research_only_position_modified" not in constrain(doc)["proposal"].get("reason_codes", [])
+
+
+def test_constrain_blocks_a_missing_profile():
+    doc = _doc({"VT": _profile("VT", "research")})
+    doc["proposal"] = dict(MOVED)
+    assert "missing_instrument_profile" in constrain(doc)["proposal"]["reason_codes"]
+
+
+def test_constrain_without_profiles_does_not_check_eligibility():
+    doc = _doc()
+    doc["proposal"] = dict(MOVED)
+    assert "research_only_position_modified" not in constrain(doc)["proposal"].get("reason_codes", [])

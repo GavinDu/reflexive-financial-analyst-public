@@ -12,6 +12,7 @@ import math
 from copy import deepcopy
 
 from reflexive.research.target_mix import outside_band, target_bounds
+from rfa.eligibility import research_only
 
 
 def _fraction(value: object) -> float:
@@ -41,6 +42,21 @@ def _reasons(doc: dict, assets: object, weights: object) -> list[str]:
             if type(x) not in (int, float) or not math.isfinite(float(x)):
                 raise ValueError("invalid weight")
             w.append(float(x))
+        frozen = research_only(doc.get("instruments"), assets, doc.get("asof"))
+        if isinstance(frozen, str):
+            reasons.append(frozen)
+        elif frozen:
+            held = {
+                p.get("ticker"): p.get("weight")
+                for p in ((doc.get("book") or {}).get("positions") or [])
+                if isinstance(p, dict)
+            }
+            for i in frozen:
+                now = held.get(assets[i])
+                now = 0.0 if now is None else _fraction(now)
+                if abs(w[i] - now) > 1e-7:
+                    reasons.append("research_only_position_modified")
+                    break
         if any(x < -1e-9 or x > 1 + 1e-9 for x in w):
             reasons.append("invalid_weights")
         if abs(math.fsum(w) - 1.0) > 1e-6:
