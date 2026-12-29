@@ -57,6 +57,7 @@ class RecordKind(str, Enum):
     IMPLIED_PROBABILITY = "implied_probability"
     HOLDING_POSITION = "holding_position"
     SOURCE_PROFILE = "source_profile"
+    INSTRUMENT_PROFILE = "instrument_profile"
 
 
 # Bump a kind's version only when its record model changes incompatibly.
@@ -70,6 +71,7 @@ RECORD_SCHEMA_VERSIONS: dict[RecordKind, int] = {
     RecordKind.IMPLIED_PROBABILITY: 1,
     RecordKind.HOLDING_POSITION: 1,
     RecordKind.SOURCE_PROFILE: 1,
+    RecordKind.INSTRUMENT_PROFILE: 1,
 }
 
 
@@ -550,6 +552,97 @@ class SourceProfile(BaseModel):
         return _finite(value, "prior_weight")
 
 
+class AssetFamily(str, Enum):
+    EQUITY = "equity"
+    FIXED_INCOME = "fixed_income"
+    CASH = "cash"
+    FX = "fx"
+    COMMODITY = "commodity"
+    REAL_ASSET = "real_asset"
+    ALTERNATIVE = "alternative"
+    DIGITAL_ASSET = "digital_asset"
+    DERIVATIVE = "derivative"
+
+
+class Eligibility(str, Enum):
+    """How far an instrument may go. Each level includes the ones before it.
+
+    ``research``: analysis only; its prices or exposures are not good enough to size a
+    position. ``portfolio``: valuation and risk are good enough for allocation. ``implementation``:
+    tradability, costs and custody are known well enough for a trade proposal.
+    """
+
+    RESEARCH = "research"
+    PORTFOLIO = "portfolio"
+    IMPLEMENTATION = "implementation"
+
+
+class ValuationCalendar(str, Enum):
+    EXCHANGE_DAYS = "exchange_days"  # valued on its venue's trading days
+    EVERY_DAY = "every_day"  # trades and is valued every calendar day (crypto)
+    PERIODIC = "periodic"  # valued at intervals (private funds, property)
+
+
+class Liquidity(str, Enum):
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    QUARTERLY_OR_LONGER = "quarterly_or_longer"
+    LOCKED = "locked"
+
+
+class InstrumentProfile(BaseModel):
+    """What an instrument is and how far it may go: research, allocation or a trade proposal.
+
+    One common shape for every asset family (typed extensions can come later). A level below
+    ``implementation`` must say why, so a missing price or an unknown cost stays visible
+    instead of quietly becoming a precise input.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    instrument_id: str
+    asset_family: AssetFamily
+    instrument_type: str = Field(min_length=1, max_length=64)
+    currency: str = "USD"
+    valuation_calendar: ValuationCalendar
+    liquidity: Liquidity
+    eligibility: Eligibility
+    eligibility_reason: str = Field(default="", max_length=1000)
+    valid_from: datetime
+    set_by: str = Field(min_length=1, max_length=128)
+
+    @field_validator("instrument_id")
+    @classmethod
+    def _symbol(cls, value):
+        return _instrument(value, "instrument_id")
+
+    @field_validator("instrument_type")
+    @classmethod
+    def _type_slug(cls, value):
+        return _slug(value, "instrument_type")
+
+    @field_validator("currency")
+    @classmethod
+    def _ccy(cls, value):
+        return _currency(value)
+
+    @field_validator("valid_from", mode="before")
+    @classmethod
+    def _timestamp(cls, value):
+        return _aware_utc(value, "valid_from")
+
+    @model_validator(mode="after")
+    def _consistent(self):
+        if self.eligibility is not Eligibility.IMPLEMENTATION and not self.eligibility_reason.strip():
+            raise ValueError("an instrument below implementation level must say why")
+        if self.eligibility is Eligibility.IMPLEMENTATION and self.liquidity is not Liquidity.DAILY:
+            raise ValueError("only a daily-liquid instrument can receive trade proposals")
+        if self.asset_family is AssetFamily.DERIVATIVE and self.eligibility is not Eligibility.RESEARCH:
+            raise ValueError("derivatives are research-only until their exposures are modelled")
+        return self
+
+
 RECORD_MODELS: dict[RecordKind, type[BaseModel]] = {
     RecordKind.NEWS_EVENT: NewsEvent,
     RecordKind.OBSERVATION: VintageValue,
@@ -560,6 +653,7 @@ RECORD_MODELS: dict[RecordKind, type[BaseModel]] = {
     RecordKind.IMPLIED_PROBABILITY: ImpliedProbability,
     RecordKind.HOLDING_POSITION: HoldingPosition,
     RecordKind.SOURCE_PROFILE: SourceProfile,
+    RecordKind.INSTRUMENT_PROFILE: InstrumentProfile,
 }
 
 

@@ -84,6 +84,15 @@ allocation:
 
 The daily report reads `target_weights` and `target_band` from the top level of `portfolio.yaml`; it does not use `target_pull` yet.
 
+## Instrument eligibility (optional)
+
+A document may carry `instruments`: for each ticker, an `InstrumentProfile` (see [DATA_PROVIDERS.md](DATA_PROVIDERS.md)). Without it nothing changes. With it:
+
+- Every asset except `CASH` needs a valid profile for itself, or the proposal stops with `missing_instrument_profile` or `invalid_instrument_profiles`.
+- A `research` asset can't be sized from its data, so it stays at today's weight: neither bought nor sold. The proposal lists it under `research_only_held`.
+- If the target mix or a hard limit needs a research-only asset to move, the proposal is `infeasible` with `limits_need_a_research_only_asset_to_move`.
+- `portfolio` and `implementation` assets are allocated as before. Paper orders do not check the `implementation` level yet.
+
 ## Cash interest
 
 Expected returns (`mu`) are measured over the interest that cash earns. So `CASH` is always 0 there, and a fund's figure is what it adds over cash. In the daily forecast of the portfolio's return, cash earns a stated monthly rate; the ledger keeps that rate, and scoring counts the same one.

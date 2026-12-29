@@ -69,6 +69,7 @@ type has one implementation:
 | `implied_probability` | `ImpliedProbability` | market-implied probability (Π) for one registered hypothesis; exact or proxy mapping; mid, last, settlement or model method |
 | `holding_position` | `HoldingPosition` | one position in one account at a valuation time; datasets of this kind must be private |
 | `source_profile` | `SourceProfile` | a source's class and the starting weight a person set for it; learned weights are research output, not provider data |
+| `instrument_profile` | `InstrumentProfile` | what an instrument is (asset family, type, currency, valuation calendar, liquidity) and how far it may go: `research`, `portfolio` or `implementation`; a level below `implementation` must say why |
 
 A `Snapshot` validates the manifest and records together: record count,
 record type, every record's `fetched_at <= generated_at`, and for news every
