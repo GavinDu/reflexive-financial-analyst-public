@@ -6,9 +6,20 @@ from pathlib import Path
 import pytest
 
 from rfa.accounts import read_accounts
+from rfa.orders import apply as orders
+from rfa.tax import evaluate
+from rfa_core import native  # noqa: F401
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_discovery_and_orders import _doc as _order_doc
+
+
+def _plan(doc):
+    return orders(evaluate(doc))["order_plan"]
+
+
+def _of(plan, symbol, side=None):
+    return [o for o in plan["orders"] if o["symbol"] == symbol and (side is None or o["side"] == side)]
 
 
 def _accounts_doc(**policy):
@@ -93,3 +104,97 @@ def test_invalid_account_input_returns_reason(mutate, reason):
     doc = deepcopy(_accounts_doc())
     mutate(doc)
     assert read_accounts(doc) == reason
+
+
+def test_a_sale_comes_from_the_ira_when_that_is_cheaper():
+    plan = _plan(_accounts_doc())
+    sells = _of(plan, "SPY", "SELL")
+    assert sells
+    assert all(o["account"] == "ira" for o in sells)
+    assert any(
+        row["account"] == "ira" and row["ticker"] == "SPY"
+        and row["side"] == "SELL" and row["dollars"] == pytest.approx(1000)
+        for row in plan["account_trades"]
+    )
+
+
+def test_a_limit_that_raises_the_tax_blocks_the_sale():
+    plan = _plan(_accounts_doc(ira={"no_sell": ["SPY"]}))
+    assert not _of(plan, "SPY")
+    assert any(
+        row["ticker"] == "SPY" and row["side"] == "SELL"
+        and row["reason_code"] == "account_limit_raises_tax"
+        for row in plan["account_unplaced"]
+    )
+    assert any(
+        row["symbol"] == "SPY" and row["side"] == "SELL"
+        and row["reason_code"] == "account_limit_raises_tax"
+        for row in plan["blocked"]
+    )
+
+
+def test_no_account_allowed_to_sell():
+    plan = _plan(_accounts_doc(
+        taxable={"no_sell": ["SPY"]}, ira={"no_sell": ["SPY"]}
+    ))
+    assert not _of(plan, "SPY")
+    assert any(
+        row["ticker"] == "SPY" and row["side"] == "SELL"
+        and row["reason_code"] == "not_enough_in_accounts_allowed_to_sell"
+        for row in plan["account_unplaced"]
+    )
+
+
+def test_a_purchase_uses_cash_already_in_its_account():
+    plan = _plan(_accounts_doc())
+    buys = _of(plan, "GLD", "BUY")
+    assert buys
+    assert all(o["account"] == "taxable" for o in buys)
+    assert sum(o["max_notional"] for o in buys) <= 1000 + 1e-6
+
+
+def test_a_restricted_account_never_gets_a_forbidden_buy():
+    plan = _plan(_accounts_doc(taxable={"allowed": ["SPY"]}))
+    buys = _of(plan, "GLD", "BUY")
+    assert buys
+    assert all(o["account"] != "taxable" for o in buys)
+    ira_buys = [o for o in buys if o["account"] == "ira"]
+    assert ira_buys
+    assert sum(o["max_notional"] for o in ira_buys) <= 500 + 1e-6
+    assert any(
+        row["ticker"] == "GLD" and row["side"] == "BUY"
+        and row["reason_code"] == "no_cash_in_allowed_accounts"
+        for row in plan["account_unplaced"]
+    )
+
+
+def test_a_no_buy_account_gets_no_purchase():
+    plan = _plan(_accounts_doc(
+        taxable={"allowed": ["SPY"]}, ira={"no_buy": ["GLD"]}
+    ))
+    assert not _of(plan, "GLD", "BUY")
+    assert any(
+        row["symbol"] == "GLD" and row["side"] == "BUY"
+        and row["reason_code"] == "no_cash_in_allowed_accounts"
+        for row in plan["blocked"]
+    )
+
+
+def test_open_buys_come_off_every_account():
+    doc = _accounts_doc(taxable={"allowed": ["SPY"]})
+    doc["open_orders"] = [{
+        "symbol": "SPY", "side": "BUY", "remaining_quantity": 2,
+        "limit_price": 100.0,
+    }]
+    plan = _plan(doc)
+    buys = _of(plan, "GLD", "BUY")
+    assert buys, plan
+    assert all(o["account"] == "ira" for o in buys)
+    total = sum(o["max_notional"] for o in buys)
+    assert 0 < total <= 300 + 1e-6
+    assert any(
+        row["ticker"] == "GLD" and row["side"] == "BUY"
+        and row["reason_code"] == "no_cash_in_allowed_accounts"
+        and row["dollars"] == pytest.approx(700.0)
+        for row in plan["account_unplaced"]
+    )
