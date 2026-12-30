@@ -8,6 +8,7 @@ import pytest
 
 from rfa.account_orders import place
 from rfa.accounts import read_accounts
+from rfa.brief import apply as brief
 from rfa.execution_gate import apply as execution_gate
 from rfa.orders import apply as orders
 from rfa.tax import evaluate
@@ -340,3 +341,10 @@ def test_without_accounts_the_plan_is_unchanged():
     assert all("account" not in order for order in p1["orders"])
     assert "account_trades" not in p1
     assert p1["status"] == "candidate_paper_only"
+
+
+def test_the_brief_names_the_account_and_what_was_not_placed():
+    text = brief(execution_gate(orders(evaluate(_accounts_doc()))))["brief"]["text"]
+    assert " SPY in ira limit " in text
+    text = brief(execution_gate(orders(evaluate(_accounts_doc(ira={"no_sell": ["SPY"]})))))["brief"]["text"]
+    assert "NOT PLACED SPY SELL" in text
