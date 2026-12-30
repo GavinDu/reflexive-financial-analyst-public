@@ -758,6 +758,7 @@ type PyWeighed = (Vec<&'static str>, &'static str);
 
 #[pyfunction]
 #[pyo3(signature = (order, possible, markets, quiet_days, *, big, push, quiet, standing_share))]
+#[allow(clippy::too_many_arguments)]
 fn weigh_reason(
     order: &str,
     possible: Option<bool>,
