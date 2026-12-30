@@ -65,6 +65,34 @@ class MarketSeries:
                    np.array([np.nan if b.open is None else b.open for b in used]))
 
 
+def day_multiple(series: MarketSeries, session: date, rule: BigMoveRule) -> float | None:
+    """The move of one session in the instrument's own normal daily moves, with its sign.
+
+    None when it had no such session, or too little history before it.
+    """
+    if session not in series.sessions:
+        return None
+    return _native.day_multiple(series.closes, series.sessions.index(session),
+                                **rule.model_dump())
+
+
+def carried_share(series: MarketSeries, second: MarketSeries, session: date, *, window: int,
+                  min_history: int, least_match: float) -> float | None:
+    """How much of a day's move a second price of nearly the same thing went along with.
+
+    Taken on the sessions both have. None when it can't tell: no price that day, too short a
+    history in common, or a second price that isn't nearly the same thing.
+    """
+    shared = sorted(set(series.sessions) & set(second.sessions))
+    if session not in shared[1:]:
+        return None
+    ours, theirs = (m.closes[np.isin(np.array(m.sessions, dtype="datetime64[D]"),
+                                     np.array(shared, dtype="datetime64[D]"))]
+                    for m in (series, second))
+    return _native.carried_share(ours, theirs, shared.index(session), window, min_history,
+                                 least_match)
+
+
 def find_big_moves(series: MarketSeries, rule: BigMoveRule) -> tuple[BigMove, ...]:
     """Every session on which the instrument moved beyond the rule, oldest first."""
     out = []

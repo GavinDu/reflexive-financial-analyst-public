@@ -23,7 +23,11 @@ from reflexive.causes import (
     CauseList,
     CauseOccurrence,
     CauseReport,
+    MarketExpectation,
     MarketSeries,
+    ReasonKind,
+    ReasonPolicy,
+    ToldReason,
     TopicCounts,
     case_file,
     causal_edge,
@@ -32,9 +36,10 @@ from reflexive.causes import (
     find_big_moves,
     forward_count,
     order_mark,
+    weigh_reasons,
 )
 from reflexive.causes.check import calm_sessions, topic_days
-from reflexive.causes.contracts import SessionClock
+from reflexive.causes.contracts import CaseFile, SessionClock, WeighedReason
 from reflexive.causes.forward import registry_fields
 from reflexive.causes.moves import MoveBoard
 from reflexive.causes.schemas import export_json_schemas
@@ -367,6 +372,143 @@ def test_a_surprise_needs_a_forecast_that_stood_before():
     with pytest.raises(ValidationError, match="before the news"):
         CauseOccurrence(cause_id="cpi", day=OPEN.date(), forecast=3.1, forecast_known_at=OPEN,
                         **known)
+
+
+# -- reasons given for a move ----------------------------------------------
+
+
+def _market(name: str, last: float) -> MarketSeries:
+    """Steps of 1% up and down, then ``last`` on the day of the move, 5 March 2024."""
+    days = tuple(d for d in weekdays(60) if d <= date(2024, 3, 5))
+    steps = np.array([0.01 if i % 2 else -0.01 for i in range(len(days))])
+    steps[-1] = last
+    return MarketSeries(name, days, 100 * np.exp(np.cumsum(steps)))
+
+
+MARKETS = [_market("OIL", 0.1), _market("SPX", -0.02), _market("GOLD", 0.001)]
+SCARE = {"OIL": "up", "SPX": "down"}
+
+
+def _told(name: str, expects: dict[str, str] | None, hours: float | None = -3, *,
+          quiet=(200, 10), written_at=NOON, **event) -> ToldReason:
+    kind = expects and ReasonKind(kind_id=f"kind-{name}", version=1, written_at=written_at, expects=[
+        MarketExpectation(instrument=i, direction=d) for i, d in expects.items()])
+    return ToldReason(reason_id=name, text=f"the {name} story", kind=kind, told_in=("a paper",),
+                      event=_story(hours, **event), quiet_days=quiet and quiet[0],
+                      quiet_days_with_it=quiet and quiet[1])
+
+
+def _weigh(*reasons, **kw) -> CaseFile:
+    return weigh_reasons(case_file(_move(0.08, 0.02), CLOCK, []), reasons, MARKETS, rule=RULE, **kw)
+
+
+def test_a_reason_is_weighed_on_the_markets_it_was_not_told_for():
+    file = _weigh(_told("scare", SCARE), _told("only-oil", {"OIL": "up", "SPX": "quiet"}))
+    scare, only = file.reasons
+    # Oil is why somebody looked for a reason, so it is no evidence for this one.
+    assert [m.seen for m in scare.markets] == ["made_the_move", "agrees"]
+    assert [m.multiple < 0 for m in scare.markets] == [False, True]
+    assert scare.standing == "holds_so_far" and not scare.kind_written_after
+    assert only.standing == "strained"
+    assert file.best_so_far == scare and not file.causal_proof_established
+    # Nothing was compared when a reason stands alone.
+    assert _weigh(_told("scare", SCARE)).best_so_far is None
+
+
+@pytest.mark.parametrize(("reason", "order", "standing"), [
+    (_told("late", SCARE, 7), "too_late", "ruled_out"),
+    (_told("same-hours", SCARE, 2), "order_unknown", "open"),
+    # No clock time, or a report of the price: that says nothing about the event itself.
+    (_told("no-clock", SCARE, None), "order_unknown", "open"),
+    (_told("price-report", SCARE, reports_price_move=True), "order_unknown", "open"),
+    (_told("election", None), "order_known", "open"),  # says nothing of other markets
+    (_told("long-war", SCARE, quiet=(200, 120)), "order_known", "open"),
+    (_told("nobody-looked", SCARE, quiet=None), "order_known", "open"),
+    (_told("no-price", {"BOND": "down"}), "order_known", "open"),
+])
+def test_what_leaves_a_reason_open_and_what_rules_it_out(reason, order, standing):
+    weighed, = _weigh(reason).reasons
+    assert (weighed.order, weighed.standing) == (order, standing)
+    # An open rival keeps the question open.
+    best = _weigh(reason, _told("scare", SCARE)).best_so_far
+    assert (best is None) == (standing == "open")
+
+
+def test_a_reason_without_a_report_of_its_event_stays_open():
+    bare = ToldReason(reason_id="forced-selling", text="no single news item")
+    weighed, = _weigh(bare).reasons
+    assert weighed.standing == "open" and weighed.markets == ()
+
+
+def _long(name: str, scale: float, last: float) -> MarketSeries:
+    """300 sessions up to 5 March 2024 that share their steps, and a last step of their own."""
+    days = tuple(d for d in weekdays(420, date(2022, 12, 1)) if d <= date(2024, 3, 5))[-300:]
+    steps = scale * 0.01 * np.sin(np.arange(300) * 1.7)
+    steps[-1] = last
+    return MarketSeries(name, days, 100 * np.exp(np.cumsum(steps)))
+
+
+def test_a_move_in_one_price_only_is_no_move_to_explain():
+    case = case_file(_move(0.08, 0.02), CLOCK, [])
+    markets = [_long("OIL", 1.0, 0.1), _long("SPX", 1.0, -0.02)]
+    reasons = [_told("scare", SCARE), _told("only-oil", {"OIL": "up", "SPX": "quiet"})]
+
+    def file(second):
+        return weigh_reasons(case, reasons, markets, rule=RULE, second_price=second)
+
+    real = file(_long("CRUDE", 0.5, 0.04))
+    assert real.second_price.confirms and real.second_price.share == pytest.approx(0.8, abs=0.01)
+    assert real.best_so_far.reason.reason_id == "scare"
+    # A payout missing from one file looks like this: the other price hardly moved.
+    false = file(_long("CRUDE", 0.5, 0.004))
+    assert not false.second_price.confirms
+    assert {r.standing for r in false.reasons} == {"ruled_out"} and false.best_so_far is None
+    assert CaseFile.model_validate(false.model_dump(mode="json")) == false
+    with pytest.raises(ValidationError, match="no such move"):
+        CaseFile.model_validate({**false.model_dump(), "second_price": None})
+    # A price that goes its own way on other days can't tell, nor one with no history.
+    alone = MarketSeries("CRUDE", markets[0].sessions, 100 * np.exp(np.cumsum(
+        0.01 * np.cos(np.arange(300) * 0.9))))
+    assert file(alone).second_price is None
+    assert file(_market("CRUDE", 0.0)).second_price is None
+    assert file(alone).best_so_far is not None
+    with pytest.raises(ValueError, match="market that moved"):
+        file(markets[0])
+    with pytest.raises(ValidationError, match="price_history"):
+        ReasonPolicy(price_history=300)
+
+
+def test_hindsight_shows_in_the_record():
+    after = _told("scare", SCARE, written_at=CLOCK.close_at + timedelta(days=1))
+    assert _weigh(after).reasons[0].kind_written_after
+
+
+def test_weighed_reasons_cannot_claim_more_than_their_tests():
+    file = _weigh(_told("scare", SCARE), _told("late", SCARE, 7))
+    assert CaseFile.model_validate(file.model_dump(mode="json")) == file
+    scare, late = (r.model_dump(mode="json") for r in file.reasons)
+    with pytest.raises(ValidationError, match="came later is ruled out"):
+        WeighedReason.model_validate({**late, "standing": "open"})
+    with pytest.raises(ValidationError, match="by nothing else"):
+        CaseFile.model_validate({**file.model_dump(), "reasons": [
+            {**scare, "standing": "ruled_out"}]})
+    with pytest.raises(ValidationError, match="came first"):
+        WeighedReason.model_validate({**scare, "markets": []})
+    with pytest.raises(ValidationError, match="limits"):
+        CaseFile.model_validate({**file.model_dump(), "reason_policy": None})
+    with pytest.raises(ValidationError, match="listed twice"):
+        _weigh(_told("scare", SCARE), _told("scare", SCARE))
+    with pytest.raises(ValueError, match="given twice"):
+        weigh_reasons(file, [], [*MARKETS, MARKETS[0]], rule=RULE)
+    with pytest.raises(ValueError, match="limits"):
+        _weigh(_told("scare", SCARE), policy=ReasonPolicy(push=5.0))
+    with pytest.raises(ValidationError, match="more quiet days"):
+        _told("scare", SCARE, quiet=(10, 11))
+    with pytest.raises(ValidationError, match="both numbers"):
+        ToldReason(reason_id="a", text="a story", quiet_days=10)
+    with pytest.raises(ValidationError, match="market twice"):
+        ReasonKind(kind_id="k", version=1, written_at=NOON, expects=[
+            MarketExpectation(instrument="OIL", direction=d) for d in ("up", "down")])
 
 
 # -- looking forward -------------------------------------------------------

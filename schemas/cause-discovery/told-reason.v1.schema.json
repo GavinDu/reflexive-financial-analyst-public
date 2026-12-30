@@ -1,0 +1,249 @@
+{
+  "$defs": {
+    "CauseOccurrence": {
+      "additionalProperties": false,
+      "description": "One time a cause happened.\n\n``day`` is its date on the market's own calendar. ``known_at`` is when the\nnews itself was first out; a scheduled date may leave it empty, because the\ndate was known long before.",
+      "properties": {
+        "actual": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actual"
+        },
+        "cause_id": {
+          "title": "Cause Id",
+          "type": "string"
+        },
+        "day": {
+          "format": "date",
+          "title": "Day",
+          "type": "string"
+        },
+        "forecast": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast"
+        },
+        "forecast_known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast Known At"
+        },
+        "knowledge_basis": {
+          "default": "backfill",
+          "enum": [
+            "live",
+            "backfill"
+          ],
+          "title": "Knowledge Basis",
+          "type": "string"
+        },
+        "known_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Known At"
+        },
+        "reports_price_move": {
+          "default": false,
+          "title": "Reports Price Move",
+          "type": "boolean"
+        },
+        "set_in_advance": {
+          "default": false,
+          "title": "Set In Advance",
+          "type": "boolean"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "title": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cause_id",
+        "day"
+      ],
+      "title": "CauseOccurrence",
+      "type": "object"
+    },
+    "MarketExpectation": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "enum": [
+            "up",
+            "down",
+            "quiet"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument",
+        "direction"
+      ],
+      "title": "MarketExpectation",
+      "type": "object"
+    },
+    "ReasonKind": {
+      "additionalProperties": false,
+      "description": "What one kind of reason says markets do on its day, such as an oil supply scare.\n\nWritten once for every day it is used on, so it can't be bent to fit one of them.",
+      "properties": {
+        "expects": {
+          "items": {
+            "$ref": "#/$defs/MarketExpectation"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Expects",
+          "type": "array"
+        },
+        "kind_id": {
+          "title": "Kind Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "written_at": {
+          "format": "date-time",
+          "title": "Written At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind_id",
+        "version",
+        "written_at",
+        "expects"
+      ],
+      "title": "ReasonKind",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/causes/1/told-reason.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A reason somebody gave for a big move, or a rival to it.\n\n``told_in`` is who said so. ``event`` is the report of the thing itself, which has to\nbe found apart from the story that links it to the price; None when it wasn't found.",
+  "properties": {
+    "event": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CauseOccurrence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReasonKind"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "quiet_days": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quiet Days"
+    },
+    "quiet_days_with_it": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Quiet Days With It"
+    },
+    "reason_id": {
+      "title": "Reason Id",
+      "type": "string"
+    },
+    "text": {
+      "maxLength": 500,
+      "minLength": 3,
+      "title": "Text",
+      "type": "string"
+    },
+    "told_in": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 50,
+      "title": "Told In",
+      "type": "array"
+    }
+  },
+  "required": [
+    "reason_id",
+    "text"
+  ],
+  "title": "ToldReason",
+  "type": "object"
+}
