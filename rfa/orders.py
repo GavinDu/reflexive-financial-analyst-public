@@ -188,6 +188,14 @@ def apply(doc: dict) -> dict:
         base["reason_code"] = "invalid_or_unreconciled_portfolio_snapshot"
         out["order_plan"] = base
         return out
+    from rfa.eligibility import below_implementation
+
+    held_back = below_implementation(doc.get("instruments"), assets, doc.get("asof"))
+    if isinstance(held_back, str):
+        base["reason_code"] = held_back
+        out["order_plan"] = base
+        return out
+    not_tradable = {assets[i] for i in held_back}
     execution = (doc.get("policy") or {}).get("execution") or {}
     try:
         if not isinstance(execution, dict):
@@ -291,6 +299,11 @@ def apply(doc: dict) -> dict:
         if abs(delta) >= min_trade:
             changes.append((asset, delta))
     for asset, delta in sorted(changes, key=lambda row: (row[1] > 0, row[0])):
+        if asset in not_tradable:
+            blocked.append(
+                {"symbol": asset, "reason_code": "instrument_below_implementation"}
+            )
+            continue
         if asset in pending_symbols:
             blocked.append(
                 {"symbol": asset, "reason_code": "open_order_requires_reconciliation"}
