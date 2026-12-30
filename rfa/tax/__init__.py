@@ -147,7 +147,13 @@ def prepare(
             "short_rate": gain_rates["short"],
             "long_rate": gain_rates["long"],
             "lots": [
-                {"value": x.value, "basis": x.basis, "acquired_at": x.acquired.isoformat()}
+                {
+                    "value": x.value,
+                    "basis": x.basis,
+                    "acquired_at": x.acquired.isoformat(),
+                    "account": x.account,
+                    "sheltered": x.sheltered,
+                }
                 for x in valued
             ],
         }

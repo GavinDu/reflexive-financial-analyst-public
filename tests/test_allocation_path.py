@@ -111,6 +111,12 @@ def test_tax_is_charged_on_the_gain_of_each_lot(files):
     assert row["taxable_gain"] == pytest.approx(220)
 
 
+def test_each_sale_lot_names_its_account(files):
+    lots = _prepared(files)["tax_costs"]["sale_lots"]["VTI"]["lots"]
+    assert [(x["account"], x["sheltered"]) for x in lots] == [
+        ("taxable", False), ("taxable", False), ("ira", True)]
+
+
 def test_lots_that_do_not_add_up_block_the_sale(files):
     (files / "lots.csv").write_text(LOTS.replace("VTI,40,80", "VTI,30,80"))
     tax = _prepared(files)["tax_costs"]
