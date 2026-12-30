@@ -188,6 +188,8 @@ def apply(doc: dict) -> dict:
         base["reason_code"] = "invalid_or_unreconciled_portfolio_snapshot"
         out["order_plan"] = base
         return out
+    from rfa.account_orders import place
+    from rfa.accounts import read_accounts
     from rfa.eligibility import below_implementation
 
     held_back = below_implementation(doc.get("instruments"), assets, doc.get("asof"))
@@ -237,6 +239,14 @@ def apply(doc: dict) -> dict:
         base["reason_code"] = "missing_or_invalid_execution_policy"
         out["order_plan"] = base
         return out
+    try:
+        accounts = read_accounts(doc)
+    except (TypeError, AttributeError, KeyError, ValueError):
+        accounts = "invalid_account_policy"
+    if isinstance(accounts, str):
+        base["reason_code"] = accounts
+        out["order_plan"] = base
+        return out
     quotes = doc.get("quotes") or {}
     # An explicit malformed order inventory is not the same as NO orders.
     # The independent last-hop screen already enforces this contract, but
@@ -248,6 +258,7 @@ def apply(doc: dict) -> dict:
         return out
     pending_symbols: set[str] = set()
     pending_ids: set[str] = set()
+    open_buys = 0.0
     for pending in pending_inventory:
         try:
             if not isinstance(pending, dict):
@@ -283,6 +294,7 @@ def apply(doc: dict) -> dict:
                 pending_symbols.add(sym)
                 if side == "BUY":
                     budget -= qty * px
+                    open_buys += qty * px
         except (ValueError, TypeError, KeyError, OverflowError):
             base["reason_code"] = "malformed_existing_open_order"
             out["order_plan"] = base
@@ -298,6 +310,39 @@ def apply(doc: dict) -> dict:
         delta = weight * total - current
         if abs(delta) >= min_trade:
             changes.append((asset, delta))
+    def ladder(asset, side, quantity, quote, account=None):
+        lot_size = _finite_number(quote.get("lot_size", 1))
+        tick_size = _finite_number(quote.get("tick_size", 0.01))
+        try:
+            candidates, method = propose_levels(
+                symbol=asset,
+                side=side,
+                quantity=quantity,
+                bid=float(quote["bid"]),
+                ask=float(quote["ask"]),
+                lot_size=lot_size,
+                tick_size=tick_size,
+                historical_returns=quote.get("historical_returns"),
+                bars_per_window=windows,
+            )
+        except InvalidTouchHistoryError:
+            return "invalid_historical_return_evidence"
+        except (ValueError, TypeError, OverflowError):
+            return "ladder_generation_failed"
+        if not candidates:
+            return "order_below_lot_size"
+        for order in candidates:
+            order["model"] = method
+            order["quote_asof"] = quote["asof"]
+            order["plan_asof"] = at.isoformat()
+            order_id = f"{asset}|{side}|{order['level']}|{at.isoformat()}"
+            if account is not None:
+                order["account"] = account
+                order_id += f"|{account}"
+            order["order_id"] = sha256(order_id.encode()).hexdigest()[:20]
+        return candidates
+
+    wanted = []
     for asset, delta in sorted(changes, key=lambda row: (row[1] > 0, row[0])):
         if asset in not_tradable:
             blocked.append(
@@ -327,6 +372,9 @@ def apply(doc: dict) -> dict:
         except (ValueError, TypeError, OverflowError):
             blocked.append({"symbol": asset, "reason_code": "invalid_lot_or_tick_size"})
             continue
+        if accounts is not None:
+            wanted.append((asset, side, abs(delta), quote))
+            continue
         if side == "SELL":
             available = (positions.get(asset) or {}).get("quantity")
             if available is None:
@@ -342,41 +390,27 @@ def apply(doc: dict) -> dict:
                 )
                 continue
             quantity = min(delta, budget) / float(quote["ask"])
-        try:
-            candidates, method = propose_levels(
-                symbol=asset,
-                side=side,
-                quantity=quantity,
-                bid=float(quote["bid"]),
-                ask=float(quote["ask"]),
-                lot_size=lot_size,
-                tick_size=tick_size,
-                historical_returns=quote.get("historical_returns"),
-                bars_per_window=windows,
-            )
-        except InvalidTouchHistoryError:
-            blocked.append(
-                {"symbol": asset, "reason_code": "invalid_historical_return_evidence"}
-            )
+        result = ladder(asset, side, quantity, quote)
+        if isinstance(result, str):
+            blocked.append({"symbol": asset, "reason_code": result})
             continue
-        except (ValueError, TypeError, OverflowError):
-            blocked.append({"symbol": asset, "reason_code": "ladder_generation_failed"})
-            continue
-        if not candidates:
-            blocked.append({"symbol": asset, "reason_code": "order_below_lot_size"})
-            continue
-        for order in candidates:
-            order["model"] = method
-            order["quote_asof"] = quote["asof"]
-            order["plan_asof"] = at.isoformat()
-            order["order_id"] = sha256(
-                f"{asset}|{side}|{order['level']}|{at.isoformat()}".encode()
-            ).hexdigest()[:20]
-            orders.append(order)
+        orders.extend(result)
         if side == "BUY":
-            budget -= sum(o["max_notional"] for o in candidates)
+            budget -= sum(o["max_notional"] for o in result)
             # Model-derived buy limits never exceed the ask in normal input;
             # if a quote anomaly produces one, the independent gate rejects it.
+    if accounts is not None:
+        placed, held_back, trades, unplaced, budget = place(
+            wanted,
+            accounts,
+            (doc.get("tax_costs") or {}).get("sale_lots") or {},
+            budget,
+            open_buys,
+            min_trade,
+            ladder,
+        )
+        orders.extend(placed)
+        blocked.extend(held_back)
     base.update(
         {
             "status": "candidate_paper_only" if orders else "not_ready",
@@ -394,5 +428,8 @@ def apply(doc: dict) -> dict:
             "unfilled_targets_are_not_guaranteed": True,
         }
     )
+    if accounts is not None:
+        base["account_trades"] = trades
+        base["account_unplaced"] = unplaced
     out["order_plan"] = base
     return out
