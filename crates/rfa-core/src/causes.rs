@@ -32,9 +32,18 @@ pub struct BigMove {
     pub starts: bool,
 }
 
-/// Every session on which the price moved at least `size` times its own normal daily move.
-/// The normal move uses earlier sessions only.
-pub fn big_moves(closes: &[f64], rule: &MoveRule) -> Result<Vec<BigMove>, CoreError> {
+/// The normal daily move before return `i`: the spread of the returns before it. `None`
+/// when there are too few, or when the price never moved.
+fn normal_move(returns: &[f64], i: usize, rule: &MoveRule) -> Option<f64> {
+    let before = &returns[i.saturating_sub(rule.window)..i];
+    if before.len() < rule.min_history {
+        return None;
+    }
+    let normal = sample_std(before);
+    (normal > 0.0).then_some(normal)
+}
+
+fn log_returns(closes: &[f64], rule: &MoveRule) -> Result<Vec<f64>, CoreError> {
     if closes.iter().any(|c| !(c.is_finite() && *c > 0.0)) {
         return Err(CoreError("closes must be positive numbers"));
     }
@@ -44,16 +53,20 @@ pub fn big_moves(closes: &[f64], rule: &MoveRule) -> Result<Vec<BigMove>, CoreEr
     {
         return Err(CoreError("invalid big-move rule"));
     }
-    let returns: Vec<f64> = closes.windows(2).map(|w| libm::log(w[1] / w[0])).collect();
+    Ok(closes.windows(2).map(|w| libm::log(w[1] / w[0])).collect())
+}
+
+/// Every session on which the price moved at least `size` times its own normal daily move.
+/// The normal move uses earlier sessions only.
+pub fn big_moves(closes: &[f64], rule: &MoveRule) -> Result<Vec<BigMove>, CoreError> {
+    let returns = log_returns(closes, rule)?;
     let mut moves = Vec::new();
     let mut start: Option<usize> = None;
     for (i, &change) in returns.iter().enumerate() {
-        let before = &returns[i.saturating_sub(rule.window)..i];
-        if before.len() < rule.min_history {
+        let Some(normal) = normal_move(&returns, i, rule) else {
             continue;
-        }
-        let normal = sample_std(before);
-        if normal > 0.0 && change.abs() >= rule.size * normal {
+        };
+        if change.abs() >= rule.size * normal {
             let session = i + 1;
             let starts = start.is_none_or(|s| session - s > rule.gap);
             if starts {
@@ -68,6 +81,22 @@ pub fn big_moves(closes: &[f64], rule: &MoveRule) -> Result<Vec<BigMove>, CoreEr
         }
     }
     Ok(moves)
+}
+
+/// The move of one session in normal daily moves, with its sign. `None` when it can't be
+/// judged.
+pub fn day_multiple(
+    closes: &[f64],
+    session: usize,
+    rule: &MoveRule,
+) -> Result<Option<f64>, CoreError> {
+    let returns = log_returns(closes, rule)?;
+    if session > returns.len() {
+        return Err(CoreError("no such session"));
+    }
+    Ok(session
+        .checked_sub(1)
+        .and_then(|i| normal_move(&returns, i, rule).map(|normal| returns[i] / normal)))
 }
 
 /// What a day is to one cause.
@@ -285,6 +314,121 @@ pub fn unusual_count(days: u32, rate: f64, alpha: f64) -> Result<Option<u32>, Co
     Ok(least)
 }
 
+/// What a reason given for a move says one market should have done that day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expected {
+    Up,
+    Down,
+    Quiet,
+}
+
+/// What the market did, seen from that reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// It made a big move the right way. The reason was told to explain that, so it is no
+    /// new evidence.
+    MadeTheMove,
+    Agrees,
+    Against,
+    /// It should have moved and hardly did.
+    Flat,
+}
+
+/// When the event of a reason came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Before,
+    Unknown,
+    After,
+}
+
+/// How far a reason has come through the tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// Its event came after the move.
+    RuledOut,
+    /// Another market went against it. Something else may have happened that day too, so
+    /// this counts against the reason and doesn't rule it out.
+    Strained,
+    /// Nothing decides.
+    Open,
+    /// Before the move, another market agrees and none goes against it, and it wasn't in
+    /// the news on most other days. Still no proof.
+    HoldsSoFar,
+}
+
+/// The limits, in normal daily moves, and the share of quiet days above which a story is a
+/// standing condition and can't say why this day was different.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReasonRule {
+    pub big: f64,
+    pub push: f64,
+    pub quiet: f64,
+    pub standing_share: f64,
+}
+
+/// Weigh one reason given for a big move: what each market did against what the reason says
+/// (`markets` holds both, the move in normal daily moves), and where that leaves it.
+///
+/// `quiet_days` is how many days without a big move were looked at, and on how many of them
+/// the same story was in the news.
+pub fn weigh_reason(
+    order: Order,
+    markets: &[(Expected, f64)],
+    quiet_days: Option<(u64, u64)>,
+    rule: &ReasonRule,
+) -> Result<(Vec<Seen>, Standing), CoreError> {
+    if !(rule.push > 0.0
+        && rule.push < rule.big
+        && rule.quiet > 0.0
+        && rule.quiet < rule.big
+        && rule.big.is_finite()
+        && (0.0..=1.0).contains(&rule.standing_share))
+    {
+        return Err(CoreError("invalid limits for weighing a reason"));
+    }
+    if markets.iter().any(|(_, multiple)| !multiple.is_finite()) {
+        return Err(CoreError("a market's move must be a number"));
+    }
+    if quiet_days.is_some_and(|(days, with_it)| days == 0 || with_it > days) {
+        return Err(CoreError(
+            "a story can't be on more days than were looked at",
+        ));
+    }
+    let seen: Vec<Seen> = markets
+        .iter()
+        .map(|&(expected, multiple)| {
+            let right_way = match expected {
+                Expected::Up => multiple,
+                Expected::Down => -multiple,
+                Expected::Quiet if multiple.abs() < rule.quiet => return Seen::Agrees,
+                Expected::Quiet => return Seen::Against,
+            };
+            if right_way <= -rule.push {
+                Seen::Against
+            } else if right_way >= rule.big {
+                Seen::MadeTheMove
+            } else if right_way >= rule.push {
+                Seen::Agrees
+            } else {
+                Seen::Flat
+            }
+        })
+        .collect();
+    let rare = quiet_days
+        .is_some_and(|(days, with_it)| with_it as f64 <= rule.standing_share * days as f64);
+    let standing = if order == Order::After {
+        Standing::RuledOut
+    } else if seen.contains(&Seen::Against) {
+        Standing::Strained
+    } else if order == Order::Before && seen.contains(&Seen::Agrees) && rare {
+        Standing::HoldsSoFar
+    } else {
+        Standing::Open
+    };
+    Ok((seen, standing))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,5 +558,74 @@ mod tests {
         assert_eq!(unusual_count(3, 0.5, 0.5).unwrap(), Some(2));
         assert_eq!(unusual_count(3, 0.5, 0.1).unwrap(), None);
         assert!(unusual_count(3, 1.0, 0.1).is_err());
+    }
+
+    #[test]
+    fn the_size_of_one_day_matches_the_big_moves() {
+        let closes = [1.0, 1.01, 1.0, 1.01, 1.0, 1.1, 1.0];
+        let hit = big_moves(&closes, &RULE).unwrap()[0];
+        assert_eq!(day_multiple(&closes, 5, &RULE).unwrap(), Some(hit.multiple));
+        assert!(day_multiple(&closes, 6, &RULE).unwrap().unwrap() < 0.0);
+        // Too little history, and no such day.
+        assert_eq!(day_multiple(&closes, 4, &RULE).unwrap(), None);
+        assert_eq!(day_multiple(&closes, 0, &RULE).unwrap(), None);
+        assert!(day_multiple(&closes, 7, &RULE).is_err());
+    }
+
+    const LIMITS: ReasonRule = ReasonRule {
+        big: 3.0,
+        push: 0.5,
+        quiet: 1.0,
+        standing_share: 0.2,
+    };
+
+    #[test]
+    fn other_markets_speak_for_or_against_a_reason() {
+        use Expected::{Down, Quiet, Up};
+        let markets = [
+            (Up, 3.0),
+            (Up, 0.5),
+            (Down, 0.5),
+            (Down, 0.49),
+            (Quiet, -0.99),
+            (Quiet, 1.0),
+            (Down, 3.0),
+        ];
+        let (seen, standing) =
+            weigh_reason(Order::Before, &markets, Some((10, 0)), &LIMITS).unwrap();
+        use Seen::{Against, Agrees, Flat, MadeTheMove};
+        assert_eq!(
+            seen,
+            [MadeTheMove, Agrees, Against, Flat, Agrees, Against, Against]
+        );
+        assert_eq!(standing, Standing::Strained);
+    }
+
+    #[test]
+    fn only_time_rules_a_reason_out_and_nothing_proves_it() {
+        use Expected::Up;
+        let ask = |order, multiple, quiet| {
+            weigh_reason(order, &[(Up, multiple)], quiet, &LIMITS)
+                .unwrap()
+                .1
+        };
+        let rare = Some((10, 2));
+        assert_eq!(ask(Order::Before, 1.0, rare), Standing::HoldsSoFar);
+        assert_eq!(ask(Order::After, 1.0, rare), Standing::RuledOut);
+        assert_eq!(ask(Order::After, -1.0, rare), Standing::RuledOut);
+        assert_eq!(ask(Order::Before, -1.0, rare), Standing::Strained);
+        assert_eq!(ask(Order::Unknown, 1.0, rare), Standing::Open);
+        // The market the reason was told for is no evidence for it.
+        assert_eq!(ask(Order::Before, 4.0, rare), Standing::Open);
+        // In the news on too many quiet days, or nobody looked.
+        assert_eq!(ask(Order::Before, 1.0, Some((10, 3))), Standing::Open);
+        assert_eq!(ask(Order::Before, 1.0, None), Standing::Open);
+        assert!(weigh_reason(Order::Before, &[(Up, f64::NAN)], None, &LIMITS).is_err());
+        assert!(weigh_reason(Order::Before, &[], Some((0, 0)), &LIMITS).is_err());
+        let upside_down = ReasonRule {
+            push: 4.0,
+            ..LIMITS
+        };
+        assert!(weigh_reason(Order::Before, &[], None, &upside_down).is_err());
     }
 }

@@ -65,6 +65,17 @@ class MarketSeries:
                    np.array([np.nan if b.open is None else b.open for b in used]))
 
 
+def day_multiple(series: MarketSeries, session: date, rule: BigMoveRule) -> float | None:
+    """The move of one session in the instrument's own normal daily moves, with its sign.
+
+    None when it had no such session, or too little history before it.
+    """
+    if session not in series.sessions:
+        return None
+    return _native.day_multiple(series.closes, series.sessions.index(session),
+                                **rule.model_dump())
+
+
 def find_big_moves(series: MarketSeries, rule: BigMoveRule) -> tuple[BigMove, ...]:
     """Every session on which the instrument moved beyond the rule, oldest first."""
     out = []

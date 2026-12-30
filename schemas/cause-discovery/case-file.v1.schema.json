@@ -172,6 +172,70 @@
       "title": "CauseOccurrence",
       "type": "object"
     },
+    "MarketExpectation": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "enum": [
+            "up",
+            "down",
+            "quiet"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument",
+        "direction"
+      ],
+      "title": "MarketExpectation",
+      "type": "object"
+    },
+    "MarketSeen": {
+      "additionalProperties": false,
+      "properties": {
+        "expected": {
+          "enum": [
+            "up",
+            "down",
+            "quiet"
+          ],
+          "title": "Expected",
+          "type": "string"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "multiple": {
+          "title": "Multiple",
+          "type": "number"
+        },
+        "seen": {
+          "enum": [
+            "made_the_move",
+            "agrees",
+            "against",
+            "flat"
+          ],
+          "title": "Seen",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument",
+        "expected",
+        "multiple",
+        "seen"
+      ],
+      "title": "MarketSeen",
+      "type": "object"
+    },
     "PriorStory": {
       "additionalProperties": false,
       "description": "What the market believed before the move, as last read before it.",
@@ -227,6 +291,70 @@
       "title": "PriorStory",
       "type": "object"
     },
+    "ReasonKind": {
+      "additionalProperties": false,
+      "description": "What one kind of reason says markets do on its day, such as an oil supply scare.\n\nWritten once for every day it is used on, so it can't be bent to fit one of them.",
+      "properties": {
+        "expects": {
+          "items": {
+            "$ref": "#/$defs/MarketExpectation"
+          },
+          "maxItems": 50,
+          "minItems": 1,
+          "title": "Expects",
+          "type": "array"
+        },
+        "kind_id": {
+          "title": "Kind Id",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "written_at": {
+          "format": "date-time",
+          "title": "Written At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind_id",
+        "version",
+        "written_at",
+        "expects"
+      ],
+      "title": "ReasonKind",
+      "type": "object"
+    },
+    "ReasonPolicy": {
+      "additionalProperties": false,
+      "description": "The limits for weighing reasons, in normal daily moves. Set before looking.",
+      "properties": {
+        "push": {
+          "default": 0.5,
+          "exclusiveMinimum": 0,
+          "title": "Push",
+          "type": "number"
+        },
+        "quiet": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Quiet",
+          "type": "number"
+        },
+        "standing_share": {
+          "default": 0.2,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Standing Share",
+          "type": "number"
+        }
+      },
+      "title": "ReasonPolicy",
+      "type": "object"
+    },
     "SessionClock": {
       "additionalProperties": false,
       "description": "When the session of a big move opened and closed, and the close before it.",
@@ -260,6 +388,85 @@
         "close_at"
       ],
       "title": "SessionClock",
+      "type": "object"
+    },
+    "ToldReason": {
+      "additionalProperties": false,
+      "description": "A reason somebody gave for a big move, or a rival to it.\n\n``told_in`` is who said so. ``event`` is the report of the thing itself, which has to\nbe found apart from the story that links it to the price; None when it wasn't found.",
+      "properties": {
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CauseOccurrence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasonKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "quiet_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quiet Days"
+        },
+        "quiet_days_with_it": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quiet Days With It"
+        },
+        "reason_id": {
+          "title": "Reason Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 3,
+          "title": "Text",
+          "type": "string"
+        },
+        "told_in": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Told In",
+          "type": "array"
+        }
+      },
+      "required": [
+        "reason_id",
+        "text"
+      ],
+      "title": "ToldReason",
       "type": "object"
     },
     "TracedOccurrence": {
@@ -301,6 +508,53 @@
       ],
       "title": "TracedOccurrence",
       "type": "object"
+    },
+    "WeighedReason": {
+      "additionalProperties": false,
+      "properties": {
+        "kind_written_after": {
+          "default": false,
+          "title": "Kind Written After",
+          "type": "boolean"
+        },
+        "markets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MarketSeen"
+          },
+          "title": "Markets",
+          "type": "array"
+        },
+        "order": {
+          "enum": [
+            "order_known",
+            "order_unknown",
+            "too_late"
+          ],
+          "title": "Order",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/ToldReason"
+        },
+        "standing": {
+          "enum": [
+            "ruled_out",
+            "strained",
+            "open",
+            "holds_so_far"
+          ],
+          "title": "Standing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "order",
+        "standing"
+      ],
+      "title": "WeighedReason",
+      "type": "object"
     }
   },
   "$id": "rfa/causes/1/case-file.v1.schema.json",
@@ -325,6 +579,25 @@
     },
     "move": {
       "$ref": "#/$defs/BigMove"
+    },
+    "reason_policy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReasonPolicy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reasons": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WeighedReason"
+      },
+      "title": "Reasons",
+      "type": "array"
     },
     "stories": {
       "default": [],

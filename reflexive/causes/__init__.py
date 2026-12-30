@@ -18,10 +18,15 @@ from .contracts import (
     CauseOccurrence,
     CauseReport,
     ForwardCount,
+    MarketExpectation,
+    ReasonKind,
+    ReasonPolicy,
+    ToldReason,
     TopicCounts,
 )
 from .forward import causal_edge, forward_count
-from .moves import MarketSeries, find_big_moves
+from .moves import MarketSeries, day_multiple, find_big_moves
+from .reasons import weigh_reasons
 
 __all__ = [
     "BigMove",
@@ -33,13 +38,19 @@ __all__ = [
     "CauseOccurrence",
     "CauseReport",
     "ForwardCount",
+    "MarketExpectation",
     "MarketSeries",
+    "ReasonKind",
+    "ReasonPolicy",
+    "ToldReason",
     "TopicCounts",
     "case_file",
     "causal_edge",
     "check_news_topics",
     "check_scheduled",
+    "day_multiple",
     "find_big_moves",
     "forward_count",
     "order_mark",
+    "weigh_reasons",
 ]

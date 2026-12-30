@@ -15,6 +15,8 @@ CauseOccurrence, TopicCounts ──┘   │                                    
 CauseOccurrence, BeliefState ──► case_file ──► CaseFile      forward_count ──► hypothesis registry
                                  (what was known before,     causal_edge ──► CausalEdgeHypothesis
                                   and the story before it)                    ("proposed")
+                                   │
+ToldReason (and its rivals) ──► weigh_reasons ──► the same CaseFile, reasons side by side
 ```
 
 JSON Schemas are in `schemas/cause-discovery/`. The math is in the Rust core (`crates/rfa-core/src/causes.rs`) and draws nothing at random.
@@ -38,6 +40,16 @@ JSON Schemas are in `schemas/cause-discovery/`. The math is in the Rust core (`c
 - `order_known`: its date was fixed in advance, or it was out before the last close, or it came while the market was shut (15 minutes or more before the open) and the move came mostly at the open.
 - `order_unknown`: story and move fall in the same stretch. Daily prices can't tell which came first.
 - `too_late`: out after the session, dated without a clock time, or a report of the price move itself.
+
+**A reason somebody gave for a move**, in a case file (`weigh_reasons`). A reason in the news is written after the move by someone who saw it, so it is an account to test and not the cause. List its rivals beside it.
+
+| Test | Rule | What it can do |
+|---|---|---|
+| Did its event come first? | The order above, for a report of the event itself. A report of the price, or one without a clock time, leaves the order unknown. | The only test that can rule a reason out |
+| Did the other markets do what it says? | `ReasonKind` says once, for every day it is used on, which markets go up, go down or stay quiet. 0.5 normal days the wrong way counts against it, and so does 1 normal day where it says quiet. A market that made the big move the right way is no evidence, because the reason was told for it. | Count for or against. Two things can happen on one day, so a market against it gives `strained`, never `ruled_out` |
+| Was the same story there on quiet days? | On more than 20% of them it is a standing condition, and can't say why this day was different. | Keep a reason open |
+
+`holds_so_far` needs all three. `best_so_far` names a reason only when it alone holds and every rival is strained or ruled out. It is usually None, and the question stays open.
 
 ## 3. What it found so far
 
@@ -74,3 +86,19 @@ These eight are not to be run again with other settings, since that would be pic
 - A topic's counts are usually built later from newspaper archives, so old values can change.
 - `backfill` occurrences were collected after the fact and may favour what turned out to matter. A cause that rests on them stays `proposed` until live ones repeat it.
 - One list holds one kind of cause, because each kind has its own way of measuring chance.
+
+## 6. The reasons reported for the big moves of 2026
+
+On 30 December 2026 the 17 reasons that market reports gave for the 26 big moves of the year went through the three tests. The rules and the 13 kinds of reason were written before the other markets were looked at. The 20% limit for quiet days was set after seeing the shares, so it is provisional.
+
+| | Reasons |
+|---|---|
+| Hold so far (tariff threats over Greenland, 20 January) | 1 |
+| Strained: another market went against them | 4 |
+| Open | 12 |
+
+- **Order:** the news archive could show for 5 of 17 that the event came first. For 6 it had no usable report at all.
+- **Other markets:** they went against 4 of the 15 reasons that could be compared. The same kinds of reason, put on past days with the same big move (460 comparisons, 2007 to 2025, some days used more than once), met a market against them 47% of the time, which would be 7 of 15. Chance alone gives 4 or fewer 9% of the time. So this test is weak evidence, and that is why it can't rule anything out.
+- **Quiet days:** stories about the Iran war were also in the archive on 22 to 59% of the days on which nothing big happened. The consumer price report was there on 19%, and one-off events on 1 to 11%.
+
+This audits explanations. It is no evidence that any cause is confirmed, and it predicts nothing: every input is known only after the move.

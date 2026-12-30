@@ -712,6 +712,82 @@ fn big_moves(
         .collect())
 }
 
+/// One session's move in normal daily moves, with its sign.
+#[pyfunction]
+#[pyo3(signature = (closes, session, *, size, window, min_history, gap))]
+fn day_multiple(
+    closes: PyReadonlyArray1<f64>,
+    session: usize,
+    size: f64,
+    window: usize,
+    min_history: usize,
+    gap: usize,
+) -> PyResult<Option<f64>> {
+    let rule = causes::MoveRule {
+        size,
+        window,
+        min_history,
+        gap,
+    };
+    causes::day_multiple(&to_vec_1d(&closes), session, &rule).map_err(err)
+}
+
+/// What each market says about a reason given for a move, and where that leaves the reason.
+type PyWeighed = (Vec<&'static str>, &'static str);
+
+#[pyfunction]
+#[pyo3(signature = (order, markets, quiet_days, *, big, push, quiet, standing_share))]
+fn weigh_reason(
+    order: &str,
+    markets: Vec<(String, f64)>,
+    quiet_days: Option<(u64, u64)>,
+    big: f64,
+    push: f64,
+    quiet: f64,
+    standing_share: f64,
+) -> PyResult<PyWeighed> {
+    let order = match order {
+        "order_known" => causes::Order::Before,
+        "order_unknown" => causes::Order::Unknown,
+        "too_late" => causes::Order::After,
+        _ => return Err(PyValueError::new_err("unknown order")),
+    };
+    let markets = markets
+        .iter()
+        .map(|(expected, multiple)| match expected.as_str() {
+            "up" => Ok((causes::Expected::Up, *multiple)),
+            "down" => Ok((causes::Expected::Down, *multiple)),
+            "quiet" => Ok((causes::Expected::Quiet, *multiple)),
+            _ => Err(PyValueError::new_err(
+                "a market is expected up, down or quiet",
+            )),
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let rule = causes::ReasonRule {
+        big,
+        push,
+        quiet,
+        standing_share,
+    };
+    let (seen, standing) = causes::weigh_reason(order, &markets, quiet_days, &rule).map_err(err)?;
+    let seen = seen
+        .iter()
+        .map(|s| match s {
+            causes::Seen::MadeTheMove => "made_the_move",
+            causes::Seen::Agrees => "agrees",
+            causes::Seen::Against => "against",
+            causes::Seen::Flat => "flat",
+        })
+        .collect();
+    let standing = match standing {
+        causes::Standing::RuledOut => "ruled_out",
+        causes::Standing::Strained => "strained",
+        causes::Standing::Open => "open",
+        causes::Standing::HoldsSoFar => "holds_so_far",
+    };
+    Ok((seen, standing))
+}
+
 fn copied<T: numpy::Element + Copy>(a: &PyReadonlyArray1<T>) -> Vec<T> {
     a.as_array().iter().copied().collect()
 }
@@ -938,6 +1014,8 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(restores_loss_budget, m)?)?;
     m.add_function(wrap_pyfunction!(exact_weights, m)?)?;
     m.add_function(wrap_pyfunction!(big_moves, m)?)?;
+    m.add_function(wrap_pyfunction!(day_multiple, m)?)?;
+    m.add_function(wrap_pyfunction!(weigh_reason, m)?)?;
     m.add_function(wrap_pyfunction!(cause_test, m)?)?;
     m.add_function(wrap_pyfunction!(slide_scores, m)?)?;
     m.add_function(wrap_pyfunction!(loud_days, m)?)?;

@@ -15,6 +15,7 @@ from .contracts import (
     CauseOccurrence,
     CauseReport,
     ForwardCount,
+    ToldReason,
     TopicCounts,
 )
 
@@ -25,6 +26,7 @@ PUBLISHED_MODELS: dict[str, type[BaseModel]] = {
     "topic-counts.v1.schema.json": TopicCounts,
     "cause-check-policy.v1.schema.json": CauseCheckPolicy,
     "cause-report.v1.schema.json": CauseReport,
+    "told-reason.v1.schema.json": ToldReason,
     "case-file.v1.schema.json": CaseFile,
     "forward-count.v1.schema.json": ForwardCount,
 }
