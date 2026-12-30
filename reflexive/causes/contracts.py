@@ -7,6 +7,8 @@ Shapes and rules only; no data and no computation. The chain they describe:
     CauseOccurrence  one time a cause happened, and when that was first known
     CauseReport      the check of the whole list against ordinary days
     CaseFile         one big move, what was known before it, and the story before it
+    ToldReason       a reason somebody gave for a move, and what it says of other markets
+    WeighedReason    that reason after its tests, beside its rivals in the case file
     ForwardCount     what a confirmed cause says about a period still to come
 
 Rules every record keeps:
@@ -15,6 +17,10 @@ Rules every record keeps:
   published after the move, or carries no clock time, is ``too_late``.
 * The list is checked as a whole. Every cause on it counts, so none can be
   dropped once results are seen; ``CauseList.digest`` says which list it was.
+* A reason in the news is an account written after the move, not the cause. It is
+  ruled out when its event came later or when there was no such move, and no test
+  here can prove it. That it sounds sensible counts for nothing: so does a reason
+  taken from another day.
 * "Not shown" is not "no effect". The report never says a cause does nothing.
 * Nothing here is proof of cause, a signal or an order.
 """
@@ -45,6 +51,19 @@ Answer = Literal[
     "not_enough_evidence",  # too few days of it to say anything
 ]
 OrderMark = Literal["order_known", "order_unknown", "too_late"]
+Direction = Literal["up", "down", "quiet"]
+Seen = Literal[
+    "made_the_move",  # moved big the right way: what the reason was told for, so no evidence
+    "agrees",
+    "against",
+    "flat",  # should have moved and hardly did
+]
+Standing = Literal[
+    "ruled_out",  # its event came after the move, or there was no such move
+    "strained",  # another market went against it; both may still have happened that day
+    "open",  # nothing decides
+    "holds_so_far",  # passed every test there is, which is no proof
+]
 
 
 def _aware(value, field: str) -> datetime:
@@ -374,6 +393,127 @@ class PriorStory(_Frozen):
     _t = field_validator("asof", mode="before")(classmethod(lambda c, v: _aware(v, "asof")))
 
 
+class MarketExpectation(_Frozen):
+    instrument: str
+    direction: Direction
+
+    _i = field_validator("instrument")(classmethod(lambda c, v: _symbol(v)))
+
+
+class ReasonKind(_Frozen):
+    """What one kind of reason says markets do on its day, such as an oil supply scare.
+
+    Written once for every day it is used on, so it can't be bent to fit one of them.
+    """
+
+    kind_id: str
+    version: int = Field(ge=1)
+    written_at: datetime
+    expects: tuple[MarketExpectation, ...] = Field(min_length=1, max_length=50)
+
+    _k = field_validator("kind_id")(classmethod(lambda c, v: _slug(v, "kind_id")))
+    _t = field_validator("written_at", mode="before")(
+        classmethod(lambda c, v: _aware(v, "written_at")))
+
+    @model_validator(mode="after")
+    def _once(self):
+        if len({e.instrument for e in self.expects}) != len(self.expects):
+            raise ValueError("a kind of reason names a market twice")
+        return self
+
+
+class ToldReason(_Frozen):
+    """A reason somebody gave for a big move, or a rival to it.
+
+    ``told_in`` is who said so. ``event`` is the report of the thing itself, which has to
+    be found apart from the story that links it to the price; None when it wasn't found.
+    """
+
+    reason_id: str
+    text: str = Field(min_length=3, max_length=500)
+    told_in: tuple[str, ...] = Field(default=(), max_length=50)
+    # None: it says nothing about any other market, so it can't be tested there.
+    kind: ReasonKind | None = None
+    event: CauseOccurrence | None = None
+    # Days without a big move that were looked at, and those with the same story in the news.
+    quiet_days: int | None = Field(default=None, ge=1)
+    quiet_days_with_it: int | None = Field(default=None, ge=0)
+
+    _r = field_validator("reason_id")(classmethod(lambda c, v: _slug(v, "reason_id")))
+
+    @model_validator(mode="after")
+    def _quiet(self):
+        if (self.quiet_days is None) != (self.quiet_days_with_it is None):
+            raise ValueError("quiet days need both numbers or neither")
+        if self.quiet_days is not None and self.quiet_days_with_it > self.quiet_days:
+            raise ValueError("a story can't be on more quiet days than were looked at")
+        return self
+
+
+class ReasonPolicy(_Frozen):
+    """The limits for weighing reasons, in normal daily moves. Set before looking."""
+
+    push: float = Field(default=0.5, gt=0)  # a market went up or down from here on
+    quiet: float = Field(default=1.0, gt=0)  # and stayed quiet below this
+    # A story in the news on a larger share of quiet days is a standing condition. It
+    # can't say why this day was different.
+    standing_share: float = Field(default=0.2, ge=0, le=1)
+    # A second price has to go along with at least this share of the move, judged by how
+    # the two moved together over the sessions before. One whose correlation over them is
+    # below ``price_match`` isn't the same thing and can't tell.
+    price_share: float = Field(default=0.25, gt=0, lt=1)
+    price_match: float = Field(default=0.8, gt=0, le=1)
+    price_window: int = Field(default=250, ge=2, le=2000)
+    price_history: int = Field(default=200, ge=2)
+
+    @model_validator(mode="after")
+    def _history(self):
+        if self.price_history > self.price_window:
+            raise ValueError("price_history cannot exceed price_window")
+        return self
+
+
+class SecondPrice(_Frozen):
+    """Another price of nearly the same thing on the day of the move.
+
+    A price file is a record too, and can be wrong: a missing payout looks like a fall.
+    """
+
+    instrument: str
+    share: float  # of the move it went along with: about 1 when both saw it
+    confirms: bool
+
+    _i = field_validator("instrument")(classmethod(lambda c, v: _symbol(v)))
+
+
+class MarketSeen(_Frozen):
+    instrument: str
+    expected: Direction
+    multiple: float  # what it did, in its own normal daily moves
+    seen: Seen
+
+    _i = field_validator("instrument")(classmethod(lambda c, v: _symbol(v)))
+
+
+class WeighedReason(_Frozen):
+    reason: ToldReason
+    order: OrderMark
+    # True when what it says of other markets was written after the day: hindsight.
+    kind_written_after: bool = False
+    markets: tuple[MarketSeen, ...] = ()
+    standing: Standing
+
+    @model_validator(mode="after")
+    def _honest(self):
+        seen = {m.seen for m in self.markets}
+        if self.order == "too_late" and self.standing != "ruled_out":
+            raise ValueError("a reason whose event came later is ruled out")
+        if self.standing == "holds_so_far" and (
+                self.order != "order_known" or "agrees" not in seen or "against" in seen):
+            raise ValueError("a reason holds only when it came first and other markets agree")
+        return self
+
+
 class CaseFile(_Frozen):
     """One big move and what was known before it. Context, not an explanation."""
 
@@ -382,17 +522,42 @@ class CaseFile(_Frozen):
     clock: SessionClock
     traced: tuple[TracedOccurrence, ...] = ()
     stories: tuple[PriorStory, ...] = ()
+    # Reasons given for it, with their rivals, side by side.
+    reasons: tuple[WeighedReason, ...] = ()
+    reason_policy: ReasonPolicy | None = None
+    second_price: SecondPrice | None = None  # None: nobody looked, or it can't tell
     causal_proof_established: Literal[False] = False
 
     @model_validator(mode="after")
     def _before(self):
         if any(s.asof > self.clock.previous_close_at for s in self.stories):
             raise ValueError("a story must be read before the move began")
+        ids = [r.reason.reason_id for r in self.reasons]
+        if len(ids) != len(set(ids)):
+            raise ValueError("a reason is listed twice")
+        if self.reasons and self.reason_policy is None:
+            raise ValueError("weighed reasons need the limits they were weighed with")
+        real = self.second_price is None or self.second_price.confirms
+        if any((r.standing == "ruled_out") != (r.order == "too_late" or not real)
+               for r in self.reasons):
+            raise ValueError("a reason is ruled out when its event came later or there was "
+                             "no such move, and by nothing else")
         return self
 
     @property
     def could_have_caused_it(self) -> tuple[TracedOccurrence, ...]:
         return tuple(t for t in self.traced if t.order == "order_known")
+
+    @property
+    def best_so_far(self) -> WeighedReason | None:
+        """The one reason that holds while every rival is strained or ruled out.
+
+        None, the usual answer, leaves the question open. A reason without a rival never
+        gets here, since nothing was compared.
+        """
+        holds = [r for r in self.reasons if r.standing == "holds_so_far"]
+        undecided = any(r.standing == "open" for r in self.reasons)
+        return holds[0] if len(holds) == 1 and len(self.reasons) > 1 and not undecided else None
 
 
 # -- looking forward -------------------------------------------------------
@@ -435,8 +600,15 @@ __all__ = [
     "DayCounts",
     "ForwardCount",
     "MarketCounts",
+    "MarketExpectation",
+    "MarketSeen",
     "PriorStory",
+    "ReasonKind",
+    "ReasonPolicy",
+    "SecondPrice",
     "SessionClock",
+    "ToldReason",
     "TopicCounts",
     "TracedOccurrence",
+    "WeighedReason",
 ]

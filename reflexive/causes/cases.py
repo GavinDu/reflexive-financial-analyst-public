@@ -22,6 +22,12 @@ from .contracts import (
 OPEN_MARGIN = timedelta(minutes=15)
 
 
+def came_after(occurrence: CauseOccurrence, move: BigMove, clock: SessionClock) -> bool:
+    """True when it is known to have come after the session of the move."""
+    return occurrence.day > move.session or (
+        occurrence.known_at is not None and occurrence.known_at >= clock.close_at)
+
+
 def order_mark(occurrence: CauseOccurrence, move: BigMove, clock: SessionClock) -> OrderMark:
     """Did the cause come before the move? Only then can it have caused it.
 
@@ -31,8 +37,7 @@ def order_mark(occurrence: CauseOccurrence, move: BigMove, clock: SessionClock) 
     prices can't tell which was first. ``too_late``: out after the session, with
     no clock time, or a report of the price move itself.
     """
-    out_after = occurrence.known_at is not None and occurrence.known_at >= clock.close_at
-    if occurrence.reports_price_move or out_after or occurrence.day > move.session:
+    if occurrence.reports_price_move or came_after(occurrence, move, clock):
         return "too_late"
     if occurrence.set_in_advance:
         return "order_known"
@@ -79,4 +84,4 @@ def case_file(move: BigMove, clock: SessionClock, occurrences: Iterable[CauseOcc
                     stories=prior_stories(beliefs, clock))
 
 
-__all__ = ["OPEN_MARGIN", "case_file", "order_mark", "prior_stories"]
+__all__ = ["OPEN_MARGIN", "came_after", "case_file", "order_mark", "prior_stories"]
