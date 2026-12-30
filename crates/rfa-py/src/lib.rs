@@ -732,13 +732,35 @@ fn day_multiple(
     causes::day_multiple(&to_vec_1d(&closes), session, &rule).map_err(err)
 }
 
+/// How much of a move a second price of nearly the same thing went along with.
+#[pyfunction]
+fn carried_share(
+    closes: PyReadonlyArray1<f64>,
+    second: PyReadonlyArray1<f64>,
+    session: usize,
+    window: usize,
+    min_history: usize,
+    least_match: f64,
+) -> PyResult<Option<f64>> {
+    causes::carried_share(
+        &to_vec_1d(&closes),
+        &to_vec_1d(&second),
+        session,
+        window,
+        min_history,
+        least_match,
+    )
+    .map_err(err)
+}
+
 /// What each market says about a reason given for a move, and where that leaves the reason.
 type PyWeighed = (Vec<&'static str>, &'static str);
 
 #[pyfunction]
-#[pyo3(signature = (order, markets, quiet_days, *, big, push, quiet, standing_share))]
+#[pyo3(signature = (order, possible, markets, quiet_days, *, big, push, quiet, standing_share))]
 fn weigh_reason(
     order: &str,
+    possible: Option<bool>,
     markets: Vec<(String, f64)>,
     quiet_days: Option<(u64, u64)>,
     big: f64,
@@ -769,7 +791,8 @@ fn weigh_reason(
         quiet,
         standing_share,
     };
-    let (seen, standing) = causes::weigh_reason(order, &markets, quiet_days, &rule).map_err(err)?;
+    let (seen, standing) =
+        causes::weigh_reason(order, possible, &markets, quiet_days, &rule).map_err(err)?;
     let seen = seen
         .iter()
         .map(|s| match s {
@@ -1015,6 +1038,7 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(exact_weights, m)?)?;
     m.add_function(wrap_pyfunction!(big_moves, m)?)?;
     m.add_function(wrap_pyfunction!(day_multiple, m)?)?;
+    m.add_function(wrap_pyfunction!(carried_share, m)?)?;
     m.add_function(wrap_pyfunction!(weigh_reason, m)?)?;
     m.add_function(wrap_pyfunction!(cause_test, m)?)?;
     m.add_function(wrap_pyfunction!(slide_scores, m)?)?;

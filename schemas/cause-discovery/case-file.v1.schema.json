@@ -332,6 +332,33 @@
       "additionalProperties": false,
       "description": "The limits for weighing reasons, in normal daily moves. Set before looking.",
       "properties": {
+        "price_history": {
+          "default": 200,
+          "minimum": 2,
+          "title": "Price History",
+          "type": "integer"
+        },
+        "price_match": {
+          "default": 0.8,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Price Match",
+          "type": "number"
+        },
+        "price_share": {
+          "default": 0.25,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Price Share",
+          "type": "number"
+        },
+        "price_window": {
+          "default": 250,
+          "maximum": 2000,
+          "minimum": 2,
+          "title": "Price Window",
+          "type": "integer"
+        },
         "push": {
           "default": 0.5,
           "exclusiveMinimum": 0,
@@ -353,6 +380,31 @@
         }
       },
       "title": "ReasonPolicy",
+      "type": "object"
+    },
+    "SecondPrice": {
+      "additionalProperties": false,
+      "description": "Another price of nearly the same thing on the day of the move.\n\nA price file is a record too, and can be wrong: a missing payout looks like a fall.",
+      "properties": {
+        "confirms": {
+          "title": "Confirms",
+          "type": "boolean"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "share": {
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "instrument",
+        "share",
+        "confirms"
+      ],
+      "title": "SecondPrice",
       "type": "object"
     },
     "SessionClock": {
@@ -598,6 +650,17 @@
       },
       "title": "Reasons",
       "type": "array"
+    },
+    "second_price": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SecondPrice"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "stories": {
       "default": [],

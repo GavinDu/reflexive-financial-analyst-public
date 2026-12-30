@@ -43,23 +43,28 @@ fn normal_move(returns: &[f64], i: usize, rule: &MoveRule) -> Option<f64> {
     (normal > 0.0).then_some(normal)
 }
 
-fn log_returns(closes: &[f64], rule: &MoveRule) -> Result<Vec<f64>, CoreError> {
+fn log_returns(closes: &[f64]) -> Result<Vec<f64>, CoreError> {
     if closes.iter().any(|c| !(c.is_finite() && *c > 0.0)) {
         return Err(CoreError("closes must be positive numbers"));
     }
+    Ok(closes.windows(2).map(|w| libm::log(w[1] / w[0])).collect())
+}
+
+fn check_rule(rule: &MoveRule) -> Result<(), CoreError> {
     if !(rule.size.is_finite() && rule.size > 0.0)
         || rule.min_history < 2
         || rule.window < rule.min_history
     {
         return Err(CoreError("invalid big-move rule"));
     }
-    Ok(closes.windows(2).map(|w| libm::log(w[1] / w[0])).collect())
+    Ok(())
 }
 
 /// Every session on which the price moved at least `size` times its own normal daily move.
 /// The normal move uses earlier sessions only.
 pub fn big_moves(closes: &[f64], rule: &MoveRule) -> Result<Vec<BigMove>, CoreError> {
-    let returns = log_returns(closes, rule)?;
+    check_rule(rule)?;
+    let returns = log_returns(closes)?;
     let mut moves = Vec::new();
     let mut start: Option<usize> = None;
     for (i, &change) in returns.iter().enumerate() {
@@ -90,13 +95,59 @@ pub fn day_multiple(
     session: usize,
     rule: &MoveRule,
 ) -> Result<Option<f64>, CoreError> {
-    let returns = log_returns(closes, rule)?;
+    check_rule(rule)?;
+    let returns = log_returns(closes)?;
     if session > returns.len() {
         return Err(CoreError("no such session"));
     }
     Ok(session
         .checked_sub(1)
         .and_then(|i| normal_move(&returns, i, rule).map(|normal| returns[i] / normal)))
+}
+
+/// How much of a market's move on one session a second price of nearly the same thing went
+/// along with: its move, scaled by how the two moved together over the `window` sessions
+/// before, as a share of the market's. About 1 when both saw it, near 0 when the move is in
+/// one price only, as when a payout is missing from the file.
+///
+/// Both series hold the same sessions. `None` when it can't tell: fewer than `min_history`
+/// sessions before, or a correlation over them below `least_match`, because a price that
+/// goes its own way on other days says nothing by going its own way on this one.
+pub fn carried_share(
+    closes: &[f64],
+    second: &[f64],
+    session: usize,
+    window: usize,
+    min_history: usize,
+    least_match: f64,
+) -> Result<Option<f64>, CoreError> {
+    if closes.len() != second.len() || session == 0 || session >= closes.len() {
+        return Err(CoreError(
+            "two prices need the same sessions and the day among them",
+        ));
+    }
+    if min_history < 2 || window < min_history || !(least_match > 0.0 && least_match <= 1.0) {
+        return Err(CoreError("invalid limits for a second price"));
+    }
+    let ours = log_returns(closes)?;
+    let theirs = log_returns(second)?;
+    let day = session - 1;
+    let from = day.saturating_sub(window);
+    let (y, x) = (&ours[from..day], &theirs[from..day]);
+    if x.len() < min_history || ours[day] == 0.0 {
+        return Ok(None);
+    }
+    let away = |values: &[f64]| -> Vec<f64> {
+        let mean = np_sum(values) / values.len() as f64;
+        values.iter().map(|v| v - mean).collect()
+    };
+    let product = |a: &[f64], b: &[f64]| -> f64 {
+        np_sum(&a.iter().zip(b).map(|(a, b)| a * b).collect::<Vec<f64>>())
+    };
+    let (dx, dy) = (away(x), away(y));
+    let (xx, yy, xy) = (product(&dx, &dx), product(&dy, &dy), product(&dx, &dy));
+    let same_thing = xx > 0.0 && yy > 0.0 && xy >= least_match * (xx * yy).sqrt();
+    Ok(same_thing.then(|| xy / xx * theirs[day] / ours[day]))
 }
 
 /// What a day is to one cause.
@@ -345,7 +396,7 @@ pub enum Order {
 /// How far a reason has come through the tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Standing {
-    /// Its event came after the move.
+    /// Its event came after the move, or a second price shows there was no such move.
     RuledOut,
     /// Another market went against it. Something else may have happened that day too, so
     /// this counts against the reason and doesn't rule it out.
@@ -370,10 +421,12 @@ pub struct ReasonRule {
 /// Weigh one reason given for a big move: what each market did against what the reason says
 /// (`markets` holds both, the move in normal daily moves), and where that leaves it.
 ///
-/// `quiet_days` is how many days without a big move were looked at, and on how many of them
-/// the same story was in the news.
+/// `possible` is false when a second price shows there was no such move, `None` when nobody
+/// looked. `quiet_days` is how many days without a big move were looked at, and on how many
+/// of them the same story was in the news.
 pub fn weigh_reason(
     order: Order,
+    possible: Option<bool>,
     markets: &[(Expected, f64)],
     quiet_days: Option<(u64, u64)>,
     rule: &ReasonRule,
@@ -417,7 +470,7 @@ pub fn weigh_reason(
         .collect();
     let rare = quiet_days
         .is_some_and(|(days, with_it)| with_it as f64 <= rule.standing_share * days as f64);
-    let standing = if order == Order::After {
+    let standing = if order == Order::After || possible == Some(false) {
         Standing::RuledOut
     } else if seen.contains(&Seen::Against) {
         Standing::Strained
@@ -592,7 +645,7 @@ mod tests {
             (Down, 3.0),
         ];
         let (seen, standing) =
-            weigh_reason(Order::Before, &markets, Some((10, 0)), &LIMITS).unwrap();
+            weigh_reason(Order::Before, None, &markets, Some((10, 0)), &LIMITS).unwrap();
         use Seen::{Against, Agrees, Flat, MadeTheMove};
         assert_eq!(
             seen,
@@ -602,10 +655,10 @@ mod tests {
     }
 
     #[test]
-    fn only_time_rules_a_reason_out_and_nothing_proves_it() {
+    fn only_time_or_a_false_price_rules_a_reason_out_and_nothing_proves_it() {
         use Expected::Up;
         let ask = |order, multiple, quiet| {
-            weigh_reason(order, &[(Up, multiple)], quiet, &LIMITS)
+            weigh_reason(order, None, &[(Up, multiple)], quiet, &LIMITS)
                 .unwrap()
                 .1
         };
@@ -615,17 +668,50 @@ mod tests {
         assert_eq!(ask(Order::After, -1.0, rare), Standing::RuledOut);
         assert_eq!(ask(Order::Before, -1.0, rare), Standing::Strained);
         assert_eq!(ask(Order::Unknown, 1.0, rare), Standing::Open);
+        let no_such_move = weigh_reason(Order::Before, Some(false), &[(Up, 1.0)], rare, &LIMITS);
+        assert_eq!(no_such_move.unwrap().1, Standing::RuledOut);
         // The market the reason was told for is no evidence for it.
         assert_eq!(ask(Order::Before, 4.0, rare), Standing::Open);
         // In the news on too many quiet days, or nobody looked.
         assert_eq!(ask(Order::Before, 1.0, Some((10, 3))), Standing::Open);
         assert_eq!(ask(Order::Before, 1.0, None), Standing::Open);
-        assert!(weigh_reason(Order::Before, &[(Up, f64::NAN)], None, &LIMITS).is_err());
-        assert!(weigh_reason(Order::Before, &[], Some((0, 0)), &LIMITS).is_err());
+        assert!(weigh_reason(Order::Before, None, &[(Up, f64::NAN)], None, &LIMITS).is_err());
+        assert!(weigh_reason(Order::Before, None, &[], Some((0, 0)), &LIMITS).is_err());
         let upside_down = ReasonRule {
             push: 4.0,
             ..LIMITS
         };
-        assert!(weigh_reason(Order::Before, &[], None, &upside_down).is_err());
+        assert!(weigh_reason(Order::Before, None, &[], None, &upside_down).is_err());
+    }
+
+    #[test]
+    fn a_second_price_shows_whether_the_move_was_real() {
+        // The second price moves half as much, day by day, and shares the last move or not.
+        let steps = [0.01, -0.02, 0.03, -0.01, 0.0, -0.1];
+        let path = |scale: f64, last: f64| -> Vec<f64> {
+            let mut level: f64 = 0.0;
+            let mut out = vec![1.0];
+            for (i, s) in steps.iter().enumerate() {
+                level += if i == 5 { last } else { s * scale };
+                out.push(level.exp());
+            }
+            out
+        };
+        let ours = path(1.0, -0.1);
+        let share = |last| {
+            carried_share(&ours, &path(0.5, last), 6, 5, 5, 0.8)
+                .unwrap()
+                .unwrap()
+        };
+        assert!((share(-0.05) - 1.0).abs() < 1e-12);
+        assert!(share(0.0).abs() < 1e-12);
+        assert!(share(0.01) < 0.0);
+        assert_eq!(carried_share(&ours, &ours, 5, 5, 5, 0.8).unwrap(), None);
+        assert_eq!(carried_share(&ours, &[1.0; 7], 6, 5, 5, 0.8).unwrap(), None);
+        // It moves the other way on most days: not the same thing, so it can't tell.
+        let stranger = path(-1.0, 0.0);
+        assert_eq!(carried_share(&ours, &stranger, 6, 5, 5, 0.8).unwrap(), None);
+        assert!(carried_share(&ours, &ours, 7, 5, 5, 0.8).is_err());
+        assert!(carried_share(&ours, &ours[1..], 5, 5, 5, 0.8).is_err());
     }
 }

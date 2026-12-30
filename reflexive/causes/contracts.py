@@ -17,8 +17,10 @@ Rules every record keeps:
   published after the move, or carries no clock time, is ``too_late``.
 * The list is checked as a whole. Every cause on it counts, so none can be
   dropped once results are seen; ``CauseList.digest`` says which list it was.
-* A reason in the news is an account written after the move, not the cause. Only
-  the order in time can rule it out, and no test here can prove it.
+* A reason in the news is an account written after the move, not the cause. It is
+  ruled out when its event came later or when there was no such move, and no test
+  here can prove it. That it sounds sensible counts for nothing: so does a reason
+  taken from another day.
 * "Not shown" is not "no effect". The report never says a cause does nothing.
 * Nothing here is proof of cause, a signal or an order.
 """
@@ -57,7 +59,7 @@ Seen = Literal[
     "flat",  # should have moved and hardly did
 ]
 Standing = Literal[
-    "ruled_out",  # its event came after the move
+    "ruled_out",  # its event came after the move, or there was no such move
     "strained",  # another market went against it; both may still have happened that day
     "open",  # nothing decides
     "holds_so_far",  # passed every test there is, which is no proof
@@ -456,6 +458,32 @@ class ReasonPolicy(_Frozen):
     # A story in the news on a larger share of quiet days is a standing condition. It
     # can't say why this day was different.
     standing_share: float = Field(default=0.2, ge=0, le=1)
+    # A second price has to go along with at least this share of the move, judged by how
+    # the two moved together over the sessions before. One whose correlation over them is
+    # below ``price_match`` isn't the same thing and can't tell.
+    price_share: float = Field(default=0.25, gt=0, lt=1)
+    price_match: float = Field(default=0.8, gt=0, le=1)
+    price_window: int = Field(default=250, ge=2, le=2000)
+    price_history: int = Field(default=200, ge=2)
+
+    @model_validator(mode="after")
+    def _history(self):
+        if self.price_history > self.price_window:
+            raise ValueError("price_history cannot exceed price_window")
+        return self
+
+
+class SecondPrice(_Frozen):
+    """Another price of nearly the same thing on the day of the move.
+
+    A price file is a record too, and can be wrong: a missing payout looks like a fall.
+    """
+
+    instrument: str
+    share: float  # of the move it went along with: about 1 when both saw it
+    confirms: bool
+
+    _i = field_validator("instrument")(classmethod(lambda c, v: _symbol(v)))
 
 
 class MarketSeen(_Frozen):
@@ -478,8 +506,8 @@ class WeighedReason(_Frozen):
     @model_validator(mode="after")
     def _honest(self):
         seen = {m.seen for m in self.markets}
-        if (self.standing == "ruled_out") != (self.order == "too_late"):
-            raise ValueError("a reason is ruled out by its order in time, and by nothing else")
+        if self.order == "too_late" and self.standing != "ruled_out":
+            raise ValueError("a reason whose event came later is ruled out")
         if self.standing == "holds_so_far" and (
                 self.order != "order_known" or "agrees" not in seen or "against" in seen):
             raise ValueError("a reason holds only when it came first and other markets agree")
@@ -497,6 +525,7 @@ class CaseFile(_Frozen):
     # Reasons given for it, with their rivals, side by side.
     reasons: tuple[WeighedReason, ...] = ()
     reason_policy: ReasonPolicy | None = None
+    second_price: SecondPrice | None = None  # None: nobody looked, or it can't tell
     causal_proof_established: Literal[False] = False
 
     @model_validator(mode="after")
@@ -508,6 +537,11 @@ class CaseFile(_Frozen):
             raise ValueError("a reason is listed twice")
         if self.reasons and self.reason_policy is None:
             raise ValueError("weighed reasons need the limits they were weighed with")
+        real = self.second_price is None or self.second_price.confirms
+        if any((r.standing == "ruled_out") != (r.order == "too_late" or not real)
+               for r in self.reasons):
+            raise ValueError("a reason is ruled out when its event came later or there was "
+                             "no such move, and by nothing else")
         return self
 
     @property
@@ -571,6 +605,7 @@ __all__ = [
     "PriorStory",
     "ReasonKind",
     "ReasonPolicy",
+    "SecondPrice",
     "SessionClock",
     "ToldReason",
     "TopicCounts",

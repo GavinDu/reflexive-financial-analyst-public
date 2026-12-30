@@ -41,15 +41,17 @@ JSON Schemas are in `schemas/cause-discovery/`. The math is in the Rust core (`c
 - `order_unknown`: story and move fall in the same stretch. Daily prices can't tell which came first.
 - `too_late`: out after the session, dated without a clock time, or a report of the price move itself.
 
-**A reason somebody gave for a move**, in a case file (`weigh_reasons`). A reason in the news is written after the move by someone who saw it, so it is an account to test and not the cause. List its rivals beside it.
+**A reason somebody gave for a move**, in a case file (`weigh_reasons`). A reason in the news is written after the move by someone who saw it, so it is an account to test and not the cause. List its rivals beside it. The tests follow three old questions of historians:
 
-| Test | Rule | What it can do |
+| Question | Test | What it can do |
 |---|---|---|
-| Did its event come first? | The order above, for a report of the event itself. A report of the price, or one without a clock time, leaves the order unknown. | The only test that can rule a reason out |
-| Did the other markets do what it says? | `ReasonKind` says once, for every day it is used on, which markets go up, go down or stay quiet. 0.5 normal days the wrong way counts against it, and so does 1 normal day where it says quiet. A market that made the big move the right way is no evidence, because the reason was told for it. | Count for or against. Two things can happen on one day, so a market against it gives `strained`, never `ruled_out` |
-| Was the same story there on quiet days? | On more than 20% of them it is a standing condition, and can't say why this day was different. | Keep a reason open |
+| Logic: does the sequence hold together? | Did its event come first? The order above, for a report of the event itself. A report of the price, or one without a clock time, leaves the order unknown. | Rule the reason out |
+| | Did the other markets do what it says? `ReasonKind` says once, for every day it is used on, which markets go up, go down or stay quiet. 0.5 normal days the wrong way counts against it, and so does 1 normal day where it says quiet. A market that made the big move the right way is no evidence, because the reason was told for it. | Count for or against. Two things can happen on one day, so it gives `strained`, never `ruled_out` |
+| | Was the same story there on quiet days? On more than 20% of them it is a standing condition, and can't say why this day was different. | Keep the reason open |
+| Possibility: could it have happened? | Was there such a move? A second price of nearly the same thing has to go along with a quarter of it (`second_price`). One whose correlation with the first is below 0.8 can't tell. | Rule every reason for the move out |
+| Reasonableness: would people act that way? | Only as a direction, written down beforehand in `ReasonKind`. | See section 6: a reason from another day sounds just as sensible |
 
-`holds_so_far` needs all three. `best_so_far` names a reason only when it alone holds and every rival is strained or ruled out. It is usually None, and the question stays open.
+`holds_so_far` needs the order, another market and the quiet days. `best_so_far` names a reason only when it alone holds and every rival is strained or ruled out. It is usually None, and the question stays open.
 
 ## 3. What it found so far
 
@@ -100,5 +102,20 @@ On 30 December 2026 the 17 reasons that market reports gave for the 26 big moves
 - **Order:** the news archive could show for 5 of 17 that the event came first. For 6 it had no usable report at all.
 - **Other markets:** they went against 4 of the 15 reasons that could be compared. The same kinds of reason, put on past days with the same big move (460 comparisons, 2007 to 2025, some days used more than once), met a market against them 47% of the time, which would be 7 of 15. Chance alone gives 4 or fewer 9% of the time. So this test is weak evidence, and that is why it can't rule anything out.
 - **Quiet days:** stories about the Iran war were also in the archive on 22 to 59% of the days on which nothing big happened. The consumer price report was there on 19%, and one-off events on 1 to 11%.
+
+**Do the tests tell a false reason from the reported one?** The false reasons are real ones, taken from another day. The rules were fixed first.
+
+| Test | Fails the reported reason | Fails a false one |
+|---|---|---|
+| Order in time | 0 of 11 with a usable report | 172 of 176. The 4 missed are stories from a few days before |
+| Other markets | 4 of 16 | 73 of 96. Of the 8 that explain the big market's direction, 5 |
+| Sounds sensible, same direction from another day | 1 of 20 | 1 of 20 |
+| Sounds sensible, reason for the opposite direction | 1 of 20 | 12 of 20 |
+| Is the size believable, through the market it works through | 7 of 8 | 10 of 16 |
+
+- **Order** can't fail the reported ones here, because their reports were searched for around the move. What counts is how many false ones it catches.
+- **Sensible** was judged blind on 60 headlines of the form "oil falls as ...", by a language model that may remember parts of 2026. It catches a wrong direction and never a wrong day, so it is only used as a direction.
+- **Believable size** failed nearly every reported reason too, and 86% of past big moves, so it isn't built.
+- **The second price** confirmed all 27 moves of 2026 it could judge. On past big moves it doubted 1 of 413. The fall of the dollar fund on 21 December 2026 fails it when set against the dollar index (2.6% against 0.2%): a payout was missing from the price file. A fund of safer company bonds can't stand in for one of risky bonds. Its correlation is too low, and it would have doubted 73 of 94 real moves.
 
 This audits explanations. It is no evidence that any cause is confirmed, and it predicts nothing: every input is known only after the move.
