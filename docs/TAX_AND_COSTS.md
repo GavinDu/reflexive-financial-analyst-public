@@ -41,7 +41,7 @@ Tax falls on the gain, not on the whole sale.
 - A lot held for more than a year gets the long-term rate, or the collectibles rate for gold funds. Other lots get the ordinary rate. A `by_ticker` rate in the law file covers both.
 - A sale takes the least-taxed lots first.
 - A loss is reported as `loss_not_counted` and never lowers the bill. Whether it can be used depends on the year's other gains and on purchases within 30 days.
-- Lots with `tax_character` `tax_advantaged` (an IRA or a 401(k)) are sold without tax. The allocator sees one position for each ticker, so it does not plan which account to trade in or whether cash can move between accounts.
+- Lots with `tax_character` `tax_advantaged` (an IRA or a 401(k)) are sold without tax. The allocator still sees one position for each ticker; paper orders pick the account (below).
 - When a ticker has no complete lots, or its lots don't add up to the shares held, its sales are blocked.
 - When the share count, the value or the decision date is unknown, the full rate is charged on the whole sale, as if the shares had cost nothing. `inputs_to_confirm` says so.
 
@@ -50,6 +50,25 @@ Tax falls on the gain, not on the whole sale.
 ## One position for each ticker
 
 `rfa-book` adds up the accounts that hold a ticker, so every later stage sees one position. `book.account_positions` keeps the row of each account. If a quantity or value is unknown in one account, the total is unknown.
+
+## Which account trades (optional)
+
+- Without `accounts` in the policy, paper orders are made exactly as before.
+- The policy's `accounts` names each account in order. Each account needs `tax` (`taxable` or `sheltered`). Optional ticker lists are `no_sell` (cannot sell), `no_buy` (cannot buy) and `allowed` (may buy only these; sales are not limited). `CASH` and repeated tickers are refused.
+
+  ```yaml
+  accounts:
+    taxable: {tax: taxable}
+    ira: {tax: sheltered, allowed: [FUND_A, FUND_B], no_sell: [FUND_C]}
+  ```
+- `rfa-tax --mode prepare` adds `account` and `sheltered` to each lot in `sale_lots`.
+- A sale uses the least-tax lots in the order priced by `evaluate`, but only in accounts allowed to sell. If an account limit makes the tax higher, the sale is not placed (`account_limit_raises_tax`). If those accounts do not hold enough, the reason is `not_enough_in_accounts_allowed_to_sell`.
+- A sale or purchase with nothing placed goes into `blocked`, making the paper plan invalid: the book must not end at a mix the risk gate never checked. A leftover split-trade piece below `min_trade_notional` (`piece_below_min_trade`) or one lot is listed only in `account_unplaced` and does not stop the plan.
+- Wash sales: if any account bought the ticker within 30 days (a lot acquired in that window), lots sold at a loss go after tax-free lots and the trade is flagged `wash_sale`. This applies only to assets subject to the wash-sale rule, not bitcoin. Only the ticker itself is checked: no similar funds, and no sales or purchases no longer in the lots file.
+- Purchases use only cash already in that account, never sale proceeds; cash is never moved between accounts. The cash floor and budget still apply to the whole portfolio. Every open buy is taken off every account's cash because an open order does not name its account. Assets fewer accounts may buy go first, then accounts in policy order.
+- Each order is in one account: it has `account`, its id includes it, and the brief names it. `order_plan.account_trades` lists dollars per account; `order_plan.account_unplaced` lists what could not be placed and why.
+- The plan stops with a reason if an account is unknown (`unknown_account`), a lot has no account (`lot_without_account`), a lot's `sheltered` disagrees with its account's `tax` (`account_tax_mismatch`), or account rows do not add up to the book, including cash (`account_rows_do_not_add_up`).
+- With instrument profiles, paper orders skip assets below the `implementation` level (`instrument_below_implementation`).
 
 ## Target mix
 
@@ -95,7 +114,7 @@ A document may carry `instruments`: for each ticker, an `InstrumentProfile` (see
 - If the other limits cannot add up to 100% with that weight fixed, the proposal is `infeasible` with `limits_need_a_research_only_asset_to_move`. For example, a floor on another asset may leave too little room, or caps may leave too much.
 - `rfa-constrain` blocks any plan that changes a research-only asset's weight, with `research_only_position_modified`.
 - An instrument with locked liquidity must be research-only.
-- `portfolio` and `implementation` assets are allocated as before. Paper orders do not check the `implementation` level yet.
+- `portfolio` and `implementation` assets are allocated as before. Paper orders trade only `implementation` assets.
 
 ## Cash interest
 
