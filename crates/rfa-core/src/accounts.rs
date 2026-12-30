@@ -52,6 +52,10 @@ fn plan_indices(
     Ok(Planned { sold, missing, tax })
 }
 
+/// Splits a sale of `dollars` over accounts by its tax lots, in the least-tax order, using
+/// only lots in accounts where `can_sell` is true. Refuses a split that costs more tax than
+/// the same sale with every account. `days_since_purchases` are the days since each purchase
+/// of the ticker in any account.
 pub fn split_sale(
     lots: &[AccountLot],
     dollars: f64,
@@ -122,6 +126,78 @@ pub fn split_sale(
     })
 }
 
+/// A purchase placed in one account.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub asset: usize,
+    pub account: usize,
+    pub dollars: f64,
+}
+
+/// Places purchases in accounts, paid only by cash already in each account, never by sale
+/// proceeds. `wanted` is dollars to buy per asset (0 for none), `cash` each account's cash,
+/// `can_buy[asset][account]` whether that account may buy that asset. `budget` is the most
+/// spent in all (it keeps the cash floor), and every open buy is taken off every account,
+/// because an open order doesn't say which account pays. A piece under `min_trade` is not
+/// placed. Returns the pieces and what is left unplaced per asset.
+pub fn place_buys(
+    wanted: &[f64],
+    cash: &[f64],
+    can_buy: &[Vec<bool>],
+    budget: f64,
+    open_buys: f64,
+    min_trade: f64,
+) -> Result<(Vec<Placed>, Vec<f64>), CoreError> {
+    if can_buy.len() != wanted.len() || can_buy.iter().any(|row| row.len() != cash.len()) {
+        return Err(CoreError("one row of accounts for each asset is needed"));
+    }
+    if wanted
+        .iter()
+        .chain(cash)
+        .chain([&budget, &open_buys, &min_trade])
+        .any(|amount| !amount.is_finite() || *amount < 0.0)
+    {
+        return Err(CoreError("amounts must be finite and not negative"));
+    }
+
+    let mut left: Vec<f64> = cash
+        .iter()
+        .map(|amount| (amount - open_buys).max(0.0))
+        .collect();
+    let mut budget_left = budget;
+    let mut order: Vec<usize> = (0..wanted.len())
+        .filter(|&asset| wanted[asset] > 0.0)
+        .collect();
+    order.sort_by_key(|&asset| can_buy[asset].iter().filter(|&&allowed| allowed).count());
+
+    let mut pieces = Vec::new();
+    let mut unplaced = vec![0.0; wanted.len()];
+    for asset in order {
+        let mut need = wanted[asset];
+        for (account, &allowed) in can_buy[asset].iter().enumerate() {
+            if !allowed {
+                continue;
+            }
+            let take = need.min(left[account]).min(budget_left);
+            if take < min_trade.max(1e-9) {
+                continue;
+            }
+            pieces.push(Placed {
+                asset,
+                account,
+                dollars: take,
+            });
+            need -= take;
+            left[account] -= take;
+            budget_left -= take;
+        }
+        if need > 1e-9 {
+            unplaced[asset] = need;
+        }
+    }
+    Ok((pieces, unplaced))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +208,157 @@ mod tests {
             basis: Some(basis),
             acquired: Some(acquired),
         }
+    }
+
+    #[test]
+    fn places_one_asset_across_two_accounts() {
+        let (pieces, unplaced) = place_buys(
+            &[120.0],
+            &[100.0, 50.0],
+            &[vec![true, true]],
+            1000.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            pieces,
+            vec![
+                Placed {
+                    asset: 0,
+                    account: 0,
+                    dollars: 100.0
+                },
+                Placed {
+                    asset: 0,
+                    account: 1,
+                    dollars: 20.0
+                },
+            ]
+        );
+        assert_eq!(unplaced, vec![0.0]);
+    }
+
+    #[test]
+    fn open_buys_reduce_every_accounts_available_cash() {
+        let (pieces, unplaced) = place_buys(
+            &[150.0],
+            &[100.0, 50.0],
+            &[vec![true, true]],
+            1000.0,
+            30.0,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            pieces,
+            vec![
+                Placed {
+                    asset: 0,
+                    account: 0,
+                    dollars: 70.0
+                },
+                Placed {
+                    asset: 0,
+                    account: 1,
+                    dollars: 20.0
+                },
+            ]
+        );
+        assert_eq!(unplaced, vec![60.0]);
+    }
+
+    #[test]
+    fn budget_limits_total_purchases() {
+        let (pieces, unplaced) = place_buys(
+            &[150.0],
+            &[100.0, 50.0],
+            &[vec![true, true]],
+            60.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            pieces,
+            vec![Placed {
+                asset: 0,
+                account: 0,
+                dollars: 60.0
+            }]
+        );
+        assert_eq!(unplaced, vec![90.0]);
+    }
+
+    #[test]
+    fn assets_with_fewer_allowed_accounts_are_placed_first() {
+        let (pieces, unplaced) = place_buys(
+            &[100.0, 100.0],
+            &[100.0, 0.0],
+            &[vec![true, true], vec![true, false]],
+            1000.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            pieces,
+            vec![Placed {
+                asset: 1,
+                account: 0,
+                dollars: 100.0
+            }]
+        );
+        assert_eq!(unplaced, vec![100.0, 0.0]);
+    }
+
+    #[test]
+    fn forbidden_account_never_receives_a_purchase() {
+        let (pieces, unplaced) = place_buys(
+            &[50.0],
+            &[100.0, 0.0],
+            &[vec![false, true]],
+            1000.0,
+            0.0,
+            0.0,
+        )
+        .unwrap();
+        assert!(pieces.is_empty());
+        assert_eq!(unplaced, vec![50.0]);
+    }
+
+    #[test]
+    fn pieces_below_min_trade_are_skipped() {
+        let (pieces, unplaced) = place_buys(
+            &[105.0],
+            &[100.0, 10.0],
+            &[vec![true, true]],
+            1000.0,
+            0.0,
+            25.0,
+        )
+        .unwrap();
+        assert_eq!(
+            pieces,
+            vec![Placed {
+                asset: 0,
+                account: 0,
+                dollars: 100.0
+            }]
+        );
+        assert_eq!(unplaced, vec![5.0]);
+    }
+
+    #[test]
+    fn invalid_shape_or_non_finite_amount_is_an_error() {
+        assert!(matches!(
+            place_buys(&[50.0], &[100.0], &[], 1000.0, 0.0, 0.0),
+            Err(CoreError("one row of accounts for each asset is needed"))
+        ));
+        assert!(matches!(
+            place_buys(&[f64::NAN], &[100.0], &[vec![true]], 1000.0, 0.0, 0.0),
+            Err(CoreError("amounts must be finite and not negative"))
+        ));
     }
 
     #[test]
