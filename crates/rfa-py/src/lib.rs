@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use rfa_core::{allocation, causes};
+use rfa_core::{accounts, allocation, causes};
 
 type PyArrayPair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 type PySimulateOutput<'py> = (
@@ -979,6 +979,79 @@ fn exact_weights(solved: Vec<f64>, low: Vec<f64>, high: Vec<f64>) -> PyResult<Ve
     allocation::exact_weights(&solved, &low, &high).map_err(err)
 }
 
+/// Dollars sold in each account, the tax there, the tax with every account, whether a loss
+/// lot is sold within 30 days of a purchase, and why the sale can't be placed.
+type PySplitSale = (Vec<f64>, f64, f64, bool, Option<&'static str>);
+
+/// `lots` are value, cost, date, account number and whether the account is sheltered.
+#[pyfunction]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn split_sale(
+    lots: Vec<(f64, Option<f64>, Option<rfa_core::Day>, usize, bool)>,
+    dollars: f64,
+    sold_on: rfa_core::Day,
+    short_rate: f64,
+    long_rate: f64,
+    can_sell: Vec<bool>,
+    days_since_purchases: Vec<i64>,
+) -> PyResult<PySplitSale> {
+    let lots: Vec<accounts::AccountLot> = lots
+        .into_iter()
+        .map(
+            |(value, basis, acquired, account, sheltered)| accounts::AccountLot {
+                lot: rfa_core::Lot {
+                    value,
+                    basis,
+                    acquired,
+                },
+                account,
+                sheltered,
+            },
+        )
+        .collect();
+    let sale = accounts::split_sale(
+        &lots,
+        dollars,
+        sold_on,
+        short_rate,
+        long_rate,
+        &can_sell,
+        &days_since_purchases,
+    )
+    .map_err(err)?;
+    Ok((
+        sale.by_account,
+        sale.tax,
+        sale.tax_without_limits,
+        sale.wash_sale,
+        sale.unplaced,
+    ))
+}
+
+/// Purchases placed as (asset, account, dollars), and what is left unplaced per asset.
+type PyPlacedBuys = (Vec<(usize, usize, f64)>, Vec<f64>);
+
+#[pyfunction]
+fn place_buys(
+    wanted: Vec<f64>,
+    cash: Vec<f64>,
+    can_buy: Vec<Vec<bool>>,
+    budget: f64,
+    open_buys: f64,
+    min_trade: f64,
+) -> PyResult<PyPlacedBuys> {
+    let (placed, unplaced) =
+        accounts::place_buys(&wanted, &cash, &can_buy, budget, open_buys, min_trade)
+            .map_err(err)?;
+    Ok((
+        placed
+            .into_iter()
+            .map(|item| (item.asset, item.account, item.dollars))
+            .collect(),
+        unplaced,
+    ))
+}
+
 #[pymodule]
 #[pyo3(name = "_native")]
 fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1037,6 +1110,8 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(trade_improvement, m)?)?;
     m.add_function(wrap_pyfunction!(restores_loss_budget, m)?)?;
     m.add_function(wrap_pyfunction!(exact_weights, m)?)?;
+    m.add_function(wrap_pyfunction!(split_sale, m)?)?;
+    m.add_function(wrap_pyfunction!(place_buys, m)?)?;
     m.add_function(wrap_pyfunction!(big_moves, m)?)?;
     m.add_function(wrap_pyfunction!(day_multiple, m)?)?;
     m.add_function(wrap_pyfunction!(carried_share, m)?)?;

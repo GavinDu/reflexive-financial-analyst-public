@@ -4,9 +4,17 @@ A research-only asset cannot be sized from its data, so the allocator keeps it a
 weight; missing or malformed profiles stop the proposal instead of being guessed.
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
+
+from rfa.orders import apply as orders
+
+sys.path.insert(0, str(Path(__file__).parent))
 from pydantic import ValidationError
+from test_discovery_and_orders import _doc as _order_doc
 
 from data_loader.providers.schema import (
     RECORD_MODELS,
@@ -16,7 +24,7 @@ from data_loader.providers.schema import (
 )
 from rfa.allocate import apply as allocate
 from rfa.constrain import apply as constrain
-from rfa.eligibility import research_only
+from rfa.eligibility import below_implementation, research_only
 
 WHEN = "2026-12-28T00:00:00Z"
 
@@ -34,6 +42,41 @@ def _profile(ticker, eligibility="implementation", **kw):
         "set_by": "owner",
     }
     return {**base, **kw}
+
+
+def test_paper_orders_skip_an_asset_below_implementation():
+    doc = _order_doc()
+    doc["instruments"] = {
+        "SPY": _profile("SPY", valid_from="2026-01-01T00:00:00Z"),
+        "GLD": _profile("GLD", "portfolio", valid_from="2026-01-01T00:00:00Z"),
+    }
+    plan = orders(doc)["order_plan"]
+    assert not any(order["symbol"] == "GLD" for order in plan["orders"])
+    assert {"symbol": "GLD", "reason_code": "instrument_below_implementation"} in plan["blocked"]
+    assert any(order["symbol"] == "SPY" for order in plan["orders"])
+
+
+def test_paper_orders_without_profiles_are_unchanged():
+    plan = orders(_order_doc())["order_plan"]
+    assert {order["symbol"] for order in plan["orders"]} == {"SPY", "GLD"}
+
+
+def test_paper_orders_stop_on_a_missing_profile():
+    doc = _order_doc()
+    doc["instruments"] = {
+        "SPY": _profile("SPY", valid_from="2026-01-01T00:00:00Z"),
+    }
+    plan = orders(doc)["order_plan"]
+    assert plan["reason_code"] in {"missing_instrument_profile", "independent_final_target_gate_did_not_pass"}
+    assert plan["orders"] == []
+
+
+def test_below_implementation_levels():
+    assert below_implementation(
+        {"VT": _profile("VT", "portfolio"), "BND": _profile("BND")},
+        ["CASH", "VT", "BND"],
+    ) == [1]
+    assert below_implementation(None, ["VT"]) == []
 
 
 def test_profile_is_a_published_record_kind():

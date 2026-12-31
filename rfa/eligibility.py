@@ -7,16 +7,9 @@ from pydantic import ValidationError
 from data_loader.providers.schema import Eligibility, InstrumentProfile
 
 
-def research_only(
-    instruments: object, assets: list, asof: object = None
-) -> list[int] | str:
-    """Positions of the assets that are research-only, or a reason code.
-
-    Without profiles nothing changes. With them, every asset but CASH needs a valid profile
-    for itself; a missing or malformed one stops the proposal instead of being guessed.
-    """
-    if instruments is None:
-        return []
+def _levels(
+    instruments: object, assets: list, asof: object
+) -> list[tuple[int, Eligibility]] | str:
     if type(instruments) is not dict:
         return "invalid_instrument_profiles"
 
@@ -31,7 +24,7 @@ def research_only(
         if when.tzinfo is None:
             when = when.replace(tzinfo=UTC)
 
-    frozen = []
+    levels = []
     for i, asset in enumerate(assets):
         if asset == "CASH":
             continue
@@ -46,6 +39,33 @@ def research_only(
             return "invalid_instrument_profiles"
         if when is not None and profile.valid_from > when:
             return "instrument_profile_not_in_force_yet"
-        if profile.eligibility is Eligibility.RESEARCH:
-            frozen.append(i)
-    return frozen
+        levels.append((i, profile.eligibility))
+    return levels
+
+
+def research_only(
+    instruments: object, assets: list, asof: object = None
+) -> list[int] | str:
+    """Positions of the assets that are research-only, or a reason code.
+
+    Without profiles nothing changes. With them, every asset but CASH needs a valid profile
+    for itself; a missing or malformed one stops the proposal instead of being guessed.
+    """
+    if instruments is None:
+        return []
+    levels = _levels(instruments, assets, asof)
+    if isinstance(levels, str):
+        return levels
+    return [i for i, level in levels if level is Eligibility.RESEARCH]
+
+
+def below_implementation(
+    instruments: object, assets: list, asof: object = None
+) -> list[int] | str:
+    """Positions of assets that paper orders may not trade: below the implementation level."""
+    if instruments is None:
+        return []
+    levels = _levels(instruments, assets, asof)
+    if isinstance(levels, str):
+        return levels
+    return [i for i, level in levels if level is not Eligibility.IMPLEMENTATION]

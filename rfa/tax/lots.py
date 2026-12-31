@@ -6,7 +6,7 @@ whole sale is gain) and a missing acquisition date as short-term.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -20,6 +20,7 @@ class Lot:
     basis: float | None = None  # total cost basis, USD; None = unknown
     acquired: date | None = None  # None = unknown
     account: str | None = None
+    sheltered: bool = field(default=False, compare=False)
 
 
 def _day(d: date | None) -> tuple[int, int, int] | None:
@@ -66,7 +67,10 @@ def held_lots(
     if valued is None:
         raise ValueError(f"{ticker}: lots add up to {total:g} shares, not {quantity:g}")
     return [
-        Lot(ticker, value, cost, date.fromisoformat(row["acquired_at"]), row["account"])
+        Lot(
+            ticker, value, cost, date.fromisoformat(row["acquired_at"]),
+            row["account"], row["tax_character"] == TAX_ADVANTAGED,
+        )
         for row, (value, cost) in zip(rows, valued, strict=True)
     ]
 

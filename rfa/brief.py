@@ -220,9 +220,14 @@ def apply(doc: dict) -> dict:
         if not xgate.get("paper_plan_valid"):
             lines.append("Unverified paper order intents suppressed.")
         for item in (plan.get("orders") or []) if xgate.get("paper_plan_valid") else []:
+            account = (
+                f" in {_display(item['account'], 'order account', limit=64)}"
+                if item.get("account") is not None
+                else ""
+            )
             lines.append(
                 f"- {_display(item['side'], 'order side', limit=32)} "
-                f"{item['quantity']:g} {_display(item['symbol'], 'order symbol', limit=128)} "
+                f"{item['quantity']:g} {_display(item['symbol'], 'order symbol', limit=128)}{account} "
                 f"limit ${item['limit_price']:,.2f} "
                 f"(window {item['window_hours']}h; "
                 f"{_display(item['model'], 'order model')}; "
@@ -239,6 +244,19 @@ def apply(doc: dict) -> dict:
             lines.append(
                 f"- BLOCKED {_display(item.get('symbol'), 'blocked symbol', limit=128)}: "
                 f"{_display(item.get('reason_code'), 'blocked reason')}"
+            )
+        unplaced_orders = plan.get("account_unplaced") or []
+        if not isinstance(unplaced_orders, list):
+            raise TypeError("RFA brief unplaced orders must be a list")
+        if len(unplaced_orders) > 1000:
+            raise ValueError("RFA brief unplaced orders exceed limit")
+        for item in unplaced_orders:
+            if not isinstance(item, dict):
+                raise TypeError("RFA brief unplaced order entry must be a mapping")
+            lines.append(
+                f"- NOT PLACED {_display(item.get('ticker'), 'unplaced symbol', limit=128)} "
+                f"{_display(item.get('side'), 'unplaced side', limit=32)}: "
+                f"{_display(item.get('reason_code'), 'unplaced reason')}"
             )
         lines.append(
             "Paper safety: "
