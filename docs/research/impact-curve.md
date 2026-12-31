@@ -68,9 +68,22 @@ With 65 events or more a gain of 1% is usually found, and one of 0.5% usually mi
 - One path a kind. A kind that mixes good and bad news averages to nothing, so define kinds by direction, from facts known at the time.
 - Daily closes. What happens within the first day is not seen.
 - History is one history. A chance of 5% here is over calendars, not over other histories.
-- Nothing here has been run on real events yet. That needs a list fixed in advance and the owner's word, because each kind is a try.
+- Each kind measured on real events is a try. It needs rules fixed in advance and the owner's word.
 
-## 6. Use
+## 6. First real run: Fed surprises (2026-12-30)
+
+Rules were locked first, then run once. Scheduled Fed decisions since June 1999 after which the 2-year yield moved 0.02 points or more in the San Francisco Fed's event window; nine sector funds against the S&P 500 fund.
+
+| | Tighter | Looser |
+|---|---|---|
+| Events, and tried unseen | 64, 54 | 71, 61 |
+| Net gain an event: this way | -0.20% | -0.18% |
+| Net gain an event: fixed 5 sessions | -0.16% | -0.35% |
+| Chance alone does as well | 86% | 89% |
+
+**No edge, and no clear effect after the first close.** Sectors moving in proportion was not shown either: one path explains 40% and 24% of the moves, and chance gives that 3% and 97% of the time, before counting two kinds. A gain of 1% an event would have been found about 83% of the time, one of 0.5% about 11%. This is not to be run again with other settings.
+
+## 7. Use
 
 ```python
 strike = ImpactKind(kind_id="us_strike", description="...", nature="one_off",
