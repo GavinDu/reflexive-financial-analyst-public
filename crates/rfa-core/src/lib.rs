@@ -6,6 +6,7 @@ use std::fmt;
 pub mod accounts;
 pub mod allocation;
 pub mod causes;
+pub mod impact;
 mod statistics;
 pub use statistics::*;
 

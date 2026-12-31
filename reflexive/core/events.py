@@ -5,19 +5,26 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from rfa_core import native as _native
+
 from ..utils import rolling_beta
 
 
 def shock_decay_study(
     close, ticker="SPY", thresh=2.5, vol_window=63, horizons=(1, 3, 5, 10, 20)
 ):
-    """Classify every large shock by what happens *after* it.
+    """Classify every large shock by how much of it the price kept.
 
-    decay_n = |cumulative return over n days| / |shock day return|
-      decay -> 0........ absorbed (transient noise)
-      decay ~= constant. persistent (fundamental repricing)
-      decay > 1......... amplified (reflexive regime)
+    kept_n = move from the close before the shock to n days after it / the shock
+      about 0, or below... absorbed (taken back)
+      about 1............. persistent (stayed at the new level)
+      above 2.2........... amplified (went on the same way by 1.2 shocks or more)
+
+    One shock at a time, so this describes and predicts nothing: an ordinary move over 20
+    sessions is larger than a shock of 2.5 daily moves, and chance alone fills all three.
     """
+    if 5 not in horizons:
+        raise ValueError("the label needs the horizon of 5 sessions")
     px = close[ticker]
     ret = px.pct_change()
     vol = ret.rolling(vol_window).std()
@@ -36,24 +43,20 @@ def shock_decay_study(
             "shock_z": z.iloc[i],
             "dir": int(np.sign(shock_ret)),
         }
+        before, after = float(px.iloc[i - 1]), float(px.iloc[i])
         for h in horizons:
-            if i + h < len(px):
-                cum = px.iloc[i + h] / px.iloc[i] - 1
-                row[f"decay_{h}d"] = abs(cum) / abs(shock_ret)
-                row[f"fwd_{h}d"] = cum
+            later = float(px.iloc[i + h]) if i + h < len(px) else np.nan
+            if not np.isnan(later):
+                row[f"kept_{h}d"] = _native.shock_kept(before, after, later)
+                row[f"fwd_{h}d"] = later / after - 1
         rows.append(row)
     ev = pd.DataFrame(rows).set_index("date") if rows else pd.DataFrame()
 
     def classify(r):
-        d1 = r.get("decay_5d", np.nan)
-        d2 = r.get("decay_20d", np.nan)
-        if pd.isna(d1):
+        first, last = r.get("kept_5d", np.nan), r.get("kept_20d", np.nan)
+        if pd.isna(first):
             return "unknown"
-        if d2 > 1.2 or d1 > 1.2:
-            return "amplify"
-        if d1 < 0.4:
-            return "absorb"
-        return "persist"
+        return _native.after_shock(float(first), None if pd.isna(last) else float(last))
 
     if not ev.empty:
         ev["regime"] = ev.apply(classify, axis=1)

@@ -1,0 +1,553 @@
+{
+  "$defs": {
+    "CurvePolicy": {
+      "additionalProperties": false,
+      "description": "Every setting of a measurement. Set before looking at outcomes.",
+      "properties": {
+        "alpha": {
+          "default": 0.05,
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        },
+        "beta_window": {
+          "default": 120,
+          "maximum": 750,
+          "minimum": 20,
+          "title": "Beta Window",
+          "type": "integer"
+        },
+        "cost_bps": {
+          "default": 5.0,
+          "maximum": 500,
+          "minimum": 0,
+          "title": "Cost Bps",
+          "type": "number"
+        },
+        "fixed_hold": {
+          "default": 5,
+          "maximum": 120,
+          "minimum": 1,
+          "title": "Fixed Hold",
+          "type": "integer"
+        },
+        "last_day": {
+          "default": 20,
+          "maximum": 120,
+          "minimum": 5,
+          "title": "Last Day",
+          "type": "integer"
+        },
+        "least_past": {
+          "default": 10,
+          "maximum": 500,
+          "minimum": 5,
+          "title": "Least Past",
+          "type": "integer"
+        },
+        "least_taken": {
+          "default": 20,
+          "maximum": 5000,
+          "minimum": 5,
+          "title": "Least Taken",
+          "type": "integer"
+        },
+        "min_notice_minutes": {
+          "default": 30,
+          "maximum": 390,
+          "minimum": 0,
+          "title": "Min Notice Minutes",
+          "type": "integer"
+        },
+        "min_slide": {
+          "default": 60,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Min Slide",
+          "type": "integer"
+        },
+        "n_slides": {
+          "default": 999,
+          "maximum": 20000,
+          "minimum": 99,
+          "title": "N Slides",
+          "type": "integer"
+        },
+        "seed": {
+          "default": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "shortest": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Shortest",
+          "type": "integer"
+        },
+        "shrink_events": {
+          "default": 10.0,
+          "minimum": 0,
+          "title": "Shrink Events",
+          "type": "number"
+        }
+      },
+      "title": "CurvePolicy",
+      "type": "object"
+    },
+    "EdgeCheck": {
+      "additionalProperties": false,
+      "description": "Did acting on the stretch pay, on events not used to choose it?",
+      "properties": {
+        "mean_fixed_net": {
+          "title": "Mean Fixed Net",
+          "type": "number"
+        },
+        "mean_net": {
+          "title": "Mean Net",
+          "type": "number"
+        },
+        "n": {
+          "minimum": 0,
+          "title": "N",
+          "type": "integer"
+        },
+        "n_entered": {
+          "minimum": 0,
+          "title": "N Entered",
+          "type": "integer"
+        },
+        "p_adjusted": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Adjusted",
+          "type": "number"
+        },
+        "p_value": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "P Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n",
+        "n_entered",
+        "mean_net",
+        "mean_fixed_net",
+        "p_value",
+        "p_adjusted"
+      ],
+      "title": "EdgeCheck",
+      "type": "object"
+    },
+    "EventTaken": {
+      "additionalProperties": false,
+      "description": "One event, with a stretch and markets chosen from the events before it.",
+      "properties": {
+        "cost": {
+          "minimum": 0,
+          "title": "Cost",
+          "type": "number"
+        },
+        "entered": {
+          "title": "Entered",
+          "type": "boolean"
+        },
+        "expected": {
+          "title": "Expected",
+          "type": "number"
+        },
+        "fixed_net": {
+          "title": "Fixed Net",
+          "type": "number"
+        },
+        "net": {
+          "title": "Net",
+          "type": "number"
+        },
+        "session": {
+          "format": "date",
+          "title": "Session",
+          "type": "string"
+        },
+        "stretch": {
+          "$ref": "#/$defs/FastStretch"
+        }
+      },
+      "required": [
+        "session",
+        "stretch",
+        "expected",
+        "cost",
+        "entered",
+        "net",
+        "fixed_net"
+      ],
+      "title": "EventTaken",
+      "type": "object"
+    },
+    "FastStretch": {
+      "additionalProperties": false,
+      "description": "Days over which the effect changes fastest for their number.\n\nIn from the close of the day before ``from_day`` to the close of ``to_day``.",
+      "properties": {
+        "from_day": {
+          "minimum": 1,
+          "title": "From Day",
+          "type": "integer"
+        },
+        "to_day": {
+          "minimum": 1,
+          "title": "To Day",
+          "type": "integer"
+        },
+        "way": {
+          "enum": [
+            1,
+            -1
+          ],
+          "title": "Way",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from_day",
+        "to_day",
+        "way"
+      ],
+      "title": "FastStretch",
+      "type": "object"
+    },
+    "ImpactCurve": {
+      "additionalProperties": false,
+      "description": "One path in time shared by all markets.\n\nLevels are in normal daily moves beyond what the broad market explains.",
+      "properties": {
+        "chance_end": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Chance End",
+          "type": "number"
+        },
+        "chance_in_step": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Chance In Step",
+          "type": "number"
+        },
+        "chance_peak": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Chance Peak",
+          "type": "number"
+        },
+        "chance_stretch": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Chance Stretch",
+          "type": "number"
+        },
+        "course": {
+          "enum": [
+            "no_clear_effect",
+            "lasts",
+            "fades",
+            "undecided"
+          ],
+          "title": "Course",
+          "type": "string"
+        },
+        "daily": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Daily",
+          "type": "array"
+        },
+        "fastest_day": {
+          "minimum": 0,
+          "title": "Fastest Day",
+          "type": "integer"
+        },
+        "half_gone_day": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Half Gone Day"
+        },
+        "in_step": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "In Step",
+          "type": "number"
+        },
+        "left_at_end": {
+          "maximum": 1.000000001,
+          "title": "Left At End",
+          "type": "number"
+        },
+        "level": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Level",
+          "type": "array"
+        },
+        "peak_day": {
+          "minimum": 0,
+          "title": "Peak Day",
+          "type": "integer"
+        },
+        "sizes": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Sizes",
+          "type": "object"
+        },
+        "stretch": {
+          "$ref": "#/$defs/FastStretch"
+        }
+      },
+      "required": [
+        "sizes",
+        "daily",
+        "level",
+        "in_step",
+        "fastest_day",
+        "peak_day",
+        "left_at_end",
+        "stretch",
+        "course",
+        "chance_peak",
+        "chance_end",
+        "chance_stretch",
+        "chance_in_step"
+      ],
+      "title": "ImpactCurve",
+      "type": "object"
+    },
+    "ImpactKind": {
+      "additionalProperties": false,
+      "description": "One kind of event, as the facts an event must have.",
+      "properties": {
+        "description": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "facts": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "maxProperties": 50,
+          "minProperties": 1,
+          "title": "Facts",
+          "type": "object"
+        },
+        "kind_id": {
+          "title": "Kind Id",
+          "type": "string"
+        },
+        "nature": {
+          "enum": [
+            "one_off",
+            "lasting_rule"
+          ],
+          "title": "Nature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind_id",
+        "description",
+        "nature",
+        "facts"
+      ],
+      "title": "ImpactKind",
+      "type": "object"
+    },
+    "KindResult": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "enum": [
+            "too_few_events",
+            "cannot_be_separated",
+            "no_edge",
+            "edge"
+          ],
+          "title": "Answer",
+          "type": "string"
+        },
+        "curve": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImpactCurve"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "edge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EdgeCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind_id": {
+          "title": "Kind Id",
+          "type": "string"
+        },
+        "n_backfilled": {
+          "minimum": 0,
+          "title": "N Backfilled",
+          "type": "integer"
+        },
+        "n_events": {
+          "minimum": 0,
+          "title": "N Events",
+          "type": "integer"
+        },
+        "n_overlapping": {
+          "minimum": 0,
+          "title": "N Overlapping",
+          "type": "integer"
+        },
+        "taken": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EventTaken"
+          },
+          "title": "Taken",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind_id",
+        "answer",
+        "n_events",
+        "n_overlapping",
+        "n_backfilled"
+      ],
+      "title": "KindResult",
+      "type": "object"
+    }
+  },
+  "$id": "rfa/impact-curve/1/impact-curve-report.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "broad_market": {
+      "title": "Broad Market",
+      "type": "string"
+    },
+    "contract_version": {
+      "const": "rfa/impact-curve/1",
+      "default": "rfa/impact-curve/1",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "data_kind": {
+      "enum": [
+        "real",
+        "synthetic"
+      ],
+      "title": "Data Kind",
+      "type": "string"
+    },
+    "first_session": {
+      "format": "date",
+      "title": "First Session",
+      "type": "string"
+    },
+    "instruments": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Instruments",
+      "type": "array"
+    },
+    "kinds": {
+      "items": {
+        "$ref": "#/$defs/ImpactKind"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Kinds",
+      "type": "array"
+    },
+    "last_session": {
+      "format": "date",
+      "title": "Last Session",
+      "type": "string"
+    },
+    "live_effect": {
+      "const": false,
+      "default": false,
+      "title": "Live Effect",
+      "type": "boolean"
+    },
+    "notes": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "policy": {
+      "$ref": "#/$defs/CurvePolicy"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/KindResult"
+      },
+      "title": "Results",
+      "type": "array"
+    },
+    "status": {
+      "const": "analysis_only",
+      "default": "analysis_only",
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kinds",
+    "policy",
+    "data_kind",
+    "broad_market",
+    "instruments",
+    "first_session",
+    "last_session",
+    "results"
+  ],
+  "title": "ImpactCurveReport",
+  "type": "object"
+}
