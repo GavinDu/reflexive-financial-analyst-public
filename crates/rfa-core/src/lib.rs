@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
+pub mod accounts;
 pub mod allocation;
 pub mod causes;
 pub mod impact;
@@ -1303,6 +1304,9 @@ pub struct Lot {
 pub enum LotMethod {
     /// The least tax per dollar sold, at these rates on a gain.
     MinTax { short: f64, long: f64 },
+    /// As `MinTax`, but a lot sold at a loss counts as untaxed, not as a saving: after a
+    /// purchase within 30 days its loss can't be used, so lots that are free of tax go first.
+    MinTaxLossesLast { short: f64, long: f64 },
     /// The oldest; lots of unknown age last.
     Fifo,
     /// The least gain per dollar sold.
@@ -1351,6 +1355,10 @@ pub fn plan_sale(
     match method {
         LotMethod::MinTax { short, long } => {
             let tax = |i: usize| (if gains[i].1 { long } else { short }) * gains[i].0;
+            order.sort_by(|a, b| by(&tax, a, b));
+        }
+        LotMethod::MinTaxLossesLast { short, long } => {
+            let tax = |i: usize| ((if gains[i].1 { long } else { short }) * gains[i].0).max(0.0);
             order.sort_by(|a, b| by(&tax, a, b));
         }
         LotMethod::Hifo => order.sort_by(|a, b| by(&|i| gains[i].0, a, b)),
