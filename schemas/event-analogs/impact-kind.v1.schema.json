@@ -1,0 +1,53 @@
+{
+  "$id": "rfa/impact-curve/1/impact-kind.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One kind of event, as the facts an event must have.",
+  "properties": {
+    "description": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "facts": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          }
+        ]
+      },
+      "maxProperties": 50,
+      "minProperties": 1,
+      "title": "Facts",
+      "type": "object"
+    },
+    "kind_id": {
+      "title": "Kind Id",
+      "type": "string"
+    },
+    "nature": {
+      "enum": [
+        "one_off",
+        "lasting_rule"
+      ],
+      "title": "Nature",
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind_id",
+    "description",
+    "nature",
+    "facts"
+  ],
+  "title": "ImpactKind",
+  "type": "object"
+}

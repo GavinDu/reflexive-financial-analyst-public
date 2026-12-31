@@ -415,8 +415,9 @@ reveal latent factors invisible directly, transferred via synthetic events?
 | 4 | 3–12 months | financial-accelerator state machine (expansion/late/inversion/recovery) |
 | 5 | 1–3 years | risk-budget governor (0.25/0.5/0.75/1.0) |
 
-Plus `shock_decay_study`: every large shock classified as **absorb**
-(transient), **persist** (fundamental repricing), or **amplify** (reflexive).
+Plus `shock_decay_study`: every large shock classified as **absorb** (taken back),
+**persist** (the price stayed at the new level), or **amplify** (it went on the same way).
+For how the effect of a kind of event grows and fades, see `docs/research/impact-curve.md`.
 
 ## Research order
 

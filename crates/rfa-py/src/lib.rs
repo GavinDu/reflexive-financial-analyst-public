@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use rfa_core::{allocation, causes};
+use rfa_core::{allocation, causes, impact};
 
 type PyArrayPair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
 type PySimulateOutput<'py> = (
@@ -889,6 +889,140 @@ fn unusual_count(days: u32, rate: f64, alpha: f64) -> PyResult<Option<u32>> {
     causes::unusual_count(days, rate, alpha).map_err(err)
 }
 
+/// How strongly each market follows, the change on each day, then the part in step, the day
+/// of fastest change, the day of the peak, the levels at the peak and the end, and the day
+/// with half gone.
+type PyCurve = (
+    Vec<f64>,
+    Vec<f64>,
+    (f64, usize, usize, f64, f64, Option<usize>),
+);
+/// First day, last day, strength and way.
+type PyStretch = (usize, usize, f64, f64);
+/// Session of the event, its stretch, expected gain, cost, net gain, whether it was entered,
+/// and the net gain of the fixed hold.
+type PyTaken = (usize, PyStretch, f64, f64, f64, bool, f64);
+/// Peak, end, stretch, in step and edge, as chances.
+type PyChances = (f64, f64, f64, f64, f64);
+type PyMeasured = (PyCurve, PyStretch, Vec<PyTaken>, PyChances, usize);
+
+fn py_stretch(s: &impact::Stretch) -> PyStretch {
+    (s.from, s.to, s.strength, s.way)
+}
+
+/// The first of `kinds`, separated from the others and compared with its calendar slid by
+/// `shifts`. The last number is how many slides could be measured.
+#[pyfunction]
+#[pyo3(signature = (closes, broad, kinds, shifts, *, window, last_day, shortest, least_past,
+                    shrink, cost, fixed_hold))]
+#[allow(clippy::too_many_arguments)]
+fn measure_impact(
+    py: Python<'_>,
+    closes: PyReadonlyArray2<f64>,
+    broad: PyReadonlyArray1<f64>,
+    kinds: Vec<Vec<usize>>,
+    shifts: Vec<usize>,
+    window: usize,
+    last_day: usize,
+    shortest: usize,
+    least_past: usize,
+    shrink: f64,
+    cost: f64,
+    fixed_hold: usize,
+) -> PyResult<Option<PyMeasured>> {
+    let markets = closes.as_array().dim().1;
+    let (closes, broad) = (to_vec_2d(&closes), to_vec_1d(&broad));
+    let rule = impact::ImpactRule {
+        last_day,
+        shortest,
+        least_past,
+        shrink,
+        cost,
+        fixed_hold,
+    };
+    let measured = py
+        .detach(|| {
+            let excess = impact::excess_moves(&closes, &broad, markets, window)?;
+            impact::measure(&excess, &kinds, &rule, &shifts)
+        })
+        .map_err(err)?;
+    Ok(measured.map(|m| {
+        let chances = m.chances();
+        let c = &m.curve;
+        (
+            (
+                c.sizes.clone(),
+                c.daily.clone(),
+                (
+                    c.in_step,
+                    c.fastest,
+                    c.peak,
+                    c.peak_level,
+                    c.end_level,
+                    c.half_gone,
+                ),
+            ),
+            py_stretch(&c.stretch),
+            m.taken
+                .iter()
+                .map(|t| {
+                    let s = py_stretch(&t.stretch);
+                    (
+                        t.event,
+                        s,
+                        t.expected,
+                        t.cost,
+                        t.net,
+                        t.entered,
+                        t.fixed_net,
+                    )
+                })
+                .collect(),
+            (
+                chances.peak,
+                chances.end,
+                chances.strength,
+                chances.in_step,
+                chances.edge,
+            ),
+            m.slid.len(),
+        )
+    }))
+}
+
+#[pyfunction]
+fn impact_course(
+    peak_chance: f64,
+    end_chance: f64,
+    left: f64,
+    alpha: f64,
+) -> PyResult<&'static str> {
+    Ok(
+        match impact::course(peak_chance, end_chance, left, alpha).map_err(err)? {
+            impact::Course::NoClearEffect => "no_clear_effect",
+            impact::Course::Lasts => "lasts",
+            impact::Course::Fades => "fades",
+            impact::Course::Undecided => "undecided",
+        },
+    )
+}
+
+/// How much of a shock was still in the price later: 1 all of it, 0 none.
+#[pyfunction]
+fn shock_kept(before: f64, after: f64, later: f64) -> PyResult<f64> {
+    impact::shock_kept(before, after, later).map_err(err)
+}
+
+#[pyfunction]
+#[pyo3(signature = (kept_5, kept_20))]
+fn after_shock(kept_5: f64, kept_20: Option<f64>) -> PyResult<&'static str> {
+    Ok(match impact::after_shock(kept_5, kept_20).map_err(err)? {
+        impact::After::Absorbed => "absorb",
+        impact::After::Persisted => "persist",
+        impact::After::Amplified => "amplify",
+    })
+}
+
 /// What the lots add up to, and the value and total cost of each, or None when that isn't
 /// the shares held.
 type PyHeldLots = (f64, Option<Vec<(f64, f64)>>);
@@ -1045,5 +1179,9 @@ fn rfa_core_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(slide_scores, m)?)?;
     m.add_function(wrap_pyfunction!(loud_days, m)?)?;
     m.add_function(wrap_pyfunction!(unusual_count, m)?)?;
+    m.add_function(wrap_pyfunction!(measure_impact, m)?)?;
+    m.add_function(wrap_pyfunction!(impact_course, m)?)?;
+    m.add_function(wrap_pyfunction!(shock_kept, m)?)?;
+    m.add_function(wrap_pyfunction!(after_shock, m)?)?;
     Ok(())
 }

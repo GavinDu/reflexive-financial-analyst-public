@@ -45,6 +45,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "reflexive.research.papers.intake",
         "reflexive.exploration.contracts",
         "reflexive.event_analogs.contracts",
+        "reflexive.event_analogs.curve_contracts",
         "reflexive.ideas.contracts",
         "reflexive.ideas.vocabulary",
         "reflexive.causes.contracts",

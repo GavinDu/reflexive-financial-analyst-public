@@ -14,6 +14,7 @@ from .contracts import (
     StudyBoundary,
     StudyPolicy,
 )
+from .curve_contracts import CURVE_VERSION, CurvePolicy, ImpactCurveReport, ImpactKind
 
 PUBLISHED_MODELS: dict[str, type[BaseModel]] = {
     "fact-schema.v1.schema.json": FactSchema,
@@ -21,7 +22,11 @@ PUBLISHED_MODELS: dict[str, type[BaseModel]] = {
     "study-boundary.v1.schema.json": StudyBoundary,
     "study-policy.v1.schema.json": StudyPolicy,
     "event-study.v1.schema.json": EventStudy,
+    "impact-kind.v1.schema.json": ImpactKind,
+    "curve-policy.v1.schema.json": CurvePolicy,
+    "impact-curve-report.v1.schema.json": ImpactCurveReport,
 }
+_CURVE_MODELS = (ImpactKind, CurvePolicy, ImpactCurveReport)
 
 
 def export_json_schemas() -> dict[str, dict[str, Any]]:
@@ -30,6 +35,7 @@ def export_json_schemas() -> dict[str, dict[str, Any]]:
     for name, model in PUBLISHED_MODELS.items():
         schema = model.model_json_schema(mode="validation")
         schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
-        schema["$id"] = f"{CONTRACT_VERSION}/{name}"
+        version = CURVE_VERSION if model in _CURVE_MODELS else CONTRACT_VERSION
+        schema["$id"] = f"{version}/{name}"
         out[name] = schema
     return out

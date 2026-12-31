@@ -1,0 +1,98 @@
+{
+  "$id": "rfa/impact-curve/1/curve-policy.v1.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Every setting of a measurement. Set before looking at outcomes.",
+  "properties": {
+    "alpha": {
+      "default": 0.05,
+      "exclusiveMaximum": 1,
+      "exclusiveMinimum": 0,
+      "title": "Alpha",
+      "type": "number"
+    },
+    "beta_window": {
+      "default": 120,
+      "maximum": 750,
+      "minimum": 20,
+      "title": "Beta Window",
+      "type": "integer"
+    },
+    "cost_bps": {
+      "default": 5.0,
+      "maximum": 500,
+      "minimum": 0,
+      "title": "Cost Bps",
+      "type": "number"
+    },
+    "fixed_hold": {
+      "default": 5,
+      "maximum": 120,
+      "minimum": 1,
+      "title": "Fixed Hold",
+      "type": "integer"
+    },
+    "last_day": {
+      "default": 20,
+      "maximum": 120,
+      "minimum": 5,
+      "title": "Last Day",
+      "type": "integer"
+    },
+    "least_past": {
+      "default": 10,
+      "maximum": 500,
+      "minimum": 5,
+      "title": "Least Past",
+      "type": "integer"
+    },
+    "least_taken": {
+      "default": 20,
+      "maximum": 5000,
+      "minimum": 5,
+      "title": "Least Taken",
+      "type": "integer"
+    },
+    "min_notice_minutes": {
+      "default": 30,
+      "maximum": 390,
+      "minimum": 0,
+      "title": "Min Notice Minutes",
+      "type": "integer"
+    },
+    "min_slide": {
+      "default": 60,
+      "maximum": 1000,
+      "minimum": 1,
+      "title": "Min Slide",
+      "type": "integer"
+    },
+    "n_slides": {
+      "default": 999,
+      "maximum": 20000,
+      "minimum": 99,
+      "title": "N Slides",
+      "type": "integer"
+    },
+    "seed": {
+      "default": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "shortest": {
+      "default": 3,
+      "maximum": 20,
+      "minimum": 1,
+      "title": "Shortest",
+      "type": "integer"
+    },
+    "shrink_events": {
+      "default": 10.0,
+      "minimum": 0,
+      "title": "Shrink Events",
+      "type": "number"
+    }
+  },
+  "title": "CurvePolicy",
+  "type": "object"
+}
